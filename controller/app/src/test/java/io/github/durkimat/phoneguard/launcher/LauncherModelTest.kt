@@ -99,7 +99,7 @@ class LauncherModelTest {
     @Test fun choosingAThemeSavesItAndMarksIt() {
         val m = withSettings(); m.onKey(Key.OK); m.onKey(Key.UP); m.onKey(Key.OK); m.onKey(Key.DOWN); m.onKey(Key.OK); m.onKey(Key.OK)
         assertEquals(Screen.THEME, m.screen)
-        assertEquals(listOf("Green *", "Grey", "Amber", "Orange", "Classic Mac", "Classic Mac dark"), m.rows)
+        assertEquals(listOf("Green *", "Grey", "Amber", "Orange", "Classic Mac", "Classic Mac dark", "Calm cards"), m.rows)
         m.onKey(Key.DOWN); m.onKey(Key.DOWN)
         assertEquals(Action.SaveTheme("amber"), m.onKey(Key.SOFT_LEFT))
         assertEquals("amber", m.theme); assertEquals(Screen.LOOK, m.screen)

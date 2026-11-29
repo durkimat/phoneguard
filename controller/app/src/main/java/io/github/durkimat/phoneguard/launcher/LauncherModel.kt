@@ -67,6 +67,7 @@ object Themes {
         Theme("orange", "Orange", 0xFFF2A33A.toInt(), 0xFF3A1A00.toInt()),
         Theme("mac", "Classic Mac", 0xFFFAFAF5.toInt(), 0xFF111111.toInt(), "mac", 0xFF8E8E8E.toInt(), 0xFFCFCFCF.toInt(), 0xFFD42A1E.toInt(), "pixelify"),
         Theme("macdark", "Classic Mac dark", 0xFF222226.toInt(), 0xFFEDEDE6.toInt(), "mac", 0xFF050505.toInt(), 0xFF2E2E34.toInt(), 0xFFFF5A4A.toInt(), "pixelify"),
+        Theme("calm", "Calm cards", 0xFF18222E.toInt(), 0xFFFFFFFF.toInt(), "calm", accent = 0xFFB9D6F2.toInt(), font = "inter"), // its real colours come from the wallpaper
     )
     const val DEFAULT = "green"
     fun byId(id: String?): Theme = all.firstOrNull { it.id == id } ?: all.first { it.id == DEFAULT }
@@ -81,7 +82,7 @@ object MenuStyles {
 }
 
 /** How a screen's entries are laid out. The model tells every skin, so key handling and drawing always agree. */
-enum class Layout { LIST, GRID, CUSTOM }
+enum class Layout { LIST, GRID, CUSTOM, CARDS, CROSS }
 /** How far the home screen's data line moves down in the Mac look (design pixels): its title bar and frame take the top. */
 const val DATA_MAC_SHIFT = 46f
 /** Where the data strip's rows start: [DATA_MAC_SHIFT] lower in the Mac look; the other looks sit 5 px lower so it is centred between the status line and the weather band. */
@@ -126,6 +127,8 @@ const val ACT_TAP_BOTTOM = 556f
 const val NOW_SLIDE_MS = 300L
 /** How many lines of the keys help fit on the screen. */
 const val KEYHELP_LINES = 12
+/** The row that opens the photo chooser, among the wallpapers. */
+const val PICK_PHOTO = "pick"
 const val GRID_COLS = 3
 /** Rows of tiles on screen at once; more rows scroll vertically. */
 const val GRID_ROWS = 3
@@ -198,6 +201,8 @@ sealed class Action {
     data class SaveMenuStyle(val id: String) : Action()
     /** An Appearance setting was chosen: [key] is one of [Choices.keys], [id] empty for "same as Font". */
     data class SaveOption(val key: String, val id: String) : Action()
+    /** Choose one of the phone's photos for the calm cards wallpaper. */
+    object PickWallpaper : Action()
     /** First-run: the person chose the Open phone. */
     object ChooseOpen : Action()
     /** First-run: the person chose the Family phone (starts the pairing screen). */
@@ -439,6 +444,8 @@ class LauncherModel(
     /** The home screen sits under a Mac title bar, so what is on it starts lower. */
     val homeTitled: Boolean get() = Themes.byId(theme).skin == "mac" && !stripedTopBar
     private var choiceKey = ""
+    /** Whether a photo has been set up as a wallpaper (the activity knows). */
+    var wallPhotoThere = false
 
     /** The phone's contacts, sorted by name. The activity fills this in. */
     var contacts: List<Contact> = emptyList()
@@ -970,7 +977,7 @@ class LauncherModel(
         // here "open" would place a call or switch the phone off: never by a sideways slip
         Screen.CALLLOG, Screen.CONTACT, Screen.POWERMENU, Screen.WAREMOVE -> ArrowRole.BACK_ONLY
         else -> when {
-            layout == Layout.GRID -> ArrowRole.OWN
+            layout == Layout.GRID || layout == Layout.CARDS || layout == Layout.CROSS -> ArrowRole.OWN
             // an "are you sure" is chosen with OK or the left key, never by a sideways slip
             inConfirm() -> ArrowRole.BACK_ONLY
             else -> ArrowRole.LIST
@@ -1717,7 +1724,7 @@ class LauncherModel(
                 "Running Apps" -> out = open(extraItems.firstOrNull { it.pkg == RUNNING_PKG })
                 "Theme" -> enter(Screen.THEME, Themes.all.indexOfFirst { it.id == theme }.coerceAtLeast(0))
                 "Font" -> enter(Screen.FONT, Fonts.all.indexOfFirst { it.id == font }.coerceAtLeast(0))
-                "Menu style" -> enter(Screen.MENUSTYLE, MenuStyles.all.indexOfFirst { it.id == menuStyle }.coerceAtLeast(0))
+                "Menu style" -> if (calm) { choiceKey = "calm_menu"; enter(Screen.CHOICE, choiceOpts.indexOfFirst { it.id == choiceCurrent }.coerceAtLeast(0)) } else enter(Screen.MENUSTYLE, MenuStyles.all.indexOfFirst { it.id == menuStyle }.coerceAtLeast(0))
                 "Appearance" -> enter(Screen.APPEARANCE)
                 "Ringer mode" -> { pushForm(ringerForm()); out = Action.Redraw }
                 "Sound test" -> enter(Screen.SOUNDTEST)
@@ -1755,9 +1762,10 @@ class LauncherModel(
     }
 
     /** Preset first, then the settings the skin in use has (window frame, colour, wallpaper and shadow belong to the Mac look). */
-    private val appearanceKeys: List<String> get() = listOf("preset") + (if (Themes.byId(theme).skin == "mac") listOf("windows", "colour", "wall", "shadow") else emptyList()) + listOf("bars", "font_display", "font_text", "font_label")
+    private val appearanceKeys: List<String> get() = if (calm) CalmChoices.keys.filter { it != "calm_menu" } else listOf("preset") + (if (Themes.byId(theme).skin == "mac") listOf("windows", "colour", "wall", "shadow") else emptyList()) + listOf("bars", "font_display", "font_text", "font_label")
     private val choiceOpts: List<Opt> get() = when {
         choiceKey == "preset" -> Presets.all.map { Opt(it.id, it.name) }
+        choiceKey == "calm_wall" -> CalmChoices.wall.filter { it.id != "photo" || wallPhotoThere } + Opt(PICK_PHOTO, if (wallPhotoThere) "Another photo..." else "One of your photos...")
         Choices.isFont(choiceKey) -> listOf(Opt("", "Same as Font")) + Choices.fonts
         else -> Choices.of(choiceKey)
     }
@@ -1775,7 +1783,7 @@ class LauncherModel(
     private fun choice(key: Key): Action = move(key, choiceOpts.size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> {
             val o = choiceOpts[selected]
-            val a: Action = if (choiceKey == "preset") {
+            val a: Action = if (o.id == PICK_PHOTO) Action.PickWallpaper else if (choiceKey == "preset") {
                 Presets.byId(o.id)?.let { theme = it.theme; menuStyle = it.menuStyle; style = it.style }
                 Action.SavePreset(o.id)
             } else { style = style.with(choiceKey, o.id.ifEmpty { null }); Action.SaveOption(choiceKey, o.id) }
@@ -1975,7 +1983,8 @@ class LauncherModel(
 
     /** How the current screen is laid out. On a grid the D-pad moves in four directions, so Left and Right stop being soft-key aliases. */
     val layout: Layout get() = when {
-        screen == Screen.MENU && menuStyle == "grid" && items.isNotEmpty() -> Layout.GRID
+        screen == Screen.MENU && calm && items.isNotEmpty() -> when (style.calmMenu) { "cards" -> Layout.CARDS; "cross" -> Layout.CROSS; else -> Layout.LIST }
+        screen == Screen.MENU && !calm && menuStyle == "grid" && items.isNotEmpty() -> Layout.GRID
         screen in customScreens -> Layout.CUSTOM
         else -> Layout.LIST
     }
@@ -3152,7 +3161,38 @@ class LauncherModel(
         else -> Action.None
     }
 
-    private fun menu(key: Key, digit: Int): Action = if (layout == Layout.GRID) menuGrid(key, digit) else menuList(key, digit)
+    private fun menu(key: Key, digit: Int): Action = when (layout) {
+        Layout.GRID -> menuGrid(key, digit)
+        Layout.CARDS -> menuCards(key, digit)
+        Layout.CROSS -> menuCross(key, digit)
+        else -> menuList(key, digit)
+    }
+
+    /** Calm cards: whether this theme is showing. */
+    val calm: Boolean get() = Themes.byId(theme).skin == "calm"
+    /** The cross menu's headings and the entries under each, from the main menu as it is now. */
+    val crossGroups: List<io.github.durkimat.phoneguard.calm.CrossGroup> get() = io.github.durkimat.phoneguard.calm.CrossGroups.of(items.map { iconFor(it) })
+
+    /** Peek cards: one card at a time with its neighbours showing. Left and Right (or Up and Down) move, stopping at each end. */
+    private fun menuCards(key: Key, digit: Int): Action = when (key) {
+        Key.LEFT, Key.UP -> { selected = (selected - 1).coerceAtLeast(0); Action.Redraw }
+        Key.RIGHT, Key.DOWN -> { selected = (selected + 1).coerceAtMost((items.size - 1).coerceAtLeast(0)); Action.Redraw }
+        else -> menuList(key, digit)
+    }
+
+    /** The cross menu: Left and Right change heading, Up and Down move within it. */
+    private fun menuCross(key: Key, digit: Int): Action = when (key) {
+        Key.LEFT, Key.RIGHT, Key.UP, Key.DOWN -> {
+            val groups = crossGroups
+            val g = groups.indexOfFirst { selected in it.entries }.coerceAtLeast(0)
+            if (key == Key.LEFT || key == Key.RIGHT) {
+                val to = (g + if (key == Key.LEFT) -1 else 1).coerceIn(0, (groups.size - 1).coerceAtLeast(0))
+                if (to != g) selected = groups[to].entries.first()
+            } else groups.getOrNull(g)?.entries?.let { e -> selected = e[(e.indexOf(selected) + (if (key == Key.UP) -1 else 1) + e.size) % e.size] }
+            Action.Redraw
+        }
+        else -> menuList(key, digit)
+    }
 
     /** The grid: the D-pad moves in four directions; OK and the left key open the entry, the right key and End go home. */
     private fun menuGrid(key: Key, digit: Int): Action = when (key) {

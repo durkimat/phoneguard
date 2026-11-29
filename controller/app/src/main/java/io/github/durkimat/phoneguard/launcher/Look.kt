@@ -44,7 +44,7 @@ data class Look(val theme: String, val font: String, val menuStyle: String, val 
                 p.getString("theme", Themes.DEFAULT) ?: Themes.DEFAULT,
                 p.getString("font", Fonts.DEFAULT) ?: Fonts.DEFAULT,
                 p.getString("menu_style", MenuStyles.DEFAULT) ?: MenuStyles.DEFAULT,
-                style = Choices.keys.fold(Style()) { s, k -> p.getString("opt_$k", null)?.takeIf { Choices.valid(k, it) }?.let { s.with(k, it) } ?: s },
+                style = (Choices.keys + CalmChoices.keys).fold(Style()) { s, k -> p.getString("opt_$k", null)?.takeIf { Choices.valid(k, it) }?.let { s.with(k, it) } ?: s },
             )
         }
 
