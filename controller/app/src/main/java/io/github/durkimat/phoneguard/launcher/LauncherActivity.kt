@@ -813,6 +813,11 @@ class LauncherActivity : Activity() {
         }
         val k = key(ev.keyCode) ?: return super.dispatchKeyEvent(ev)
         if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) skin.finishMotion()
+        // a 0 still waiting to see whether it is a hold goes in as soon as another key is pressed, so that fast dialling never loses it or swaps the order
+        if (zeroWaiting && ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0 && !(k.first == Key.DIGIT && k.second == 0)) {
+            zeroWaiting = false; ui.removeCallbacks(keysHelpHold); helpFired = true
+            perform(model.onKey(Key.DIGIT, 0))
+        }
         // a key UP acts only if its DOWN came on the screen that is showing now (see DownGate): Back is handled on DOWN, so its UP lands on the next screen
         val upOk = when {
             ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0 -> { downGate.down(ev.keyCode, model.screen); true }
@@ -845,8 +850,8 @@ class LauncherActivity : Activity() {
         // holding 0 shows what the keys do here; a short press is an ordinary 0, acted on when the key comes up
         if (k.first == Key.DIGIT && k.second == 0 && model.keysHelpOnHold) {
             when (ev.action) {
-                KeyEvent.ACTION_DOWN -> if (ev.repeatCount == 0) { helpFired = false; ui.removeCallbacks(keysHelpHold); ui.postDelayed(keysHelpHold, android.view.ViewConfiguration.getLongPressTimeout().toLong()) }
-                KeyEvent.ACTION_UP -> { ui.removeCallbacks(keysHelpHold); if (!helpFired && upOk) perform(model.onKey(k.first, k.second)); helpFired = false }
+                KeyEvent.ACTION_DOWN -> if (ev.repeatCount == 0) { helpFired = false; zeroWaiting = true; ui.removeCallbacks(keysHelpHold); ui.postDelayed(keysHelpHold, android.view.ViewConfiguration.getLongPressTimeout().toLong()) }
+                KeyEvent.ACTION_UP -> { ui.removeCallbacks(keysHelpHold); zeroWaiting = false; if (!helpFired && upOk) perform(model.onKey(k.first, k.second)); helpFired = false }
             }
             return true
         }
@@ -877,7 +882,8 @@ class LauncherActivity : Activity() {
     }
 
     private var helpFired = false
-    private val keysHelpHold = Runnable { if (model.keysHelpOnHold) { helpFired = true; perform(model.openKeysHelp()) } }
+    private var zeroWaiting = false
+    private val keysHelpHold = Runnable { if (zeroWaiting && model.keysHelpOnHold) { zeroWaiting = false; helpFired = true; perform(model.openKeysHelp()) } }
     private var musicStopFired = false
     private val musicStopHold = Runnable { if (model.screen != Screen.MUSIC) return@Runnable; musicStopFired = true; perform(model.stopMusic(model.provider)) }
 
