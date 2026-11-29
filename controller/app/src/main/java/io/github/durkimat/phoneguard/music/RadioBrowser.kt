@@ -17,7 +17,8 @@ data class RadioItem(val name: String, val sub: String, val url: String)
  * streams are offered, because Android blocks plain http. Always called off the main thread; a null answer means it could not be reached.
  */
 object RadioBrowser {
-    private const val AGENT = "PhoneGuard/0.1 (family phone; github.com/durkimat/phoneguard)"
+    /** Says what is asking without saying whose: no project address, person or phone. */
+    private const val AGENT = "KeypadPhoneRadio/1.0"
     @Volatile private var host: String? = null
 
     val genres = listOf("pop", "rock", "dance", "classical", "jazz", "country", "hip hop", "70s", "80s", "90s", "chillout", "news", "talk", "sport", "kids", "christmas")
