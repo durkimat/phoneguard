@@ -37,6 +37,12 @@ class ArtRulesTest {
         assertEquals(emptyList<String>(), ArtRules.records("""{"recordings":[]}"""))
     }
 
+    @Test fun aSongsOwnAlbumComesBeforeACollectionAndAOneOffDisc() {
+        fun rel(id: String, date: String, by: String) = """{"status":"Official","date":"$date","artist-credit":[{"name":"$by"}],"release-group":{"id":"$id","primary-type":"Album"}}"""
+        val answer = """{"recordings":[{"score":100,"releases":[${rel(a, "1999", "Various Artists")}, ${rel(b, "2000", "The Band")}, ${rel(c, "2001", "The Band")}, ${rel(c, "2002", "The Band")}]}]}"""
+        assertEquals(listOf(c, b, a), ArtRules.records(answer))
+    }
+
     @Test fun theSpotifyPictureNearTheSizeWantedIsTaken() {
         val images = JSONArray("""[{"url":"https://i/640","width":640},{"url":"https://i/300","width":300},{"url":"https://i/64","width":64}]""")
         assertEquals("https://i/300", ArtRules.spotifyImage(images)); assertEquals("https://i/640", ArtRules.spotifyImage(images, 500))

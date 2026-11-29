@@ -39,10 +39,14 @@ object ArtRules {
 
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 
-    /** The record ids worth asking for a cover, best first: a close match, no special kind of release, an album before a single, the earliest first. */
+    /**
+     * The record ids worth asking for a cover, best first. Collections by various artists and other special kinds of release come
+     * last; then an album before a single; then the record the answer names most often (the song's own album has many pressings,
+     * a promotional disc has one); then the earliest.
+     */
     fun records(searchAnswer: String): List<String> {
-        data class Found(val id: String, val special: Boolean, val kind: Int, val date: String)
-        val found = ArrayList<Found>()
+        data class Found(val id: String, var special: Boolean, val kind: Int, var date: String, var times: Int)
+        val found = LinkedHashMap<String, Found>()
         for (r in JSONObject(searchAnswer).optJSONArray("recordings").objects()) {
             if (r.optInt("score") < 90) continue
             for (release in r.optJSONArray("releases").objects()) {
@@ -50,10 +54,15 @@ object ArtRules {
                 val group = release.optJSONObject("release-group") ?: continue
                 val id = group.optString("id").takeIf { it.matches(Regex("[0-9a-f-]{36}")) } ?: continue
                 val kind = when (group.optString("primary-type")) { "Album" -> 0; "EP" -> 1; "Single" -> 2; else -> 3 }
-                found.add(Found(id, (group.optJSONArray("secondary-types")?.length() ?: 0) > 0, kind, release.optString("date").ifEmpty { "9999" }))
+                val various = release.optJSONArray("artist-credit").objects().any { it.optString("name").equals("Various Artists", true) }
+                val special = various || (group.optJSONArray("secondary-types")?.length() ?: 0) > 0
+                val date = release.optString("date").ifEmpty { "9999" }
+                val was = found[id]
+                if (was == null) found[id] = Found(id, special, kind, date, 1)
+                else { was.times++; was.special = was.special || special; if (date < was.date) was.date = date }
             }
         }
-        return found.sortedWith(compareBy({ it.special }, { it.kind }, { it.date })).map { it.id }.distinct().take(MOST_RECORDS)
+        return found.values.sortedWith(compareBy<Found>({ it.special }, { it.kind }, { -it.times }, { it.date })).map { it.id }.take(MOST_RECORDS)
     }
 
     fun coverUrl(record: String) = "https://coverartarchive.org/release-group/$record/front-250"
