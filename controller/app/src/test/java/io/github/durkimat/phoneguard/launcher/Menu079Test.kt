@@ -73,9 +73,9 @@ class Menu079Test {
         assertEquals(listOf("Wi-Fi: On", "Bluetooth: On", "Mobile data"), m.rows)
     }
 
-    @Test fun homeDpadRightIsContactsUntilAZoneIsChosen() {
+    @Test fun homeDpadSidewaysOnlyMovesWithinAChosenZone() {
         val m = phone()
-        m.onKey(Key.RIGHT); assertEquals(Screen.CONTACTS, m.screen); m.goHome()
+        m.onKey(Key.RIGHT); assertEquals(Screen.HOME, m.screen)
         m.onKey(Key.DOWN); assertTrue(m.homeFocus >= 0); m.onKey(Key.RIGHT); assertEquals(Screen.HOME, m.screen) // with a zone chosen the arrows navigate the zone
     }
 

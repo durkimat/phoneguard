@@ -113,14 +113,7 @@ class CamView(context: Context, private val model: CameraModel, themeId: String?
         c.drawLine(0f, 576 * u, width.toFloat(), 576 * u, stroke)
         val left1 = if (model.inGallery) (if (model.colour) "Dots" else "Colour") else if (model.help) "" else if (model.recording) "Stop" else "Help"
         val right1 = "Back"
-        if (left1.isNotEmpty()) { arrow(c, 22f, 606f, -1, u); text(c, left1, 46f, 614f, 30f, u, bold = true) }
-        arrow(c, 458f, 606f, 1, u); text(c, right1, 434f, 614f, 30f, u, bold = true, align = Paint.Align.RIGHT)
-    }
-
-    private fun arrow(c: Canvas, x: Float, y: Float, dir: Int, u: Float) {
-        val path = android.graphics.Path().apply {
-            moveTo((x + 10 * dir) * u, y * u); lineTo((x - 10 * dir) * u, (y - 12) * u); lineTo((x - 10 * dir) * u, (y + 12) * u); close()
-        }
-        c.drawPath(path, fill)
+        if (left1.isNotEmpty()) text(c, left1, 14f, 614f, 30f, u, bold = true)
+        text(c, right1, 466f, 614f, 30f, u, bold = true, align = Paint.Align.RIGHT)
     }
 }

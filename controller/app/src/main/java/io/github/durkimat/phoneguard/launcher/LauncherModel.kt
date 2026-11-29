@@ -896,7 +896,25 @@ class LauncherModel(
     /** `digit` is only used with [Key.DIGIT]. */
     fun onKey(key: Key, digit: Int = -1, nowMs: Long = System.currentTimeMillis()): Action {
         notice = null
-        return dispatch(key, digit, nowMs)
+        val means = Arrows.translate(key, arrowRole) ?: return Action.None
+        return dispatch(means, digit, nowMs)
+    }
+
+    /** What Left and Right on the D-pad mean on the screen that is showing. */
+    val arrowRole: ArrowRole get() = when (screen) {
+        Screen.SNAKE, Screen.PAIRS, Screen.SHOOTER, Screen.SEEDS, Screen.MUSIC, Screen.CALMONTH, Screen.WHEREMAP, Screen.TIMER, Screen.FORM -> ArrowRole.OWN
+        Screen.WRITE -> ArrowRole.OWN
+        Screen.HOME -> if (homeFocus >= 0) ArrowRole.OWN else ArrowRole.NONE // between the symbols once one is chosen; nothing on a plain Home
+        Screen.CALL, Screen.RING, Screen.DIAL, Screen.CALC, Screen.STOPWATCH, Screen.WAPAIR -> ArrowRole.NONE
+        Screen.NOTE, Screen.WEATHER, Screen.BATTERY, Screen.ABOUT, Screen.THREAD, Screen.EVENT, Screen.MAILMSG, Screen.GAMEHELP, Screen.DATAAPPS, Screen.SPMARKS -> ArrowRole.BACK_ONLY
+        // here "open" would place a call or switch the phone off: never by a sideways slip
+        Screen.CALLLOG, Screen.CONTACT, Screen.POWERMENU, Screen.WAREMOVE -> ArrowRole.BACK_ONLY
+        else -> when {
+            layout == Layout.GRID -> ArrowRole.OWN
+            // an "are you sure" is chosen with OK or the left key, never by a sideways slip
+            inConfirm() || (screen == Screen.EVMENU && evConfirm) || (screen == Screen.MAILMENU && mailConfirm) -> ArrowRole.BACK_ONLY
+            else -> ArrowRole.LIST
+        }
     }
 
     /** The lists whose numbered entries are chosen by pressing that number, like a Nokia menu. */
@@ -923,7 +941,7 @@ class LauncherModel(
         Screen.CONNECTIONS -> connectionsKey(key)
         Screen.FIRSTRUN -> firstRunKey(key)
         Screen.DATA -> dataKey(key)
-        Screen.DATAAPPS -> move(key, dataApps.size) ?: when (key) { Key.OK, Key.LEFT, Key.SOFT_LEFT, Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }; Key.END -> { goHome(); Action.Redraw }; else -> Action.None }
+        Screen.DATAAPPS -> move(key, dataApps.size) ?: when (key) { Key.OK, Key.SOFT_LEFT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }; Key.END -> { goHome(); Action.Redraw }; else -> Action.None }
         Screen.TIMEZONE -> pickKey(key, Regional.zones.size) { tzId = Regional.zones[it].id; Action.SetTimeZone(tzId) }
         Screen.LANGUAGE -> pickKey(key, Regional.languages.size) { langTag = Regional.languages[it].id; Action.SetLanguage(langTag) }
         Screen.PHONETYPE -> phoneTypeKey(key)
@@ -984,7 +1002,7 @@ class LauncherModel(
         Screen.POWERMENU -> powerMenuKey(key, digit)
         Screen.EXTRAS -> extrasKey(key)
         Screen.PHONEMENU -> phoneMenuKey(key)
-        Screen.SPMARKS -> move(key, 5) ?: when (key) { Key.END -> { goHome(); Action.Redraw }; Key.OK, Key.LEFT, Key.SOFT_LEFT, Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }; else -> Action.None }
+        Screen.SPMARKS -> move(key, 5) ?: when (key) { Key.END -> { goHome(); Action.Redraw }; Key.OK, Key.SOFT_LEFT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }; else -> Action.None }
         Screen.MAILBOX -> mailBoxKey(key)
         Screen.MAILLIST -> mailListKey(key)
         Screen.MAILMSG -> mailMsgKey(key)
@@ -995,19 +1013,19 @@ class LauncherModel(
         val c = call ?: return Action.None
         return when (c.phase) {
             CallPhase.RINGING -> when (key) {
-                Key.OK, Key.LEFT, Key.SOFT_LEFT, Key.CALL -> Action.Answer
-                Key.RIGHT, Key.SOFT_RIGHT, Key.END -> Action.Reject
+                Key.OK, Key.SOFT_LEFT, Key.CALL -> Action.Answer
+                Key.SOFT_RIGHT, Key.END -> Action.Reject
                 Key.STAR -> Action.SilenceRing
                 else -> Action.None
             }
             CallPhase.DIALING -> when (key) {
-                Key.LEFT, Key.SOFT_LEFT -> if (speakerShown) Action.ToggleSpeaker else Action.None
-                Key.RIGHT, Key.SOFT_RIGHT, Key.END, Key.OK -> Action.EndCall
+                Key.SOFT_LEFT -> if (speakerShown) Action.ToggleSpeaker else Action.None
+                Key.SOFT_RIGHT, Key.END, Key.OK -> Action.EndCall
                 else -> Action.None
             }
             CallPhase.ACTIVE -> when (key) {
-                Key.OK, Key.LEFT, Key.SOFT_LEFT -> { screen = Screen.CALLMENU; selected = 0; Action.Redraw }
-                Key.RIGHT, Key.SOFT_RIGHT, Key.END -> Action.EndCall
+                Key.OK, Key.SOFT_LEFT -> { screen = Screen.CALLMENU; selected = 0; Action.Redraw }
+                Key.SOFT_RIGHT, Key.END -> Action.EndCall
                 Key.DIGIT -> if (digit in 0..9) Action.Dtmf('0' + digit) else Action.None
                 Key.STAR -> Action.Dtmf('*')
                 Key.POUND -> Action.Dtmf('#')
@@ -1020,8 +1038,8 @@ class LauncherModel(
     }
 
     private fun callMenu(key: Key, digit: Int): Action = move(key, rows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { val a = if (speakerShown && selected == 0) Action.ToggleSpeaker else Action.ToggleMute; screen = Screen.CALL; a }
-        Key.RIGHT, Key.SOFT_RIGHT -> { screen = Screen.CALL; Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> { val a = if (speakerShown && selected == 0) Action.ToggleSpeaker else Action.ToggleMute; screen = Screen.CALL; a }
+        Key.SOFT_RIGHT -> { screen = Screen.CALL; Action.Redraw }
         Key.END -> Action.EndCall
         else -> Action.None
     }
@@ -1033,8 +1051,8 @@ class LauncherModel(
             Key.POUND -> if (dialNumber.length < 24) dialNumber += "#"
             Key.OK -> return if (dialNumber.isEmpty()) Action.None else Action.PlaceCall(dialNumber)
             Key.CALL -> return if (dialNumber.isEmpty()) openCallLog(Screen.DIAL) else Action.PlaceCall(dialNumber) // the dial key twice: straight to the calls
-            Key.LEFT, Key.SOFT_LEFT -> { enter(Screen.PHONEMENU); return Action.Redraw } // the options of the Phone screen: Call log, Contacts
-            Key.RIGHT, Key.SOFT_RIGHT -> return if (dialNumber.isEmpty()) exitDialler() else { dialNumber = dialNumber.dropLast(1); Action.Redraw }
+            Key.SOFT_LEFT -> { enter(Screen.PHONEMENU); return Action.Redraw } // the options of the Phone screen: Call log, Contacts
+            Key.SOFT_RIGHT -> return if (dialNumber.isEmpty()) exitDialler() else { dialNumber = dialNumber.dropLast(1); Action.Redraw }
             Key.END -> { dialNumber = ""; goHome() }
             else -> return Action.None
         }
@@ -1057,9 +1075,9 @@ class LauncherModel(
     }
 
     private fun callLog(key: Key, digit: Int): Action = move(key, calls.size) ?: when (key) {
-        Key.LEFT, Key.SOFT_LEFT -> if (dialler) openContacts(Screen.DIAL) else calls.getOrNull(selected)?.let { Action.Call(it.number) } ?: Action.None
+        Key.SOFT_LEFT -> if (dialler) openContacts(Screen.DIAL) else calls.getOrNull(selected)?.let { Action.Call(it.number) } ?: Action.None
         Key.OK, Key.CALL -> calls.getOrNull(selected)?.let { Action.Call(it.number) } ?: Action.None
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -1071,8 +1089,8 @@ class LauncherModel(
             Key.STAR -> calc.cycleOperator()
             Key.UP -> calc.operator('+')
             Key.DOWN -> calc.operator('-')
-            Key.OK, Key.LEFT, Key.SOFT_LEFT -> calc.equals()
-            Key.RIGHT, Key.SOFT_RIGHT -> if (!calc.clear()) leave()
+            Key.OK, Key.SOFT_LEFT -> calc.equals()
+            Key.SOFT_RIGHT -> if (!calc.clear()) leave()
             Key.END -> { calc.allClear(); goHome() }
             else -> return Action.None
         }
@@ -1080,8 +1098,8 @@ class LauncherModel(
     }
 
     private fun typing(key: Key, digit: Int): Action = move(key, 3) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (selected == 2) { leave(); Action.ForgetWords } else { predictiveOn = selected == 0; writeMode = 0; leave(); Action.SavePredictive(predictiveOn) }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> if (selected == 2) { leave(); Action.ForgetWords } else { predictiveOn = selected == 0; writeMode = 0; leave(); Action.SavePredictive(predictiveOn) }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
@@ -1092,8 +1110,8 @@ class LauncherModel(
     private fun openMessages(): Action { enter(Screen.MESSAGES); return Action.Redraw }
 
     private fun messagesMenu(key: Key, digit: Int): Action = move(key, messagesRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> messageEntry(selected)
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> messageEntry(selected)
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         Key.DIGIT -> if (digit in 1..messagesRows.size) { selected = digit - 1; messageEntry(digit - 1) } else Action.None
@@ -1113,8 +1131,8 @@ class LauncherModel(
     private fun startPair(): Action { waPairNumber = ""; waCode = null; enter(Screen.WAPAIR); return Action.Redraw }
 
     private fun waNames(key: Key, digit: Int): Action = move(key, NameStyle.all.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { waNameStyle = NameStyle.all[selected].first; leave(); Action.SaveNameStyle(waNameStyle) }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> { waNameStyle = NameStyle.all[selected].first; leave(); Action.SaveNameStyle(waNameStyle) }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -1131,13 +1149,13 @@ class LauncherModel(
         else listOf(if (waOfficial) "1. Open WhatsApp and register" else "1. WhatsApp is not installed yet", "2. Link this phone to it" + if (waLinked) " (done)" else "", "3. Done")
 
     private fun waSetup(key: Key, digit: Int): Action = move(key, waSetupRows().size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when {
+        Key.OK, Key.SOFT_LEFT -> when {
             !waSetupActive -> Action.SetupStart
             selected == 0 -> if (waOfficial) Action.SetupOpenOfficial else { notice = "Ask for it to be installed on the companion"; Action.Redraw }
             selected == 1 -> if (waLinked) { notice = "Already linked"; Action.Redraw } else { waPairNumber = waSimNumber.filter { it.isDigit() }.take(15); waCode = null; enter(Screen.WAPAIR); Action.Redraw }
             else -> { leave(); Action.SetupEnd }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -1150,18 +1168,18 @@ class LauncherModel(
     )
 
     private fun waRemove(key: Key, digit: Int): Action = move(key, waRemoveRows().size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (selected) {
+        Key.OK, Key.SOFT_LEFT -> when (selected) {
             0 -> if (waLinked) { notice = "Unlinking..."; Action.UnlinkWa } else { notice = "Already unlinked"; Action.Redraw }
             1 -> if (waOfficial && waSetupActive) { notice = "In WhatsApp: Settings, Account, Delete account"; Action.SetupOpenOfficial } else { notice = if (waOfficial) "Ask the companion to allow setup, then Start it" else "Nothing to delete"; Action.Redraw }
             else -> if (waOfficial) { notice = "Uninstalling..."; Action.UninstallOfficial } else { notice = "Already removed"; Action.Redraw }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
 
     private fun waSettings(key: Key, digit: Int): Action = move(key, waSetRows().size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (waSetRows().getOrNull(selected)) {
+        Key.OK, Key.SOFT_LEFT -> when (waSetRows().getOrNull(selected)) {
             "setup" -> { enter(Screen.WASETUP); Action.Redraw }
             "link" -> startPair()
             "resync" -> { notice = "Re-syncing..."; Action.ResyncWa }
@@ -1170,7 +1188,7 @@ class LauncherModel(
             "remove" -> { enter(Screen.WAREMOVE); Action.Redraw }
             else -> Action.None
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -1180,8 +1198,8 @@ class LauncherModel(
         return when (key) {
             Key.DIGIT -> if (!done && waPairNumber.length < 15 && digit in 0..9) { waPairNumber += digit; Action.Redraw } else Action.None
             // with a code showing, the left key asks for a fresh one (the old one may have run out)
-            Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (!waLinked && waPairNumber.length >= 9) Action.PairWa(waPairNumber) else Action.None
-            Key.SOFT_RIGHT, Key.RIGHT -> when {
+            Key.OK, Key.SOFT_LEFT -> if (!waLinked && waPairNumber.length >= 9) Action.PairWa(waPairNumber) else Action.None
+            Key.SOFT_RIGHT -> when {
                 done -> { leave(); Action.Redraw }
                 waPairNumber.isNotEmpty() -> { waPairNumber = waPairNumber.dropLast(1); Action.Redraw }
                 else -> { leave(); Action.Redraw }
@@ -1195,16 +1213,16 @@ class LauncherModel(
     private fun waLead(): List<String> = if (waSetupAvail || waSetupActive) listOf("Set up WhatsApp") else emptyList()
 
     private fun whatsapp(key: Key, digit: Int): Action = move(key, waLead().size + (if (waLinked) waConvos.size else 1) + 1) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (selected == waLead().size + (if (waLinked) waConvos.size else 1)) { enter(Screen.WASET); Action.Redraw } else if (waLead().isNotEmpty() && selected == 0) { enter(Screen.WASETUP); Action.Redraw } else if (!waLinked) startPair() else waConvos.getOrNull(selected - waLead().size)?.let { convo = it; threadWa = true; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else 1); scroll = 0; Action.WaRead(it.address) } ?: Action.None
-        Key.RIGHT, Key.SOFT_RIGHT -> { threadWa = false; leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> if (selected == waLead().size + (if (waLinked) waConvos.size else 1)) { enter(Screen.WASET); Action.Redraw } else if (waLead().isNotEmpty() && selected == 0) { enter(Screen.WASETUP); Action.Redraw } else if (!waLinked) startPair() else waConvos.getOrNull(selected - waLead().size)?.let { convo = it; threadWa = true; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else 1); scroll = 0; Action.WaRead(it.address) } ?: Action.None
+        Key.SOFT_RIGHT -> { threadWa = false; leave(); Action.Redraw }
         Key.END -> { threadWa = false; goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
     }
 
     private fun inbox(key: Key, digit: Int): Action = move(key, convos.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> convos.getOrNull(selected)?.let { convo = it; threadWa = false; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else 1); scroll = 0; if (it.unread > 0) Action.SmsRead(it.address) else Action.Redraw } ?: Action.None
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> convos.getOrNull(selected)?.let { convo = it; threadWa = false; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else 1); scroll = 0; if (it.unread > 0) Action.SmsRead(it.address) else Action.Redraw } ?: Action.None
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> convos.getOrNull(selected)?.let { Action.Call(it.address) } ?: Action.CallKey
         else -> Action.None
@@ -1215,10 +1233,10 @@ class LauncherModel(
         val c = convo ?: run { goHome(); return Action.Redraw }
         val rows = c.msgs.size + 1
         return move(key, rows) ?: when (key) {
-            Key.OK, Key.LEFT, Key.SOFT_LEFT ->
+            Key.OK, Key.SOFT_LEFT ->
                 if (selected == 0) startWrite(c.address, Screen.CHAT, label = c.name, wa = threadWa)
                 else { val idx = c.msgs.size - selected; goTo(Screen.THREAD, idx.coerceIn(0, c.msgs.size - 1)); scroll = 0; Action.Redraw }
-            Key.RIGHT, Key.SOFT_RIGHT -> {
+            Key.SOFT_RIGHT -> {
                 leave()
                 // the lists re-order as chats are read: land on this chat's row, wherever it is now
                 if (screen == Screen.WHATSAPP) selected = waConvos.indexOfFirst { it.address == c.address }.coerceAtLeast(0)
@@ -1247,8 +1265,8 @@ class LauncherModel(
                 else -> Action.None
             }
             Key.OK -> msg?.let { openPicture(c, it) } ?: startWrite(c.address, Screen.THREAD, label = c.name, wa = threadWa)
-            Key.LEFT, Key.SOFT_LEFT -> startWrite(c.address, Screen.THREAD, label = c.name, wa = threadWa)
-            Key.RIGHT, Key.SOFT_RIGHT -> { val row = (c.msgs.size - selected).coerceIn(0, c.msgs.size); leave(); if (screen == Screen.CHAT) selected = row; Action.Redraw }
+            Key.SOFT_LEFT -> startWrite(c.address, Screen.THREAD, label = c.name, wa = threadWa)
+            Key.SOFT_RIGHT -> { val row = (c.msgs.size - selected).coerceIn(0, c.msgs.size); leave(); if (screen == Screen.CHAT) selected = row; Action.Redraw }
             Key.CALL -> Action.Call(c.address)
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
@@ -1322,7 +1340,7 @@ class LauncherModel(
         Key.STAR -> if (writeTo.isEmpty()) { writeTo = "+"; Action.Redraw } else Action.None
         Key.SOFT_RIGHT -> if (writeTo.isNotEmpty()) { writeTo = writeTo.dropLast(1); Action.Redraw } else leaveWrite()
         Key.DOWN -> { writeField = 1; Action.Redraw }
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (writeTo.isEmpty()) { picking = true; openContacts(Screen.WRITE) } else { writeField = 1; Action.Redraw }
+        Key.OK, Key.RIGHT, Key.SOFT_LEFT -> if (writeTo.isEmpty()) { picking = true; openContacts(Screen.WRITE) } else { writeField = 1; Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -1457,9 +1475,9 @@ class LauncherModel(
     } ?: Action.None
 
     private fun contactList(key: Key, digit: Int): Action = move(key, contacts.size) ?: when (key) {
-        Key.LEFT, Key.SOFT_LEFT -> if (dialler && !picking) { goTo(Screen.DIAL); Action.Redraw } else contactOpen()
+        Key.SOFT_LEFT -> if (dialler && !picking) { goTo(Screen.DIAL); Action.Redraw } else contactOpen()
         Key.OK -> contactOpen()
-        Key.RIGHT, Key.SOFT_RIGHT -> {
+        Key.SOFT_RIGHT -> {
             picking = false
             leave()
             Action.Redraw
@@ -1473,11 +1491,11 @@ class LauncherModel(
         val c = contact ?: run { goHome(); return Action.Redraw }
         val count = c.numbers.size + 1
         return move(key, count) ?: when (key) {
-            Key.OK, Key.LEFT, Key.SOFT_LEFT, Key.CALL ->
+            Key.OK, Key.SOFT_LEFT, Key.CALL ->
                 if (key == Key.CALL && c.numbers.isNotEmpty()) Action.Call(c.numbers[selected.coerceAtMost(c.numbers.size - 1)])
                 else if (selected < c.numbers.size) Action.Call(c.numbers[selected])
                 else startWrite(c.numbers.firstOrNull() ?: "", Screen.CONTACT)
-            Key.RIGHT, Key.SOFT_RIGHT -> { leave(); if (screen == Screen.CONTACTS) selected = contacts.indexOf(c).coerceAtLeast(0); Action.Redraw }
+            Key.SOFT_RIGHT -> { leave(); if (screen == Screen.CONTACTS) selected = contacts.indexOf(c).coerceAtLeast(0); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
         }
@@ -1552,8 +1570,8 @@ class LauncherModel(
     }
 
     private fun pickKey(key: Key, size: Int, choose: (Int) -> Action): Action = move(key, size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { val a = choose(selected); leave(); a }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> { val a = choose(selected); leave(); a }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -1562,7 +1580,7 @@ class LauncherModel(
     private fun inConfirm() = (screen == Screen.FIRSTRUN && firstConfirm != null) || (screen == Screen.PHONETYPE && confirmErase)
 
     private fun firstRunKey(key: Key): Action = move(key, firstRunRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (firstConfirm == "open") when (selected) {
+        Key.OK, Key.SOFT_LEFT -> if (firstConfirm == "open") when (selected) {
             4 -> { edition = "open"; firstConfirm = null; goHome(); Action.ChooseOpen }
             5 -> { firstConfirm = null; selected = 0; Action.Redraw }
             else -> Action.None
@@ -1580,7 +1598,7 @@ class LauncherModel(
                 else -> { wizStep = 1; selected = 2; Action.Redraw }
             }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> if (firstConfirm != null) { firstConfirm = null; selected = 0; Action.Redraw } else if (wizStep > 0) { wizStep--; selected = 0; Action.Redraw } else Action.None
+        Key.SOFT_RIGHT -> if (firstConfirm != null) { firstConfirm = null; selected = 0; Action.Redraw } else if (wizStep > 0) { wizStep--; selected = 0; Action.Redraw } else Action.None
         else -> Action.None // End does nothing until a choice is made
     }
 
@@ -1591,13 +1609,13 @@ class LauncherModel(
     }
 
     private fun phoneTypeKey(key: Key): Action = move(key, phoneTypeRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when {
+        Key.OK, Key.SOFT_LEFT -> when {
             edition == "family" -> Action.None
             confirmErase -> when (selected) { 4 -> Action.EraseAndRestart; 5 -> { confirmErase = false; selected = 2; Action.Redraw }; else -> Action.None }
             selected == 2 -> { confirmErase = true; selected = 5; Action.Redraw }
             else -> Action.None
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> if (confirmErase) { confirmErase = false; selected = 2; Action.Redraw } else { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> if (confirmErase) { confirmErase = false; selected = 2; Action.Redraw } else { leave(); Action.Redraw }
         Key.END -> { confirmErase = false; goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -1606,18 +1624,18 @@ class LauncherModel(
         ("Spotify Client ID: " + (if (openOpts["spotifyClientId"].isNullOrEmpty()) "not set" else "set"))
 
     private fun openOptsKey(key: Key): Action = move(key, openOptRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> OpenConfig.options.getOrNull(selected)?.let { o ->
+        Key.OK, Key.SOFT_LEFT -> OpenConfig.options.getOrNull(selected)?.let { o ->
             val v = OpenConfig.step(openOpts, o, 1); openOpts = openOpts + (o.key to v); Action.SaveOpenOption(o.key, v)
         } ?: startText("Spotify Client ID", openOpts["spotifyClientId"].orEmpty(), Screen.OPENOPTS, exact = true) { v ->
             openOpts = openOpts + ("spotifyClientId" to v.trim()); Action.SaveOpenOption("spotifyClientId", v.trim())
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
 
     private fun settings(key: Key, digit: Int): Action = move(key, groupRows(screen).size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> {
+        Key.OK, Key.SOFT_LEFT -> {
             var out: Action = Action.Redraw
             when (groupRows(screen).getOrNull(selected)) {
                 "Look" -> enter(Screen.LOOK)
@@ -1648,23 +1666,23 @@ class LauncherModel(
             }
             out
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
     }
 
     private fun menuStyles(key: Key, digit: Int): Action = move(key, MenuStyles.all.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { menuStyle = MenuStyles.all[selected].id; leave(); Action.SaveMenuStyle(menuStyle) }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> { menuStyle = MenuStyles.all[selected].id; leave(); Action.SaveMenuStyle(menuStyle) }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
     }
 
     private fun fonts(key: Key, digit: Int): Action = move(key, Fonts.all.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { font = Fonts.all[selected].id; leave(); Action.SaveFont(font) }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> { font = Fonts.all[selected].id; leave(); Action.SaveFont(font) }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
@@ -1681,15 +1699,15 @@ class LauncherModel(
     private val choiceCurrent: String? get() = if (choiceKey == "preset") null else style[choiceKey] ?: if (Choices.isFont(choiceKey)) "" else null
 
     private fun appearance(key: Key): Action = move(key, appearanceKeys.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { choiceKey = appearanceKeys[selected]; enter(Screen.CHOICE, choiceOpts.indexOfFirst { it.id == choiceCurrent }.coerceAtLeast(0)); Action.Redraw }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> { choiceKey = appearanceKeys[selected]; enter(Screen.CHOICE, choiceOpts.indexOfFirst { it.id == choiceCurrent }.coerceAtLeast(0)); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
     }
 
     private fun choice(key: Key): Action = move(key, choiceOpts.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> {
+        Key.OK, Key.SOFT_LEFT -> {
             val o = choiceOpts[selected]
             val a: Action = if (choiceKey == "preset") {
                 Presets.byId(o.id)?.let { theme = it.theme; menuStyle = it.menuStyle; style = it.style }
@@ -1697,15 +1715,15 @@ class LauncherModel(
             } else { style = style.with(choiceKey, o.id.ifEmpty { null }); Action.SaveOption(choiceKey, o.id) }
             leave(); a
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
     }
 
     private fun themes(key: Key, digit: Int): Action = move(key, Themes.all.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { theme = Themes.all[selected].id; leave(); Action.SaveTheme(theme) }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> { theme = Themes.all[selected].id; leave(); Action.SaveTheme(theme) }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
@@ -1854,8 +1872,8 @@ class LauncherModel(
     }
 
     private fun homeKey(key: Key, digit: Int): Action = when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { goTo(Screen.MENU); Action.Redraw }
-        Key.RIGHT, Key.SOFT_RIGHT -> openContacts(Screen.HOME) // Contacts in every mode; Music is a long press of the right soft key (see [openMusicFromHome])
+        Key.OK, Key.SOFT_LEFT -> { goTo(Screen.MENU); Action.Redraw }
+        Key.SOFT_RIGHT -> openContacts(Screen.HOME) // Contacts in every mode; Music is a long press of the right soft key (see [openMusicFromHome])
         Key.CALL -> openPhoneMenu()
         Key.DIGIT -> if (digit in 0..9) { dialNumber = digit.toString(); dialler = true; enter(Screen.DIAL); Action.Redraw } else Action.None
         Key.STAR -> { dialNumber = "*"; dialler = true; enter(Screen.DIAL); Action.Redraw }
@@ -2082,8 +2100,8 @@ class LauncherModel(
     private var noteKeyShown: String? = null
 
     private fun notesKey(key: Key): Action = move(key, notes.size + (if (notes.isEmpty()) 0 else 1)) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (notes.isEmpty()) Action.None else if (selected >= notes.size) Action.ClearNotes else { noteKeyShown = notes[selected].key; goTo(Screen.NOTE); Action.Redraw }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> if (notes.isEmpty()) Action.None else if (selected >= notes.size) Action.ClearNotes else { noteKeyShown = notes[selected].key; goTo(Screen.NOTE); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2092,9 +2110,9 @@ class LauncherModel(
     val currentNote: io.github.durkimat.phoneguard.notes.NoteItem? get() = notes.firstOrNull { it.key == noteKeyShown }
 
     private fun noteDetailKey(key: Key, digit: Int): Action = when {
-        key == Key.OK || key == Key.LEFT || key == Key.SOFT_LEFT -> currentNote?.let { Action.OpenNote(it.key) } ?: Action.None
+        key == Key.OK || key == Key.SOFT_LEFT -> currentNote?.let { Action.OpenNote(it.key) } ?: Action.None
         key == Key.DIGIT && digit == 0 -> currentNote?.let { leave(); selected = 0; Action.ClearNote(it.key) } ?: Action.None
-        key == Key.RIGHT || key == Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        key == Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         key == Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2145,7 +2163,7 @@ class LauncherModel(
     private val spotifyMenuRows: List<String> get() = (if (spSignedIn) listOf("Playlists", "Search", "Play on...") else if (spConfigured) listOf("Sign in to Spotify") else listOf("Spotify: set up in HA")) + "Change source" + (if (spSignedIn) listOf("What the marks mean", "Sign out of Spotify") else emptyList()) + (if ((provStatus[Provider.SPOTIFY] ?: 0) != 0) listOf("Stop music") else emptyList()) + listOfNotNull(menuPlaylistRow())
 
     private fun radioMenuKey(key: Key): Action = move(key, radioMenuRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (val r = radioMenuRows.getOrNull(selected)) {
+        Key.OK, Key.SOFT_LEFT -> when (val r = radioMenuRows.getOrNull(selected)) {
             "Presets" -> { goTo(Screen.RADIO, if (provider == Provider.RADIO && music.active) radioIndex.coerceAtLeast(0) else 0); Action.Redraw }
             "Find station" -> { startWrite("", Screen.RADIOMENU); writeField = 1; writeSearch = true; writeRadio = true; Action.Redraw }
             "Browse stations" -> { browseLevel = 0; goTo(Screen.RADIOBROWSE); Action.Redraw }
@@ -2153,7 +2171,7 @@ class LauncherModel(
             "Stop music" -> stopMusic(Provider.RADIO)
             else -> Action.None
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2182,7 +2200,7 @@ class LauncherModel(
     fun stopMusic(p: Provider): Action { goHome(); notice = "Stopped"; return Action.MusicStop(p) }
 
     private fun spotifyMenuKey(key: Key): Action = move(key, spotifyMenuRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (val r = spotifyMenuRows.getOrNull(selected)) {
+        Key.OK, Key.SOFT_LEFT -> when (val r = spotifyMenuRows.getOrNull(selected)) {
             "Playlists" -> { goTo(Screen.PLAYLISTS); spStatus = "Loading..."; Action.SpLoad("playlists") }
             "Search" -> startSearch()
             "Play on..." -> { goTo(Screen.DEVICES); spStatus = "Loading..."; Action.SpLoad("devices") }
@@ -2194,7 +2212,7 @@ class LauncherModel(
             "Download playlist", "Remove download" -> menuPlaylist?.let { offlineAction(it) } ?: Action.None
             else -> Action.None
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2204,8 +2222,8 @@ class LauncherModel(
 
     private fun radioKey(key: Key): Action = move(key, maxOf(radioRows.size, 1)) ?: when (key) {
         Key.OK -> if (selected in radioNames.indices) { val station = selected; provider = Provider.RADIO; goTo(Screen.MUSIC); Action.RadioPlay(station) } else Action.None
-        Key.LEFT, Key.SOFT_LEFT -> { goTo(Screen.RADIOMENU); Action.Redraw } // Options: find, browse, change source
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_LEFT -> { goTo(Screen.RADIOMENU); Action.Redraw } // Options: find, browse, change source
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2224,12 +2242,12 @@ class LauncherModel(
     }
 
     private fun radioBrowseKey(key: Key): Action = move(key, radioBrowseRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (browseLevel) {
+        Key.OK, Key.SOFT_LEFT -> when (browseLevel) {
             1 -> io.github.durkimat.phoneguard.music.RadioBrowser.genres.getOrNull(selected)?.let { loadRadio("tag", it, it.replaceFirstChar { c -> c.uppercase() }) } ?: Action.None
             2 -> io.github.durkimat.phoneguard.music.RadioBrowser.countries.getOrNull(selected)?.let { loadRadio("country", it.second, it.first) } ?: Action.None
             else -> when (selected) { 0 -> loadRadio("top", "GB", "Popular in the UK"); 1 -> { browseLevel = 1; selected = 0; Action.Redraw }; 2 -> { browseLevel = 2; selected = 0; Action.Redraw }; else -> Action.None }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { if (browseLevel > 0) { selected = browseLevel - 1; browseLevel = 0 } else leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { if (browseLevel > 0) { selected = browseLevel - 1; browseLevel = 0 } else leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2237,9 +2255,9 @@ class LauncherModel(
     private fun loadRadio(kind: String, arg: String, title: String): Action { radioRes = emptyList(); radioStatus = "Loading..."; radioResTitle = title; goTo(Screen.RADIORES); return Action.RadioLoad(kind, arg) }
 
     private fun radioResKey(key: Key): Action = move(key, maxOf(radioRes.size, 1)) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> radioRes.getOrNull(selected)?.let { provider = Provider.RADIO; goTo(Screen.MUSIC); Action.RadioPlayUrl(it.name, it.url) } ?: Action.None
+        Key.OK, Key.SOFT_LEFT -> radioRes.getOrNull(selected)?.let { provider = Provider.RADIO; goTo(Screen.MUSIC); Action.RadioPlayUrl(it.name, it.url) } ?: Action.None
         Key.STAR -> radioRes.getOrNull(selected)?.let { Action.RadioFav(it.name, it.url) } ?: Action.None
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2259,8 +2277,8 @@ class LauncherModel(
 
 
     private fun soundTestKey(key: Key): Action = move(key, io.github.durkimat.phoneguard.SoundTest.routes.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> Action.SoundTest(selected)
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> Action.SoundTest(selected)
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2273,9 +2291,9 @@ class LauncherModel(
      * dial pad for the Phone, Messages, Contacts, the Camera, our WhatsApp) OK goes to those, not to the real app.
      */
     private fun runningKey(key: Key): Action = move(key, maxOf(running.size, 1)) ?: when (key) {
-        Key.SOFT_LEFT, Key.LEFT -> running.getOrNull(selected)?.let { Action.KillApp(it.pkg) } ?: Action.None
+        Key.SOFT_LEFT -> running.getOrNull(selected)?.let { Action.KillApp(it.pkg) } ?: Action.None
         Key.OK -> running.getOrNull(selected)?.let { switchTo(it.pkg) } ?: Action.None
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2309,12 +2327,12 @@ class LauncherModel(
     )
 
     private fun connectionsKey(key: Key): Action = move(key, connectionRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (selected) {
+        Key.OK, Key.SOFT_LEFT -> when (selected) {
             0 -> { goTo(Screen.WIFI); Action.WifiLoad }
             1 -> { goTo(Screen.BT); Action.BtLoad }
             else -> { enter(Screen.DATA); Action.DataLoad }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2342,14 +2360,14 @@ class LauncherModel(
     }
 
     private fun wifiKey(key: Key): Action = move(key, rows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (selected == 0) Action.WifiToggle else wifiNets.getOrNull(selected - 1)?.let { wifiSel = it; goTo(Screen.WIFINET); Action.Redraw } ?: Action.None
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> if (selected == 0) Action.WifiToggle else wifiNets.getOrNull(selected - 1)?.let { wifiSel = it; goTo(Screen.WIFINET); Action.Redraw } ?: Action.None
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
 
     private fun wifiNetKey(key: Key): Action = move(key, wifiNetRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> {
+        Key.OK, Key.SOFT_LEFT -> {
             val n = wifiSel
             when (wifiNetRows.getOrNull(selected)) {
                 "Connect" -> { leaveTo(Screen.WIFI, 0); if (n != null) Action.WifiConnect(n.id) else Action.Redraw }
@@ -2359,24 +2377,24 @@ class LauncherModel(
                 else -> Action.None
             }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
 
     private fun btKey(key: Key): Action = move(key, rows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when {
+        Key.OK, Key.SOFT_LEFT -> when {
             selected == 0 -> Action.BtToggle
             selected == 1 -> Action.BtSearch
             else -> btDevs.getOrNull(selected - 2)?.let { btSel = it; goTo(Screen.BTDEV); Action.Redraw } ?: Action.None
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
 
     private fun btDevKey(key: Key): Action = move(key, btDevRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> {
+        Key.OK, Key.SOFT_LEFT -> {
             val d = btSel
             when (btDevRows.getOrNull(selected)) {
                 "Pair" -> { leaveTo(Screen.BT, 0); if (d != null) Action.BtPair(d.address) else Action.Redraw }
@@ -2386,7 +2404,7 @@ class LauncherModel(
                 else -> Action.None
             }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2395,12 +2413,12 @@ class LauncherModel(
     private fun openSourcePicker(): Action { goTo(Screen.MUSICMENU); return Action.Redraw }
 
     private fun musicMenuKey(key: Key): Action = move(key, musicMenuRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (val r = musicMenuRows.getOrNull(selected)) {
+        Key.OK, Key.SOFT_LEFT -> when (val r = musicMenuRows.getOrNull(selected)) {
             "Internet Radio" -> { provider = Provider.RADIO; goTo(if ((provStatus[Provider.RADIO] ?: 0) == 0 && radioNames.isNotEmpty()) Screen.RADIO else Screen.MUSIC); Action.Redraw }
             "Spotify" -> { provider = Provider.SPOTIFY; if ((provStatus[Provider.SPOTIFY] ?: 0) == 0 && spSignedIn) { goTo(Screen.PLAYLISTS); spStatus = "Loading..."; Action.SpLoad("playlists") } else { goTo(Screen.MUSIC); Action.Redraw } }
             else -> commonMusicRow(r)
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -2434,10 +2452,10 @@ class LauncherModel(
     fun openPowerMenu() { trail.clear(); screen = Screen.POWERMENU; selected = 0 }
 
     private fun powerMenuKey(key: Key, digit: Int): Action = move(key, 2) ?: when {
-        key == Key.OK || key == Key.LEFT || key == Key.SOFT_LEFT -> if (selected == 0) Action.PowerOff else Action.PowerRestart
+        key == Key.OK || key == Key.SOFT_LEFT -> if (selected == 0) Action.PowerOff else Action.PowerRestart
         key == Key.DIGIT && digit == 1 -> Action.PowerOff
         key == Key.DIGIT && digit == 2 -> Action.PowerRestart
-        key == Key.SOFT_RIGHT || key == Key.RIGHT || key == Key.END -> Action.PowerClose
+        key == Key.SOFT_RIGHT || key == Key.END -> Action.PowerClose
         else -> Action.None
     }
 
@@ -2483,7 +2501,7 @@ class LauncherModel(
                 val a = alarms.getOrNull(selected) ?: Alarm(AlarmMath.freeId(alarms), 7, 0, vol = defaultAlarmVol)
                 if (a.id == 0) Action.None else { pushForm(alarmForm(a, alarms.none { it.id == a.id })); Action.Redraw }
             }
-            Key.LEFT, Key.RIGHT -> { // switch the chosen alarm on or off without opening it
+            Key.POUND -> { // switch the chosen alarm on or off without opening it
                 val a = alarms.getOrNull(selected) ?: return Action.None
                 saveAlarm(a.copy(on = !a.on), false); Action.Redraw
             }
@@ -2777,23 +2795,23 @@ class LauncherModel(
         val size = when (screen) { Screen.WHEREPLACES -> whereResults.size + (if (whereRecent) 1 else 0); Screen.WHEREJOURNEYS -> whereRows.size; Screen.WHEREDETAIL -> rows.size; else -> whereLegs.size }
         return move(key, size) ?: when (screen) {
             Screen.WHEREPLACES -> when (key) {
-                Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (whereRecent && selected == 0) whereWrite("") else whereResults.getOrNull(selected - (if (whereRecent) 1 else 0))?.let { p ->
+                Key.OK, Key.SOFT_LEFT -> if (whereRecent && selected == 0) whereWrite("") else whereResults.getOrNull(selected - (if (whereRecent) 1 else 0))?.let { p ->
                     wherePlace = p
                     if (hasDetail(p)) { goTo(Screen.WHEREDETAIL); Action.Redraw }
                     else { whereRows = emptyList(); whereStatus = "Finding the way..."; goTo(Screen.WHEREJOURNEYS); Action.WhereRoute(p) }
                 } ?: Action.None
-                Key.RIGHT, Key.SOFT_RIGHT -> { val typed = !whereRecent; leave(); if (typed) whereWrite(whereQuery) else Action.Redraw } // results retrace to the typing box; recent places were opened directly
+                Key.SOFT_RIGHT -> { val typed = !whereRecent; leave(); if (typed) whereWrite(whereQuery) else Action.Redraw } // results retrace to the typing box; recent places were opened directly
                 Key.END -> { goHome(); Action.Redraw }
                 else -> Action.None
             }
             Screen.WHEREDETAIL -> when (key) {
-                Key.OK, Key.LEFT, Key.SOFT_LEFT -> wherePlace?.let { p -> whereRows = emptyList(); whereStatus = "Finding the way..."; goTo(Screen.WHEREJOURNEYS); Action.WhereRoute(p) } ?: Action.None
-                Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+                Key.OK, Key.SOFT_LEFT -> wherePlace?.let { p -> whereRows = emptyList(); whereStatus = "Finding the way..."; goTo(Screen.WHEREJOURNEYS); Action.WhereRoute(p) } ?: Action.None
+                Key.SOFT_RIGHT -> { leave(); Action.Redraw }
                 Key.END -> { goHome(); Action.Redraw }
                 else -> Action.None
             }
             Screen.WHEREJOURNEYS -> when (key) {
-                Key.OK, Key.LEFT, Key.SOFT_LEFT -> whereRows.getOrNull(selected)?.let { row ->
+                Key.OK, Key.SOFT_LEFT -> whereRows.getOrNull(selected)?.let { row ->
                     val place = wherePlace
                     if (row.action != io.github.durkimat.phoneguard.where.RowAction.OPEN && place != null) {
                         val t = if (row.action == io.github.durkimat.phoneguard.where.RowAction.LATER) whereWalk?.let { io.github.durkimat.phoneguard.where.Where.laterTime(it) } else io.github.durkimat.phoneguard.where.Where.tomorrowMorning(java.time.Instant.ofEpochMilli(nowMs()))
@@ -2804,13 +2822,13 @@ class LauncherModel(
                     whereLegs = row.journey?.legs ?: whereWalk?.let { listOf(io.github.durkimat.phoneguard.where.Leg("walk", "", "", "", wherePlace?.name.orEmpty(), "", "", it.walkMinutes ?: 0, false, it.walkPoints)) }.orEmpty()
                     goTo(Screen.WHERELEGS); Action.Redraw
                 } ?: Action.None
-                Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+                Key.SOFT_RIGHT -> { leave(); Action.Redraw }
                 Key.END -> { goHome(); Action.Redraw }
                 else -> Action.None
             }
             else -> when (key) { // the legs of one journey
-                Key.OK, Key.LEFT, Key.SOFT_LEFT -> { whereMapLeg = selected.coerceIn(0, (whereLegs.size - 1).coerceAtLeast(0)); whereZoom = 0; goTo(Screen.WHEREMAP); Action.Redraw }
-                Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+                Key.OK, Key.SOFT_LEFT -> { whereMapLeg = selected.coerceIn(0, (whereLegs.size - 1).coerceAtLeast(0)); whereZoom = 0; goTo(Screen.WHEREMAP); Action.Redraw }
+                Key.SOFT_RIGHT -> { leave(); Action.Redraw }
                 Key.END -> { goHome(); Action.Redraw }
                 else -> Action.None
             }
@@ -2823,16 +2841,16 @@ class LauncherModel(
     private fun spListKey(key: Key): Action {
         val size = when (screen) { Screen.PLAYLISTS -> spPlaylists.size; Screen.SEARCHRES -> spResults.size; else -> spDevices.size }
         // on Playlists the left key is Options (the Spotify menu, with the highlighted playlist's Download row); the right key is only ever Back
-        if (screen == Screen.PLAYLISTS && (key == Key.LEFT || key == Key.SOFT_LEFT)) {
+        if (screen == Screen.PLAYLISTS && key == Key.SOFT_LEFT) {
             menuPlaylist = spPlaylists.getOrNull(selected); goTo(Screen.SPOTIFYMENU); return Action.Redraw
         }
         return move(key, size) ?: when (key) {
-            Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (screen) {
+            Key.OK, Key.SOFT_LEFT -> when (screen) {
                 Screen.PLAYLISTS -> spPlaylists.getOrNull(selected)?.let { provider = Provider.SPOTIFY; goTo(Screen.MUSIC); Action.SpPlay(it.uri) } ?: Action.None
                 Screen.SEARCHRES -> spResults.getOrNull(selected)?.let { provider = Provider.SPOTIFY; goTo(Screen.MUSIC); Action.SpPlay(it.uri) } ?: Action.None
                 else -> spDevices.getOrNull(selected)?.let { provider = Provider.SPOTIFY; goTo(Screen.MUSIC); Action.SpTransfer(it.id, it.name) } ?: Action.None
             }
-            Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+            Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             Key.STAR -> if (screen != Screen.PLAYLISTS) Action.None else spPlaylists.getOrNull(selected)?.let { sel ->
                 if (sel.uri in spOffline) { notice = "Remove the download to unpin"; Action.Redraw }
                 else when (val t = io.github.durkimat.phoneguard.music.PlaylistOrder.toggle(spPins, sel.uri)) {
@@ -2864,11 +2882,11 @@ class LauncherModel(
         return when (key) {
             Key.DOWN -> if (scroll + pageLines < lines) { scroll += pageLines; Action.Redraw } else Action.None
             Key.UP -> if (scroll > 0) { scroll = (scroll - pageLines).coerceAtLeast(0); Action.Redraw } else Action.None
-            Key.OK, Key.LEFT, Key.SOFT_LEFT -> {
+            Key.OK, Key.SOFT_LEFT -> {
                 val a = about
                 if (a == null || !a.canCheck || a.checking) Action.None else { showAbout(a.copy(checking = true)); scroll = 0; Action.CheckNow }
             }
-            Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+            Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
         }
@@ -2876,7 +2894,7 @@ class LauncherModel(
 
     private fun batteryKey(key: Key): Action {
         when (key) {
-            Key.RIGHT, Key.SOFT_RIGHT, Key.OK, Key.LEFT, Key.SOFT_LEFT -> leave()
+            Key.SOFT_RIGHT, Key.OK, Key.SOFT_LEFT -> leave()
             Key.END -> goHome()
             else -> return Action.None
         }
@@ -2885,7 +2903,7 @@ class LauncherModel(
 
     private fun weatherKey(key: Key): Action {
         when (key) {
-            Key.RIGHT, Key.SOFT_RIGHT, Key.OK, Key.LEFT, Key.SOFT_LEFT -> leave()
+            Key.SOFT_RIGHT, Key.OK, Key.SOFT_LEFT -> leave()
             Key.END -> goHome()
             else -> return Action.None
         }
@@ -2894,9 +2912,9 @@ class LauncherModel(
 
     private fun gameHelp(key: Key, digit: Int): Action {
         when (key) {
-            Key.OK, Key.LEFT, Key.SOFT_LEFT -> startGame(helpGame)
+            Key.OK, Key.SOFT_LEFT -> startGame(helpGame)
             Key.DIGIT -> if (digit == 5) startGame(helpGame) else return Action.None
-            Key.RIGHT, Key.SOFT_RIGHT -> leave()
+            Key.SOFT_RIGHT -> leave()
             Key.END -> goHome()
             else -> return Action.None
         }
@@ -2913,8 +2931,8 @@ class LauncherModel(
     }
 
     private fun gameList(key: Key): Action = move(key, 4) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> { helpGame = selected; goTo(Screen.GAMEHELP, selected); Action.Redraw }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> { helpGame = selected; goTo(Screen.GAMEHELP, selected); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -3043,8 +3061,8 @@ class LauncherModel(
     var extrasMenu: List<MenuItem> = emptyList()
 
     private fun extrasKey(key: Key): Action = move(key, extrasMenu.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> open(extrasMenu.getOrNull(selected))
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> open(extrasMenu.getOrNull(selected))
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
@@ -3052,16 +3070,16 @@ class LauncherModel(
 
     /** The options of the Phone screen (the left soft key on the dial pad): the Call log and Contacts, both opened as steps inside the dialler. */
     private fun phoneMenuKey(key: Key): Action = move(key, 2) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> if (selected == 0) openCallLog(Screen.DIAL) else openContacts(Screen.DIAL)
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> if (selected == 0) openCallLog(Screen.DIAL) else openContacts(Screen.DIAL)
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
     }
 
     private fun appList(key: Key): Action = move(key, apps.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> apps.getOrNull(selected)?.let { Action.Launch(it.pkg) } ?: Action.None
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> apps.getOrNull(selected)?.let { Action.Launch(it.pkg) } ?: Action.None
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -3081,8 +3099,8 @@ class LauncherModel(
     private fun menuList(key: Key, digit: Int): Action = when (key) {
         Key.UP -> if (items.isEmpty()) Action.None else { selected = (selected - 1 + items.size) % items.size; Action.Redraw }
         Key.DOWN -> if (items.isEmpty()) Action.None else { selected = (selected + 1) % items.size; Action.Redraw }
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> open(items.getOrNull(selected))
-        Key.RIGHT, Key.SOFT_RIGHT, Key.END -> { goHome(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> open(items.getOrNull(selected))
+        Key.SOFT_RIGHT, Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> openCallLog(Screen.MENU)
         // 1 to 9 jump straight to that entry, like a Nokia menu
         Key.DIGIT -> { val i = if (digit == 0) 9 else digit - 1; items.getOrNull(i)?.let { selected = i; open(it) } ?: Action.None }
@@ -3129,8 +3147,8 @@ class LauncherModel(
         val items = agenda
         return move(key, maxOf(1, items.size)) ?: when (key) {
             Key.OK -> items.getOrNull(selected)?.let { showEvent(it.event) } ?: Action.None
-            Key.LEFT, Key.SOFT_LEFT -> { enter(Screen.CALMENU); Action.Redraw }
-            Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+            Key.SOFT_LEFT -> { enter(Screen.CALMENU); Action.Redraw }
+            Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
         }
@@ -3146,12 +3164,12 @@ class LauncherModel(
     }
 
     private fun calMenuKey(key: Key): Action = move(key, 3) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when (selected) {
+        Key.OK, Key.SOFT_LEFT -> when (selected) {
             0 -> { openForm(eventForm(Cal.newEvent(calFrom ?: today, nowMs(), zone, calWritable.firstOrNull()?.id ?: 0))); Action.Redraw }
             1 -> { goTo(Screen.CALMONTH); calDay = calFrom ?: today; calNeeds(calDay) ?: Action.Redraw }
             else -> { calFrom = null; leave(); selected = 0; Action.Redraw }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -3178,8 +3196,8 @@ class LauncherModel(
         return when (key) {
             Key.DOWN -> if (scroll + pageLines < lines) { scroll += pageLines; Action.Redraw } else Action.None
             Key.UP -> if (scroll > 0) { scroll = (scroll - pageLines).coerceAtLeast(0); Action.Redraw } else Action.None
-            Key.OK, Key.LEFT, Key.SOFT_LEFT -> { evConfirm = false; enter(Screen.EVMENU); Action.Redraw }
-            Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+            Key.OK, Key.SOFT_LEFT -> { evConfirm = false; enter(Screen.EVMENU); Action.Redraw }
+            Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
         }
@@ -3192,7 +3210,7 @@ class LauncherModel(
     }
 
     private fun evMenuKey(key: Key): Action = move(key, evMenuRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> {
+        Key.OK, Key.SOFT_LEFT -> {
             val e = shown
             when {
                 e == null || !e.writable -> Action.None
@@ -3201,7 +3219,7 @@ class LauncherModel(
                 else -> { evConfirm = true; selected = 1; Action.Redraw }
             }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { if (evConfirm) { evConfirm = false; selected = 1 } else leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { if (evConfirm) { evConfirm = false; selected = 1 } else leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -3297,21 +3315,21 @@ class LauncherModel(
         else listOf("Inbox" + (if (mailUnread > 0) " ($mailUnread)" else ""), "Sent", "Write message", "Check mail now" + (if (mailStatus.isNotBlank()) " - $mailStatus" else ""), "Account")
 
     private fun mailBoxKey(key: Key): Action = move(key, mailBoxRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when {
+        Key.OK, Key.SOFT_LEFT -> when {
             mailAccount == null -> { pushForm(accountForm()); Action.Redraw }
             selected == 0 || selected == 1 -> { mailSentBox = selected == 1; enter(Screen.MAILLIST); Action.Redraw }
             selected == 2 -> { pushForm(composeForm("", "", "")); Action.Redraw }
             selected == 3 -> { mailStatus = "Checking..."; Action.MailSync(true) }
             else -> { pushForm(accountForm()); Action.Redraw }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
 
     private fun mailListKey(key: Key): Action = move(key, maxOf(1, mailList.size)) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> mailList.getOrNull(selected)?.let { openMessage(it) } ?: Action.None
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.OK, Key.SOFT_LEFT -> mailList.getOrNull(selected)?.let { openMessage(it) } ?: Action.None
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -3341,8 +3359,8 @@ class LauncherModel(
         return when (key) {
             Key.DOWN -> if (scroll + pageLines < lines) { scroll += pageLines; Action.Redraw } else Action.None
             Key.UP -> if (scroll > 0) { scroll = (scroll - pageLines).coerceAtLeast(0); Action.Redraw } else Action.None
-            Key.OK, Key.LEFT, Key.SOFT_LEFT -> { mailConfirm = false; enter(Screen.MAILMENU); Action.Redraw }
-            Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+            Key.OK, Key.SOFT_LEFT -> { mailConfirm = false; enter(Screen.MAILMENU); Action.Redraw }
+            Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
         }
@@ -3355,7 +3373,7 @@ class LauncherModel(
     }
 
     private fun mailMenuKey(key: Key): Action = move(key, mailMenuRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> {
+        Key.OK, Key.SOFT_LEFT -> {
             val h = mailOpen
             val row = mailMenuRows[selected.coerceIn(0, mailMenuRows.size - 1)]
             when {
@@ -3369,7 +3387,7 @@ class LauncherModel(
                 }
             }
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { if (mailConfirm) { mailConfirm = false; selected = 1 } else leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { if (mailConfirm) { mailConfirm = false; selected = 1 } else leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -3468,13 +3486,13 @@ class LauncherModel(
     }
 
     private fun dataKey(key: Key): Action = move(key, dataRows.size) ?: when (key) {
-        Key.OK, Key.LEFT, Key.SOFT_LEFT -> when {
+        Key.OK, Key.SOFT_LEFT -> when {
             dataShown && selected == 0 -> Action.DataToggle
             selected == dataRows.size - 1 -> { pushForm(dataForm()); Action.Redraw }
             dataView != null && selected == dataRows.size - 2 -> { dataApps = emptyList(); dataAppsStatus = "Loading..."; enter(Screen.DATAAPPS); Action.DataByApp }
             else -> Action.None
         }
-        Key.RIGHT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }

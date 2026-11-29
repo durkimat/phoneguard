@@ -10,16 +10,20 @@ class LauncherModelTest {
 
     @Test fun startsOnHome() { assertEquals(Screen.HOME, model().screen) }
 
-    @Test fun okLeftKeyAndDpadLeftOpenTheMenuAtTheTop() {
-        for (k in listOf(Key.OK, Key.LEFT, Key.SOFT_LEFT)) {
+    @Test fun okAndTheLeftKeyOpenTheMenuAtTheTop() {
+        for (k in listOf(Key.OK, Key.SOFT_LEFT)) {
             val m = model()
             assertEquals(Action.Redraw, m.onKey(k))
             assertEquals(Screen.MENU, m.screen); assertEquals(0, m.selected)
         }
     }
 
-    @Test fun rightKeyAndDpadRightOnHomeOpenContacts() {
-        for (k in listOf(Key.RIGHT, Key.SOFT_RIGHT)) { val m = model(); assertEquals(Action.Redraw, m.onKey(k)); assertEquals(Screen.CONTACTS, m.screen) }
+    @Test fun theRightKeyOnHomeOpensContacts() {
+        val m = model(); assertEquals(Action.Redraw, m.onKey(Key.SOFT_RIGHT)); assertEquals(Screen.CONTACTS, m.screen)
+    }
+
+    @Test fun theDpadSidewaysDoesNotCopyTheKeysUnderTheScreenOnHome() {
+        for (k in listOf(Key.LEFT, Key.RIGHT)) { val m = model(); assertEquals(Action.None, m.onKey(k)); assertEquals(Screen.HOME, m.screen) }
     }
 
     @Test fun theTwoKeysUnderTheScreenWorkLikeANokia() {
@@ -52,7 +56,7 @@ class LauncherModelTest {
     @Test fun menuLaunchesTheSelectedEntry() {
         val m = model(); m.onKey(Key.OK); m.onKey(Key.DOWN)
         assertEquals(Action.Launch("p.msg"), m.onKey(Key.OK))
-        assertEquals(Action.Launch("p.msg"), m.onKey(Key.LEFT)) // the "Select" label is D-pad Left
+        assertEquals(Action.Launch("p.msg"), m.onKey(Key.RIGHT)) // in a list, D-pad Right opens, as OK does
         assertEquals(Action.Launch("p.msg"), m.onKey(Key.SOFT_LEFT)) // and the left key under the screen
     }
 
@@ -63,8 +67,8 @@ class LauncherModelTest {
         assertEquals(Action.None, m.onKey(Key.DIGIT, 0))
     }
 
-    @Test fun backAndDpadRightReturnHome() {
-        for (k in listOf(Key.SOFT_RIGHT, Key.RIGHT)) {
+    @Test fun backAndDpadLeftReturnHome() {
+        for (k in listOf(Key.SOFT_RIGHT, Key.LEFT)) {
             val m = model(); m.onKey(Key.OK); m.onKey(Key.DOWN)
             assertEquals(Action.Redraw, m.onKey(k))
             assertEquals(Screen.HOME, m.screen); assertEquals(0, m.selected)
@@ -104,7 +108,7 @@ class LauncherModelTest {
     @Test fun themeBackLeavesTheThemeAlone() {
         val m = withSettings(); m.onKey(Key.OK); m.onKey(Key.UP); m.onKey(Key.OK); m.onKey(Key.DOWN); m.onKey(Key.OK)
         m.onKey(Key.DOWN)
-        assertEquals(Action.Redraw, m.onKey(Key.RIGHT))
+        assertEquals(Action.Redraw, m.onKey(Key.LEFT))
         assertEquals("green", m.theme); assertEquals(Screen.SETTINGS, m.screen)
     }
 
@@ -135,7 +139,8 @@ class LauncherModelTest {
         val m = withContacts(); m.onKey(Key.SOFT_RIGHT); m.onKey(Key.DOWN); m.onKey(Key.OK)
         assertEquals(Action.Call("0222"), m.onKey(Key.OK))
         m.onKey(Key.DOWN); assertEquals(Action.Call("0333"), m.onKey(Key.SOFT_LEFT))
-        m.onKey(Key.DOWN); assertEquals(Action.Redraw, m.onKey(Key.LEFT)) // Message opens the write screen with the number filled in
+        assertEquals(Action.None, m.onKey(Key.RIGHT)) // never dials by a sideways slip
+        m.onKey(Key.DOWN); assertEquals(Action.Redraw, m.onKey(Key.OK)) // Message opens the write screen with the number filled in
         assertEquals(Screen.WRITE, m.screen); assertEquals("0222", m.writeTo); assertEquals(1, m.writeField)
         assertEquals(Action.Redraw, m.onKey(Key.SOFT_RIGHT)); assertEquals(Screen.CONTACT, m.screen) // Clear on an empty message goes back
         assertEquals(Action.Redraw, m.onKey(Key.SOFT_RIGHT)); assertEquals(Screen.CONTACTS, m.screen); assertEquals(1, m.selected)
@@ -360,7 +365,7 @@ class LauncherModelTest {
     }
     @Test fun callLogFromTheMenuReturnsToTheMenu() {
         val m = withTools(); m.onKey(Key.OK); m.onKey(Key.OK)
-        assertEquals(Screen.CALLLOG, m.screen); m.onKey(Key.RIGHT); assertEquals(Screen.MENU, m.screen)
+        assertEquals(Screen.CALLLOG, m.screen); assertEquals(Action.None, m.onKey(Key.RIGHT)); m.onKey(Key.LEFT); assertEquals(Screen.MENU, m.screen)
     }
 
     @Test fun calculatorKeysDoTheSumAndClearLeavesWhenEmpty() {
@@ -370,7 +375,7 @@ class LauncherModelTest {
         m.onKey(Key.STAR); assertEquals("12.5 +", m.calc.pending)
         m.onKey(Key.STAR); m.onKey(Key.STAR); m.onKey(Key.STAR); assertEquals("12.5 /", m.calc.pending)
         m.onKey(Key.DIGIT, 5); m.onKey(Key.SOFT_LEFT); assertEquals("2.5", m.calc.display)
-        m.onKey(Key.UP); m.onKey(Key.DIGIT, 1); m.onKey(Key.LEFT); assertEquals("3.5", m.calc.display)
+        m.onKey(Key.UP); m.onKey(Key.DIGIT, 1); m.onKey(Key.OK); assertEquals("3.5", m.calc.display)
         m.onKey(Key.SOFT_RIGHT); assertEquals(Screen.CALC, m.screen) // clears the answer
         m.onKey(Key.SOFT_RIGHT); assertEquals(Screen.MENU, m.screen)
     }
@@ -399,8 +404,9 @@ class LauncherModelTest {
     }
 
     @Test fun incomingCallAnswerAndRejectKeys() {
-        for (k in listOf(Key.SOFT_LEFT, Key.LEFT, Key.OK, Key.CALL)) assertEquals(Action.Answer, inCall(CallPhase.RINGING).onKey(k))
-        for (k in listOf(Key.SOFT_RIGHT, Key.RIGHT, Key.END)) assertEquals(Action.Reject, inCall(CallPhase.RINGING).onKey(k))
+        for (k in listOf(Key.LEFT, Key.RIGHT)) assertEquals(Action.None, inCall(CallPhase.RINGING).onKey(k)) // no answering or rejecting by a sideways press
+        for (k in listOf(Key.SOFT_LEFT, Key.OK, Key.CALL)) assertEquals(Action.Answer, inCall(CallPhase.RINGING).onKey(k))
+        for (k in listOf(Key.SOFT_RIGHT, Key.END)) assertEquals(Action.Reject, inCall(CallPhase.RINGING).onKey(k))
         assertEquals("Answer" to "Reject", inCall(CallPhase.RINGING).softKeys)
         assertEquals(Action.None, inCall(CallPhase.RINGING).onKey(Key.DIGIT, 5)) // a stray key does not answer
         assertEquals(Action.SilenceRing, inCall(CallPhase.RINGING).onKey(Key.STAR)) // * silences the ring and the call keeps ringing on screen

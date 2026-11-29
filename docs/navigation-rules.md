@@ -5,6 +5,21 @@
 
 **Home is asked for by name:** the Home / hang-up key goes to the Home screen from anywhere.
 
+## The keys (owner, 2026-11-28 and 29)
+In every theme: **the D-pad moves, OK selects, and the two keys under the screen do what their labels say.** The labels carry no sideways arrows. D-pad Left and Right never stand in for the keys under the screen; what they mean depends on the kind of screen, and `launcher/Arrows.kt` is the one place that turns them into anything else.
+
+| Kind of screen | Right | Left |
+|---|---|---|
+| A list or menu | opens the highlighted row, as OK does | goes back |
+| A page to read (a note, a thread, weather, battery, About, an email, an event, game help) | nothing | goes back |
+| Where "open" would call or do something that cannot be undone: call log, a contact's numbers, the power menu, WhatsApp removal, and any "are you sure?" | nothing | goes back |
+| Screens that move sideways: the menu grid, Home once a symbol is chosen, writing, games, Now playing, forms (changing a value), the month calendar, the map, the timer, picture grids and viewers, the camera | moves | moves |
+| Plain Home, the call screen, a ringing alarm, the dial pad, calculator, stopwatch, WhatsApp pairing | nothing | nothing |
+
+- Home no longer copies the two keys under the screen onto D-pad Left and Right.
+- In the Alarms list, **#** switches an alarm on or off (it was Left and Right).
+- The "To" line of a new message: Right opens contacts.
+
 ## For developers
 - Move forward with `goTo(screen)`, go back with `leave()`. Do not assign `screen` directly (only phone-state overlays do: live call, ringing, power menu, first-run, a debug demo).
 - A finished task may return further than one step with `leaveTo(screen)` (Saved, Deleted, Sent, a Wi-Fi action, a date picked).
@@ -34,7 +49,7 @@ The old code or its tests said these on purpose. All now follow the rule; say wh
 | T5 | Text notification: Inbox "goes home first" | Back returns to Notifications | E3 above |
 | T6 | Option menus (Calendar, Event, Email, Phone) were replaced by what you chose | Back returns to the option menu | Calendar > Options > New event > Back |
 | T7 | Game help was skipped on the way back | Back from a game shows its help page, then the list. A running game pauses if the launcher is hidden | Play each game, Back; take a call during Snake and Blaster |
-| T8 | Right key on Playlists opened the Spotify menu; on the radio presets it opened the radio menu | Right key is Back. **Left key is now "Options"** on both (OK still plays; on the radio presets D-pad Left no longer plays) | Playlists > left key > Download. Radio presets > left key > Find station |
+| T8 | Right key on Playlists opened the Spotify menu; on the radio presets it opened the radio menu | Right key is Back. **Left key is now "Options"** on both (OK and D-pad Right play; D-pad Left goes back) | Playlists > left key > Download. Radio presets > left key > Find station |
 | T9 | Leaving another app always showed Home | Back out of an Android app returns to the list it came from | Android Apps > an app > Back. Android settings. Spotify sign-in. The playlist download job (it brings Spotify forward by itself) |
 
 Also check: the left soft key and side button on the J36 with the camera and gallery; the green key pressed inside another app (the dial pad now opens over the screen the launcher was on).

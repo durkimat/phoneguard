@@ -114,13 +114,13 @@ class PickerModel(val kind: PickKind, groups: List<PickGroup>) {
             PView.GROUPS -> when {
                 d == Dir.UP -> { groupSel = (groupSel - 1).coerceAtLeast(0); PAction.Redraw }
                 d == Dir.DOWN -> { groupSel = (groupSel + 1).coerceAtMost(groups.size - 1); PAction.Redraw }
-                ok || key == Key.SOFT_LEFT -> { jumpTo(groupSel); view = PView.GRID; PAction.Redraw }
-                key == Key.SOFT_RIGHT -> { view = PView.GRID; PAction.Redraw }
+                ok || key == Key.SOFT_LEFT || key == Key.RIGHT -> { jumpTo(groupSel); view = PView.GRID; PAction.Redraw } // a list: Right opens
+                key == Key.SOFT_RIGHT || key == Key.LEFT -> { view = PView.GRID; PAction.Redraw }
                 else -> PAction.None
             }
             PView.PREVIEW -> when {
                 ok || key == Key.SOFT_LEFT -> current?.let { PAction.Picked(it) } ?: PAction.None
-                key == Key.SOFT_RIGHT -> { view = PView.GRID; PAction.Redraw }
+                key == Key.SOFT_RIGHT || key == Key.LEFT -> { view = PView.GRID; PAction.Redraw } // Right does nothing here: it must not send
                 else -> PAction.None
             }
         }

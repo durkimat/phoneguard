@@ -134,6 +134,7 @@ class CalendarTest {
         assertEquals(Action.Redraw, no)
         assertEquals(listOf("Edit", "Delete"), m.rows)
         m.onKey(Key.OK); m.onKey(Key.UP) // Delete again, then Yes
+        assertEquals(Action.None, m.onKey(Key.RIGHT)) // not by a sideways press
         val yes = m.onKey(Key.OK)
         assertEquals(1L, (yes as Action.CalDelete).id)
         assertEquals(Screen.CALENDAR, m.screen)

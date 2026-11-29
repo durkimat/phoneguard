@@ -154,6 +154,8 @@ class GalleryModel(val cols: Int = COLS, val visibleRows: Int = ROWS) {
 
     private fun folders(key: Key, digit: Int): GAction {
         val d = dir(key, digit)
+        if (key == Key.RIGHT) return folders(Key.SOFT_LEFT, digit) // a list: Right opens, Left goes back, as in the launcher
+        if (key == Key.LEFT) return folders(Key.SOFT_RIGHT, digit)
         return when {
             d == Dir.UP -> { folderSel = (folderSel - 1).coerceAtLeast(0); GAction.Redraw }
             d == Dir.DOWN -> { folderSel = (folderSel + 1).coerceAtMost(albums.size - 1); GAction.Redraw }

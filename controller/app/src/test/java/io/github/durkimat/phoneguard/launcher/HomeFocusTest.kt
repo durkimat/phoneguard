@@ -47,8 +47,8 @@ class HomeFocusTest {
     }
 
     @Test fun keysWithNothingChosenAreAsBefore() {
-        val m = model(); m.onKey(Key.RIGHT); assertEquals(Screen.CONTACTS, m.screen); m.onKey(Key.END)
-        val n = model(); n.onKey(Key.LEFT); assertEquals(Screen.MENU, n.screen)
+        val m = model(); m.onKey(Key.RIGHT); assertEquals(Screen.HOME, m.screen)
+        val n = model(); n.onKey(Key.LEFT); assertEquals(Screen.HOME, n.screen)
         val o = model(); o.onKey(Key.DOWN); o.onKey(Key.DIGIT, 5, 0); assertEquals(Screen.DIAL, o.screen); assertEquals(-1, o.homeFocus)
     }
 
@@ -116,10 +116,10 @@ class HomeFocusTest {
         assertEquals(Screen.CALENDAR, e.screen)
     }
 
-    @Test fun leftAndRightWithNothingChosenStillOpenMenuAndMusicAndOnePageHasNoPaging() {
+    @Test fun leftAndRightWithNothingChosenDoNothingAndOnePageHasNoPaging() {
         val m = model(); m.setNowPages(listOf("event")); m.onKey(Key.UP); assertEquals("now", kind(m))
         m.onKey(Key.RIGHT); assertEquals(0, m.nowPage); assertEquals("now", kind(m))
-        val n = model(); n.setNowPages(listOf("music", "event")); n.onKey(Key.LEFT); assertEquals(Screen.MENU, n.screen)
+        val n = model(); n.setNowPages(listOf("music", "event")); n.onKey(Key.LEFT); assertEquals(Screen.HOME, n.screen)
     }
 
     @Test fun whenThePageGoesTheStripFallsBackToItsFirstPage() {

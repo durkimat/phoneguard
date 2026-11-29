@@ -208,7 +208,7 @@ class HomeBadgeTest {
         assertEquals(Action.Redraw, m.openMusicFromHome()); assertEquals(Screen.MUSICMENU, m.screen) // the long press (the activity times it)
         m.onKey(Key.SOFT_RIGHT); assertEquals(Screen.HOME, m.screen)
         m.onKey(Key.SOFT_RIGHT); assertEquals(Screen.CONTACTS, m.screen) // a short press is Contacts
-        m.goHome(); m.onKey(Key.RIGHT); assertEquals(Screen.CONTACTS, m.screen) // the D-pad right with nothing chosen is Contacts too
+        m.goHome(); m.onKey(Key.RIGHT); assertEquals(Screen.HOME, m.screen) // the D-pad right does not copy the right key
         val none = LauncherModel(listOf(MenuItem("com.android.contacts", "Contacts")), "com.android.contacts")
         assertEquals("Menu" to "Contacts", none.softKeys)
         assertEquals(Action.None, none.openMusicFromHome()); assertEquals(Screen.HOME, none.screen) // no music in this mode: a hold does nothing

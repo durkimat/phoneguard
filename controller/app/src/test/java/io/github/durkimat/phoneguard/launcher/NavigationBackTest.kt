@@ -27,9 +27,9 @@ class NavigationBackTest {
     private val cases = listOf(
         "menu" to "OK",
         "phone" to "OK D1",
-        "phoneOptions" to "OK D1 LEFT",
-        "callLogFromPhoneOptions" to "OK D1 LEFT D1",
-        "contactsFromPhoneOptions" to "OK D1 LEFT D2",
+        "phoneOptions" to "OK D1 SOFT_LEFT",
+        "callLogFromPhoneOptions" to "OK D1 SOFT_LEFT D1",
+        "contactsFromPhoneOptions" to "OK D1 SOFT_LEFT D2",
         "messages" to "OK D2",
         "texts" to "OK D2 D1",
         "writeMessage" to "OK D2 D2",
@@ -69,7 +69,7 @@ class NavigationBackTest {
         "dialFromHome" to "D5",
         "callLogFromHome" to "CALL CALL",
         "snakeHelp" to "OK D6 D2 OK",
-        "contactsFromHome" to "RIGHT",
+        "contactsFromHome" to "SOFT_RIGHT",
         "callKeyInMenu" to "OK CALL", // Back returns to the row the green key was pressed on
         "callKeyOnHome" to "CALL",
         "musicFromMenu" to "OK D8", // (the long press of the right soft key on Home is timed by the activity)

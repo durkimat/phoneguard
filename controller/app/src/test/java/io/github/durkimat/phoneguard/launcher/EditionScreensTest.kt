@@ -98,6 +98,8 @@ class EditionScreensTest {
         assertEquals(Action.None.javaClass, m.onKey(Key.DIGIT, 5).javaClass) // a number key does not choose here (5 is Erase)
         assertEquals(Screen.PHONETYPE, m.screen)
         m.onKey(Key.UP)
+        assertEquals(Action.None, m.onKey(Key.RIGHT)) // on "Erase and restart" a sideways press must do nothing
+        assertEquals(Screen.PHONETYPE, m.screen)
         assertEquals(Action.EraseAndRestart, m.onKey(Key.OK))
     }
 

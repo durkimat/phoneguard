@@ -39,7 +39,7 @@ class ClockFlowTest {
         assertEquals(Screen.ALARMS, m.screen)
         assertEquals(listOf(Alarm(1, 9, 50, 1, true, "chime", 5, false)), saved)
         assertEquals(listOf("09:50  Mon", "Add alarm"), m.rows)
-        m.key(Key.RIGHT)                                       // off without opening
+        m.key(Key.POUND)                                       // off without opening
         assertEquals(false, saved[0].on); assertEquals("09:50  Off", m.rows[0])
         m.key(Key.OK)                                          // open it, delete it
         repeat(14) { m.key(Key.DOWN) }

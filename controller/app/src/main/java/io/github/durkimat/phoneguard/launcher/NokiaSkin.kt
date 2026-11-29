@@ -298,27 +298,13 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             stroke.color = ink
         }
 
-        // The two labels are the D-pad's Left and Right: a small arrow shows which way to press.
+        // The two labels are the keys under the screen. They carry no arrows: the D-pad does not press them.
         private fun softKeys(c: Canvas, left: String, right: String, u: Float) {
             if (chrome.softKeys(this, c, left, right, u)) return
             stroke.strokeWidth = 2 * u
             c.drawLine(0f, (640 - 64) * u, width.toFloat(), (640 - 64) * u, stroke)
-            val cy = 606f
-            if (left.isNotEmpty()) {
-                arrow(c, 23f, cy, -1, u) // the triangle's ink starts at column 14, like the signal bars and the data text
-                text(c, left, 46f, 614f, 30f, u, bold = true, role = LABEL)
-            }
-            if (right.isNotEmpty()) {
-                arrow(c, 458f, cy, 1, u)
-                text(c, right, 434f, 614f, 30f, u, bold = true, align = Paint.Align.RIGHT, role = LABEL)
-            }
-        }
-
-        private fun arrow(c: Canvas, x: Float, y: Float, dir: Int, u: Float) {
-            val path = android.graphics.Path().apply {
-                moveTo((x + 10 * dir) * u, y * u); lineTo((x - 10 * dir) * u, (y - 12) * u); lineTo((x - 10 * dir) * u, (y + 12) * u); close()
-            }
-            c.drawPath(path, fill)
+            if (left.isNotEmpty()) text(c, left, 14f, 614f, 30f, u, bold = true, role = LABEL)
+            if (right.isNotEmpty()) text(c, right, 466f, 614f, 30f, u, bold = true, align = Paint.Align.RIGHT, role = LABEL)
         }
 
         /** New texts, new WhatsApp messages and missed calls as small outline symbols with a count, centred in a row. */

@@ -59,8 +59,8 @@ abstract class LcdView(context: Context, themeId: String?, fontId: String?) : Vi
     protected fun softKeys(c: Canvas, left: String, right: String, u: Float) {
         stroke.strokeWidth = 2 * u
         c.drawLine(0f, 576 * u, width.toFloat(), 576 * u, stroke)
-        if (left.isNotEmpty()) { arrow(c, 22f, 606f, -1, u); text(c, left, 46f, 614f, 30f, u, bold = true) }
-        arrow(c, 458f, 606f, 1, u); text(c, right, 434f, 614f, 30f, u, bold = true, align = Paint.Align.RIGHT)
+        if (left.isNotEmpty()) text(c, left, 14f, 614f, 30f, u, bold = true)
+        text(c, right, 466f, 614f, 30f, u, bold = true, align = Paint.Align.RIGHT)
     }
 
     /** A list of names with a count each, the [chosen] one inverted, scrolled to keep it in view. */
@@ -77,10 +77,5 @@ abstract class LcdView(context: Context, themeId: String?, fontId: String?) : Vi
             text(c, fit(rows[i].first, 28f, 340f, u), 20f, y + 36f, 28f, u, bold = on, color = col)
             text(c, rows[i].second.toString(), 460f, y + 36f, 28f, u, align = Paint.Align.RIGHT, color = col)
         }
-    }
-
-    private fun arrow(c: Canvas, x: Float, y: Float, dir: Int, u: Float) {
-        val path = Path().apply { moveTo((x + 10 * dir) * u, y * u); lineTo((x - 10 * dir) * u, (y - 12) * u); lineTo((x - 10 * dir) * u, (y + 12) * u); close() }
-        c.drawPath(path, fill)
     }
 }
