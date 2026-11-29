@@ -1611,3 +1611,14 @@ The right soft key on Home is always "Contacts" in every mode. Music is reached 
 - Done as proposed below (Recent limited to two rows). Checked in the emulator. For the owner on the J36: try both, and note the key labels and last presses if anything else on the writing screen looks odd.
 - Picker: after one emoji, it reopens on "Recent" holding only that one, and reaching the rest means going through Groups. Not intuitive. As designed (open on Recent when it has anything), but the design is wrong. Proposed, awaiting the owner: one continuous grid (Recent first, then every group, each on a new row), the title naming the group the highlight is in, so moving down reaches everything; Groups still jumps. Same for stickers.
 - Write screen: seemed to have no Send. Likely cause from the code (not confirmed as what happened): leaving the picker WITHOUT choosing leaves the focus on the emoji button, so the left key says "Emoji", not "Send". (Choosing one does return the focus to the text.) Also, on the button row the right key is labelled "Clear" although it only returns to the text. Proposed: opening a picker returns the focus to the text, and the right key on the row is labelled "Back". Owner is also watching for anything else odd here.
+
+## Companion sign-in with an account (owner, 2026-11-29)
+Sign in to the parent page with an existing account in place of the long key and passkeys, which should be much easier. The owner's first choice is **Google**.
+Cloudflare Access can sit in front of a Worker with outside identity providers (Google among them); to look at: whether its free plan covers a family, what the
+setup tool would have to create (it uses the parent's own Cloudflare account), how the phone's unsigned-in endpoints stay open, and how passkeys and the key remain
+as a way back in.
+
+## Jellyfin as a music and media source (owner, 2026-11-29)
+Support a Jellyfin media server as a source, with **casting to devices**. To look at: Jellyfin's API and sign-in, what the keypad screens need, playback on the phone
+and control of other sessions ("play on"), whether casting means Jellyfin's own session control or also Chromecast/DLNA, use away from home, and the artwork it supplies.
+

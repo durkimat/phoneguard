@@ -1,0 +1,46 @@
+# Calm cards: the modern theme and the changes agreed with it
+
+Owner's go-ahead: 2026-11-29. The look to build is the browser prototype, `docs/design/calm-cards-prototype.html` (open in a browser).
+
+## How we work (owner, 2026-11-29)
+The J36 is a development phone with no live users: push on, release, and fix forward. **The owner will say when it comes into real use**; releases and changes
+then need more caution. Publishing releases and updating the live companion are authorised for this work. The owner cannot test for now, so every release
+note must say what has not been checked on the phone.
+
+## Decisions
+- **Themes** are chosen on the phone; the parent can enforce one from the companion.
+- **Calm cards:** wallpaper-led Home; "glass" boxes (one picture made once per wallpaper: a light tint everywhere, more only where a pixel would take text
+  under 4.5 : 1), kept as a style even where not needed; pale pictures get pale boxes and dark text; menu words only on glass.
+- **Menu styles**, a setting of the theme: peek cards, list with preview, cross menu.
+- **Transitions:** slide and block fade (blocks 32 px, 560 ms); Back is the reverse. Motion: Full, Reduced, Off. A key never waits for movement.
+- **Now Playing:** the wallpaper background, glass panel, cover unaltered. (The owner knows Spotify's design guidance asks for a colour from the artwork; a
+  version meant for marketing would need that and the rest of Spotify's rules looked at again.)
+- **Highlight colour:** a few from the wallpaper, one chosen automatically. **Wallpapers:** our own calm pictures and the child's photos; a parent may force a
+  plain background in a mode.
+- **Other screens:** the new colours, fonts and glass on their present layouts first; redesign later where wanted.
+- **Artwork:** Spotify's covers, radio station logos, and an open song-cover lookup (MusicBrainz and the Cover Art Archive) for radio, perhaps Spotify later.
+- **Parent controls:** the theme (enforced if wished) and wallpaper by mode. Menu style and motion stay with the phone's user.
+
+## Decisions that apply to every theme, Nokia included
+- The D-pad moves; OK selects; the two keys under the screen do what their labels say, and the labels carry **no sideways arrows**.
+- In lists and menus **D-pad right opens and left goes back** (the reverse of 0.5.5). Where sideways already means movement (grid, cards, text, games,
+  music, values in a form) it keeps that meaning.
+- Nokia **Home**: D-pad left and right no longer repeat the keys under the screen.
+- **Keys help:** hints leave the screens; "Options > Keys help" where there is an Options menu, a held key elsewhere (chosen after checking for clashes).
+- **Pop-ups:** notice, message, question (safe answer first), picker. The **emoji box** is a half-screen picker: OK adds and it stays open, left key deletes,
+  `*` and `#` change group, right key closes.
+- **Narrower Nokia icon grid** (tiles 3 px narrower each side) and the layout rules that go with it: text and icons stay between x 12 and 468; bars,
+  highlights, backgrounds and scrolling rows may reach the edges. Notification badges stay as they are. Content positions are shared between themes.
+
+## Faster check-ins while the phone is in use
+See `docs/check-in.md`.
+
+## Stages (each released when its checks pass)
+1. Faster check-ins; the companion looks for new releases by itself.
+2. Every theme: the key rules, labels without arrows, keys help, narrower grid.
+3. Pop-ups and the emoji box.
+4. Calm cards core: theme choice and parent enforcement, wallpaper and glass, Home, the three menus, lists, transitions, Now Playing, and a crash fallback to Nokia.
+5. Calm cards on the remaining screens.
+6. Artwork: covers, station logos, open song lookup.
+
+Update the status here as stages land.
