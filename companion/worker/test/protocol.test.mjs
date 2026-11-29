@@ -234,6 +234,22 @@ console.log("Navigate");
   let last; for (let i = 0; i < 520; i++) { last = await geo("search", { q: "x" }); if (last.status === 429) break; }
   assert.equal(last.status, 429); assert.equal(last.body.error, "used_up"); ok("a phone is stopped at the daily limit with 'used_up'"); await post("override", { mode: "auto" }); }
 
+console.log("Quick check while in use");
+{ const ask = async (rev, { signWith = sign, did = conf.did } = {}) => { const n = crypto.randomBytes(12).toString("hex"); const res = await api("POST", "/api/check", { body: { v: 1, did, n, rev, s: signWith(`1|${did}|0|${n}|check:${rev}`) } }); if (res.status === 200) { assert.equal(res.body.n, n); assert.ok(verifyServer(info.serverKey, `1|${res.body.did}|${res.body.n}|${res.body.t}|${res.body.p}`, res.body.s)); res.out = JSON.parse(res.body.p); } return res; };
+  const base = JSON.parse((await sync({ battery: 60 })).body.p); assert.ok(Number.isInteger(base.rev)); ok("a sync reply carries the change number");
+  let r = await ask(base.rev); assert.equal(r.status, 200); assert.equal(r.out.changed, false); ok("signed check: nothing new; the reply is signed and bound to the question");
+  r = await ask(base.rev); assert.equal(r.out.changed, false); ok("the same question again is answered the same: a check uses up no counter");
+  await api("GET", `${D}/view`, { parent: true }); assert.equal((await ask(base.rev)).out.changed, false); ok("looking at the parent page is not a change");
+  await post("override", { mode: "school" }); r = await ask(base.rev); assert.equal(r.out.changed, true); ok("a parent's change shows at the next check");
+  assert.equal((await ask(r.out.rev)).out.changed, false);
+  await post("boost", { mode: "day", minutes: 15 }); assert.equal((await ask(r.out.rev)).out.changed, true); ok("so does a boost");
+  await post("boost/cancel", {}); const before = (await ask(0)).out.rev; assert.equal((await post("boost", { mode: "nope", minutes: 5 })).status, 400); assert.equal((await ask(before)).out.changed, false); ok("a refused change is not a change");
+  await api("POST", "/api/options", { parent: true, body: { history_days: 7 } }); assert.equal((await ask(before)).out.changed, true); ok("so does a family option");
+  const view = (await api("GET", `${D}/view`, { parent: true })).body; assert.ok(Date.now() - view.active_at < 60_000); ok("the parent's view knows the phone is in use now");
+  assert.equal((await ask(0, { signWith: (m) => crypto.sign("sha256", Buffer.from(m), { key: other.privateKey, dsaEncoding: "der" }).toString("base64") })).status, 403);
+  assert.equal((await ask(0, { did: "dnotadevice" })).status, 403); ok("a wrong signature or an unknown phone is refused");
+  assert.equal((await sync({ battery: 59 })).status, 200); await post("override", { mode: "auto" }); ok("ordinary check-ins carry on as before"); }
+
 console.log("Release and forget");
 assert.equal((await post("release", {})).status, 200);
 const rel = JSON.parse((await sync({ battery: 50, cfgVersion: 9999 })).body.p); assert.deepEqual(rel.cmds, [{ type: "release" }]); ok("a release request reaches the phone as a signed release command");

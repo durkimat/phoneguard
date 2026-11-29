@@ -33,7 +33,7 @@ assert.ok(cmpVer("0.5.1", "0.5.0") > 0 && cmpVer("0.5.0", "0.5.1") < 0 && cmpVer
   assert.equal(companionLine("0.8.12", "0.8.11", "3 h ago"), "Companion version 0.8.12: no newer one found (checked 3 h ago).");   // a stale answer older than what is running
   assert.equal(companionLine("0.8.12", "0.8.12", ""), "Companion version 0.8.12: no newer one found.");
   assert.equal(companionLine("0.8.12", "0.8.13", "now"), "Companion version 0.8.12. Version 0.8.13 is available: to update, run the setup tool and choose Update my companion.");
-  assert.equal(companionLine("0.8.12", undefined, ""), "Companion version 0.8.12. Press Check for updates to look for a newer one.");
+  assert.equal(companionLine("0.8.12", undefined, ""), "Companion version 0.8.12. The newest release has not been looked up yet.");
   assert.equal(phoneAppLine("0.5.1", "0.5.0", false, "3 h ago"), "This phone has Phone Guard 0.5.1: no newer version found (checked 3 h ago).");
   assert.equal(phoneAppLine("0.5.0", "0.5.1", true, "now"), "This phone has Phone Guard 0.5.0. Version 0.5.1 is available.");
   console.log("  ok  the parent page does not call an older answer from GitHub the newest, nor ask for an update there is none of"); }

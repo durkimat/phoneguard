@@ -28,10 +28,10 @@ export const check = (on, onchange, attrs = {}) => h("input", { type: "checkbox"
 export const cmpVer = (a, b) => { const p = (v) => String(v ?? "0").replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0); const x = p(a), y = p(b); for (let i = 0; i < Math.max(x.length, y.length, 3); i++) { const d = (x[i] ?? 0) - (y[i] ?? 0); if (d) return d; } return 0; };
 
 // What the "Updates and removals" section says about versions. [newest] is what GitHub said at the last check, which may be hours
-// old (it is asked again after 12 hours, or by "Check for updates") and so may even be OLDER than what is running.
+// old (it is asked again after 10 minutes, when the page is opened) and so may even be OLDER than what is running.
 export function companionLine(mine, newest, checked) {
   const have = `Companion version ${mine || "unknown"}`;
-  if (!newest || !mine) return `${have}. Press Check for updates to look for a newer one.`;
+  if (!newest || !mine) return `${have}. The newest release has not been looked up yet.`;
   if (cmpVer(newest, mine) > 0) return `${have}. Version ${newest} is available: to update, run the setup tool and choose Update my companion.`;
   return `${have}: no newer one found${checked ? ` (checked ${checked})` : ""}.`;
 }

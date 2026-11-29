@@ -35,7 +35,7 @@ note must say what has not been checked on the phone.
 ## Faster check-ins while the phone is in use
 See `docs/check-in.md`.
 
-## Stages (each released when its checks pass)
+## Stages (built and checked one at a time, released together: owner, 2026-11-29)
 1. Faster check-ins; the companion looks for new releases by itself.
 2. Every theme: the key rules, labels without arrows, keys help, narrower grid.
 3. Pop-ups and the emoji box.

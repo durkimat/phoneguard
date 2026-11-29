@@ -126,6 +126,7 @@ object WorkerLink {
             val reply = JSONObject(http(host, "POST", "/api/sync", env.toString()))
             val (rp, t) = verifyReply(c, reply, n) ?: throw IllegalStateException("reply not trusted")
             s.edit().putLong("lastSync", System.currentTimeMillis()).putInt("failures", 0).apply()
+            if (rp.has("rev")) s.edit().putLong("rev", rp.optLong("rev")).apply() else s.edit().remove("rev").apply() // an older companion has no quick check
             val waResults = io.github.durkimat.phoneguard.whatsapp.WaPending.parseResults(rp.optJSONArray("waResults"))
             // the config first (it already carries the changes the Worker applied), THEN the answers: until then a change stays on top of whatever list arrives
             applyConfig(c, rp, t).also { s.edit().putString("lastResult", it).apply(); Link.commitReports(c); io.github.durkimat.phoneguard.whatsapp.WaAdmin.onResults(c, waResults) }
@@ -142,6 +143,30 @@ object WorkerLink {
         schedulePoll(c, POLL_MS)
         Log.log(c, "companion sync($reason) $result")
         return result
+    }
+
+    /** The companion's change number as of the last full check-in, or -1 if it has none. */
+    fun knownRev(c: Context): Long = sp(c).getLong("rev", -1)
+
+    /**
+     * The quick check (docs/check-in.md): has a parent changed anything since the last full check-in? Signed like the sync, but it uses up no
+     * counter and sends nothing about the phone. The connection is left open for the next time. Blocking; throws when it cannot be asked.
+     */
+    fun anythingNew(c: Context): Boolean {
+        val s = sp(c)
+        val did = s.getString("did", "")!!; val rev = knownRev(c); val n = Wire.nonce()
+        val body = JSONObject().put("v", V).put("did", did).put("n", n).put("rev", rev)
+            .put("s", Keys.sign(CompanionCrypto.phoneMessage(V, did, 0, n, "check:$rev").toByteArray(Charsets.UTF_8))).toString()
+        val h = URL("https://${host(c)}/api/check").openConnection() as HttpURLConnection
+        h.connectTimeout = 10_000; h.readTimeout = 10_000; h.instanceFollowRedirects = false
+        h.requestMethod = "POST"; h.doOutput = true; h.setRequestProperty("Content-Type", "application/json")
+        h.outputStream.use { it.write(body.toByteArray()) }
+        val code = h.responseCode
+        val text = (if (code < 400) h.inputStream else h.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+        if (code == 404) { s.edit().remove("rev").apply(); return false } // the companion was put back to a version without it
+        if (code >= 400) throw IllegalStateException("HTTP $code")
+        val (rp, _) = verifyReply(c, JSONObject(text), n) ?: throw IllegalStateException("reply not trusted")
+        return rp.getBoolean("changed")
     }
 
     /** The next signed-request counter, shared by the sync and voice requests so two threads never use the same one. */

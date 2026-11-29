@@ -45,7 +45,7 @@ function welcomeCard() {
   return box;
 }
 
-// "A newer companion is available": compares this Worker's version with the newest GitHub release (checked at most every 12 hours when the page is opened).
+// "A newer companion is available": compares this Worker's version with the newest GitHub release (looked at again when the page is opened and the last look is over 10 minutes old).
 function updateNotice(fam) {
   const box = h("div", {}), show = (f) => {
     const c = f?.latest?.companion, mine = f?.companion?.version; if (!c || !mine || cmpVer(c.version, mine) <= 0) return box.replaceChildren();
@@ -53,7 +53,7 @@ function updateNotice(fam) {
     box.replaceChildren(h("div", { class: "card" }, h("strong", {}, `A newer companion is available: ${c.version} (this one is ${mine})`), h("p", { class: "mut" }, "Nothing is lost when you update. On the computer you set this up with, run the setup tool and choose ", h("strong", {}, "Update my companion"), ". It takes about a minute. ", more)));
   };
   show(fam);
-  if (!fam.latest?.checked || Date.now() - fam.latest.checked > 12 * 3600_000) api("/check-updates", "POST", {}).then(() => api("/options")).then(show).catch(() => {});
+  if (!fam.latest?.checked || Date.now() - fam.latest.checked > 10 * 60_000) api("/check-updates", "POST", {}).then(() => api("/options")).then(show).catch(() => {});
   return box;
 }
 

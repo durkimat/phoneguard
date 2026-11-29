@@ -56,6 +56,7 @@ class GuardService : Service() {
     private val unlocked = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             io.github.durkimat.phoneguard.net.RadioManager.onUnlock(c) // the child is here: radios go back to how they chose them
+            io.github.durkimat.phoneguard.companion.FastCheck.start(c) // and the parent's changes arrive within a minute while they are
             try {
                 val eff = io.github.durkimat.phoneguard.core.Engine.effective(Store.config(c), Store.boost(c), Clock.now())
                 if (io.github.durkimat.phoneguard.alarm.RingState.sounding) Log.log(c, "home after unlock skipped (an alarm or timer is ringing)") // Home must not cover the ring screen
@@ -68,8 +69,8 @@ class GuardService : Service() {
     private val powerEvents = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             PowerLog.sample(c, (i.action ?: "?").substringAfterLast('.').lowercase(), force = true)
-            if (i.action == Intent.ACTION_SCREEN_OFF) { scheduleSweep(c); io.github.durkimat.phoneguard.net.RadioManager.onScreenOff(c) }
-            else if (i.action == Intent.ACTION_SCREEN_ON) { cancelSweep(c); io.github.durkimat.phoneguard.net.RadioManager.onScreenOn(c) }
+            if (i.action == Intent.ACTION_SCREEN_OFF) { scheduleSweep(c); io.github.durkimat.phoneguard.net.RadioManager.onScreenOff(c); io.github.durkimat.phoneguard.companion.FastCheck.stop() }
+            else if (i.action == Intent.ACTION_SCREEN_ON) { cancelSweep(c); io.github.durkimat.phoneguard.net.RadioManager.onScreenOn(c); io.github.durkimat.phoneguard.companion.FastCheck.start(c) }
             else io.github.durkimat.phoneguard.net.RadioManager.evaluate(c, "power") // plugged in or out
         }
     }
@@ -122,6 +123,7 @@ class GuardService : Service() {
         io.github.durkimat.phoneguard.incall.CallState.listen(radioWatch)
         try { getSystemService(android.media.AudioManager::class.java).registerAudioPlaybackCallback(audioWatch, main) } catch (_: Exception) { }
         io.github.durkimat.phoneguard.net.RadioManager.evaluate(this, "service start")
+        io.github.durkimat.phoneguard.companion.FastCheck.start(this)
         PowerLog.sample(this, "service", force = true)
         main.postDelayed(reap, IdleReaper.EVERY_MS)
         Log.log(this, "service started")
@@ -137,6 +139,7 @@ class GuardService : Service() {
         unregisterReceiver(packages)
         unregisterReceiver(sound)
         unregisterReceiver(powerEvents)
+        io.github.durkimat.phoneguard.companion.FastCheck.stop()
         try { unregisterReceiver(io.github.durkimat.phoneguard.net.RadioManager.stateReceiver) } catch (_: Exception) { }
         io.github.durkimat.phoneguard.music.Radio.offChange(radioWatch); io.github.durkimat.phoneguard.incall.CallState.unlisten(radioWatch)
         try { getSystemService(android.media.AudioManager::class.java).unregisterAudioPlaybackCallback(audioWatch) } catch (_: Exception) { }

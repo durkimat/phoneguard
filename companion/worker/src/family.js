@@ -96,7 +96,18 @@ export class Family extends DurableObject {
     return { voice: { used: used("voice"), cap: DAILY_CAP }, geo: { used: used("geo"), cap: GEO_CAP }, tile: { used: used("tile"), cap: TILE_CAP }, resets: "00:00 UTC" };
   }
 
+  /** A number that goes up with every change a parent makes, so a phone in use can ask "anything new?" without a full check-in. */
+  rev() { return Number(this.sql.exec("SELECT v FROM meta WHERE k='rev'").toArray()[0]?.v ?? 0); }
+  bumpRev() { this.sql.exec("INSERT OR REPLACE INTO meta VALUES ('rev', ?)", String(this.rev() + 1)); }
+
   async fetch(req) {
+    const url = new URL(req.url), parentChange = req.method === "POST" && (url.pathname === "/options" || url.pathname.startsWith("/devices/"));
+    const res = await this.handle(req);
+    if (parentChange && res.ok) this.bumpRev();   // any of them: simpler than listing which ones reach the phone, and never misses one
+    return res;
+  }
+
+  async handle(req) {
     const url = new URL(req.url), path = url.pathname, m = req.method;
     if (path === "/version") { const r = this.sql.exec("SELECT v FROM meta WHERE k='schema'").toArray()[0]; return json({ data_schema: r ? Number(r.v) : 0, code_version: COMPANION_VERSION, needs_newer_code: Boolean(this.db.tooNew) }); }   // answers even when the code is too old for the data
     if (this.db.tooNew) return json({ error: `This family's data is newer (schema ${this.db.stored}) than this Worker's code (schema ${SCHEMA}). Update the companion with the setup tool; nothing was changed.` }, 503);
@@ -157,6 +168,18 @@ export class Family extends DurableObject {
       return json({ did, recoveryKey }); // shown once to the parent; only its hash is kept
     }
 
+    // phone: "anything new?" {v, did, n, rev, s}, s over v|did|0|n|check:<rev>. Asked about once a minute while the phone is in use, so it writes
+    // nothing: no counter is used up (a replayed question only learns whether something changed, and the answer is bound to the question's nonce).
+    if (path === "/check" && m === "POST") {
+      const { v, did, n, rev, s } = body;
+      const d = this.sql.exec("SELECT pub FROM devices WHERE did=?", did ?? "").toArray()[0];
+      if (!d || v !== V || !Number.isInteger(rev) || typeof n !== "string" || n.length > 64 || typeof s !== "string") return json({ error: "rejected" }, 403);
+      if (!(await verifyDer(await importPub(d.pub), s, `${v}|${did}|0|${n}|check:${rev}`))) return json({ error: "bad signature" }, 403);
+      (this.activeAt ??= new Map()).set(did, Date.now());   // in memory only: forgotten when the object sleeps, which is fine for "in use now"
+      const now = this.rev();
+      return json(await this.reply(did, n, { rev: now, changed: rev !== now }));
+    }
+
     // phone: signed sync {v, did, ctr, n, p, s}: counter must increase, signature must verify.
     // The payload is either the older lean state ({cfgVersion, mode, battery, ...}) or the full Home Assistant style report ({state, apps, usage, power, reaped, appResults, loc, labels, cfgh}).
     if (path === "/sync" && m === "POST") {
@@ -178,7 +201,7 @@ export class Family extends DurableObject {
       const haveHash = typeof payload.cfgh === "string" ? payload.cfgh : null, haveVersion = Number.isInteger(state.cfgVersion) ? state.cfgVersion : null;
       const unchanged = haveHash != null ? haveHash === row.hash : haveVersion != null && haveVersion >= row.version;
       h.rt.cfgh = row.hash; this.save(did, h);
-      const out = { configVersion: row.version, cfgh: row.hash, boost, cmds, ...(unchanged ? { unchanged: true } : { config: row.cfg, cfg: row.cfg }) };
+      const out = { configVersion: row.version, cfgh: row.hash, boost, cmds, rev: this.rev(), ...(unchanged ? { unchanged: true } : { config: row.cfg, cfg: row.cfg }) };
       if (cmds.length) { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); }   // released: the phone is no longer ours
       return json(await this.reply(did, n, out));
     }
@@ -262,7 +285,7 @@ export class Family extends DurableObject {
         const span = this.sql.exec("SELECT MIN(t) a, MAX(t) b, COUNT(*) n FROM fixes WHERE did=?", did).toArray()[0];
         return json({ points, thinned: step > 1, retention_days: this.historyDays(), stored: span.n, first: span.a, last: span.b });
       }
-      if (sub === "view" && m === "GET") { const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, quota: this.quota(did, now) }); }
+      if (sub === "view" && m === "GET") { const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, quota: this.quota(did, now), active_at: this.activeAt?.get(did) ?? null }); }
       if (m !== "POST") return json({ error: "not found" }, 404);
       const done = (extra = {}) => { this.save(did, h); const r = this.refreshConfig(did, h, now); return json({ ok: true, version: r.version, ...extra }); };
       try {
