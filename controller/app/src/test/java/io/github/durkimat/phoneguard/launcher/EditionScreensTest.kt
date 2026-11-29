@@ -57,13 +57,13 @@ class EditionScreensTest {
     @Test fun openPhoneNeedsConfirmationThenChoosesOnce() {
         val m = model("first_boot")
         toPhoneType(m); assertEquals(Action.Redraw, m.onKey(Key.OK))
-        assertEquals(listOf("Nothing is locked.", "No parent controls.", "Changing this later", "erases the phone.", "Yes, Open phone", "No, go back"), m.rows)
+        assertEquals(listOf("Nothing is locked.", "No parent controls.", "Changing this later", "erases the phone.", "No, go back", "Yes, Open phone"), m.rows)
         assertTrue(m.rows.all { it.length <= 20 }) // the confirmation text must not be cut off on the screen
         m.onKey(Key.SOFT_RIGHT) // back out of the question
         assertEquals(listOf("Open phone", "Family phone", "Back"), m.rows)
         m.onKey(Key.OK) // ask again
-        assertEquals(5, m.selected) // the cursor starts on "No, go back"
-        m.onKey(Key.DIGIT.let { Key.UP }); // one step up is "Yes, Open phone"
+        assertEquals(4, m.selected) // the cursor starts on "No, go back", the first answer
+        m.onKey(Key.DOWN) // one step down is "Yes, Open phone"
         assertEquals(Action.ChooseOpen, m.onKey(Key.OK))
         assertEquals(Screen.HOME, m.screen)
     }
@@ -92,12 +92,12 @@ class EditionScreensTest {
         down(m, m.rows.indexOf("Phone type")); m.onKey(Key.OK)
         assertEquals(Screen.PHONETYPE, m.screen)
         down(m, 2); m.onKey(Key.OK)
-        assertEquals(listOf("This erases the", "whole phone:", "contacts, messages", "and settings.", "Erase and restart", "No, go back"), m.rows)
+        assertEquals(listOf("This erases the", "whole phone:", "contacts, messages", "and settings.", "No, go back", "Erase and restart"), m.rows)
         assertTrue(m.rows.all { it.length <= 20 })
-        assertEquals(5, m.selected) // the cursor starts on "No, go back": one stray Enter erases nothing
-        assertEquals(Action.None.javaClass, m.onKey(Key.DIGIT, 5).javaClass) // a number key does not choose here (5 is Erase)
+        assertEquals(4, m.selected) // the cursor starts on "No, go back": one stray Enter erases nothing
+        assertEquals(Action.None.javaClass, m.onKey(Key.DIGIT, 6).javaClass) // a number key does not choose here (6 is Erase)
         assertEquals(Screen.PHONETYPE, m.screen)
-        m.onKey(Key.UP)
+        m.onKey(Key.DOWN)
         assertEquals(Action.None, m.onKey(Key.RIGHT)) // on "Erase and restart" a sideways press must do nothing
         assertEquals(Screen.PHONETYPE, m.screen)
         assertEquals(Action.EraseAndRestart, m.onKey(Key.OK))
@@ -163,12 +163,12 @@ class EditionScreensTest {
 
     @Test fun theExplanationLinesOfAConfirmationAreNotChoices() {
         val m = model("first_boot"); toPhoneType(m); m.onKey(Key.OK)
-        assertEquals(4, m.plainRows); assertEquals(5, m.selected)
-        m.onKey(Key.UP); assertEquals(4, m.selected)
-        m.onKey(Key.UP); assertEquals(5, m.selected) // wraps past the text lines, not onto them
-        m.onKey(Key.DOWN); assertEquals(4, m.selected)
+        assertEquals(4, m.plainRows); assertEquals(4, m.selected)
+        m.onKey(Key.DOWN); assertEquals(5, m.selected)
+        m.onKey(Key.DOWN); assertEquals(4, m.selected) // wraps past the text lines, not onto them
+        m.onKey(Key.UP); assertEquals(5, m.selected)
         m.onKey(Key.SOFT_RIGHT); assertEquals(0, m.plainRows) // an ordinary page numbers every row again
         val e = model("open"); e.onKey(Key.OK); e.onKey(Key.OK); e.onKey(Key.DIGIT, 4); down(e, e.rows.indexOf("Phone type")); e.onKey(Key.OK); down(e, 2); e.onKey(Key.OK)
-        assertEquals(4, e.plainRows); assertEquals(5, e.selected); e.onKey(Key.UP); e.onKey(Key.UP); assertEquals(5, e.selected)
+        assertEquals(4, e.plainRows); assertEquals(4, e.selected); e.onKey(Key.DOWN); e.onKey(Key.DOWN); assertEquals(4, e.selected)
     }
 }

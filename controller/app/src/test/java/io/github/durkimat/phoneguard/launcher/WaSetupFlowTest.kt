@@ -2,6 +2,7 @@ package io.github.durkimat.phoneguard.launcher
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The WhatsApp setup screens (SIM method), walked by key. */
@@ -21,7 +22,8 @@ class WaSetupFlowTest {
         assertTrue(m.key(Key.OK) is Action.SetupStart)
         m.waSetupActive = true; m.waSimNumber = "+44 7832 809521"
         assertEquals(listOf("1. WhatsApp is not installed yet", "2. Link this phone to it", "3. Done"), m.rows)
-        m.key(Key.OK); assertEquals(Screen.WASETUP, m.screen)                       // not installed: nothing opens
+        m.key(Key.OK); assertEquals(Screen.WASETUP, m.screen)                       // not installed: nothing opens, a message says what to do
+        assertEquals("WhatsApp", m.popup?.title); m.key(Key.OK); assertNull(m.popup)
         m.waOfficial = true; assertTrue(m.key(Key.OK) is Action.SetupOpenOfficial)
         m.key(Key.DOWN); m.key(Key.OK); assertEquals(Screen.WAPAIR, m.screen); assertEquals("447832809521", m.waPairNumber)   // the number is prefilled
     }
@@ -36,7 +38,8 @@ class WaSetupFlowTest {
         m.pick("Remove WhatsApp..."); assertEquals(Screen.WAREMOVE, m.screen)
         assertTrue(m.key(Key.OK) is Action.UnlinkWa)
         m.key(Key.DOWN); assertTrue(m.key(Key.OK) is Action.Redraw)                              // delete account needs a running setup window
-        m.waSetupActive = true; assertTrue(m.key(Key.OK) is Action.SetupOpenOfficial)
+        m.waSetupActive = true; m.key(Key.OK); assertTrue(m.popup != null)             // the instructions stay until read
+        assertTrue(m.key(Key.OK) is Action.SetupOpenOfficial)
         m.key(Key.DOWN); assertTrue(m.key(Key.OK) is Action.UninstallOfficial)
     }
 

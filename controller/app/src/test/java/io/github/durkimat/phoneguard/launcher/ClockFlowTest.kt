@@ -44,7 +44,8 @@ class ClockFlowTest {
         m.key(Key.OK)                                          // open it, delete it
         repeat(14) { m.key(Key.DOWN) }
         assertEquals("Delete this alarm", m.rows[m.selected])
-        m.key(Key.OK)
+        m.key(Key.OK); assertEquals("Delete alarm?", m.popup!!.title); assertEquals(1, saved.size) // nothing is gone yet
+        m.key(Key.DOWN); m.key(Key.OK)
         assertEquals(Screen.ALARMS, m.screen); assertTrue(saved.isEmpty())
     }
 

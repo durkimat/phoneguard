@@ -28,6 +28,10 @@ object PickerResult {
 class PickerActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_KIND = "kind"
+        /** The emoji groups for the box over the write screen, and the note of what was used from it. */
+        fun emojiGroups(c: Context): List<PickGroup> = PickerModel.emojiGroups(recent(c, PickKind.EMOJI))
+        fun rememberEmoji(c: Context, id: String) = remember(c, PickKind.EMOJI, id)
+
         fun intent(c: Context, kind: PickKind): Intent = Intent(c, PickerActivity::class.java).putExtra(EXTRA_KIND, kind.name)
 
         private fun prefs(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("picker", Context.MODE_PRIVATE)

@@ -77,10 +77,10 @@ class MailUiTest {
     @Test fun deleteAsksFirst() {
         val m = model(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT)
         m.onKey(Key.DOWN); m.onKey(Key.OK)
-        assertEquals(listOf("Yes, delete it", "No"), m.rows)
-        m.onKey(Key.OK) // the highlight starts on No
-        assertEquals(listOf("Reply", "Delete", "Mark unread"), m.rows)
-        m.onKey(Key.OK); m.onKey(Key.UP) // Delete again, then Yes
+        assertEquals(listOf("No, keep it", "Yes, delete it"), m.popup!!.answers)
+        m.onKey(Key.OK) // the safe answer is first and chosen
+        assertEquals(null, m.popup); assertEquals(listOf("Reply", "Delete", "Mark unread"), m.rows)
+        m.onKey(Key.OK); m.onKey(Key.DOWN) // Delete again, then Yes
         val a = m.onKey(Key.OK)
         assertEquals(Action.MailDelete(false, 5), a)
         assertEquals(Screen.MAILLIST, m.screen)
@@ -115,7 +115,7 @@ class MailUiTest {
         assertEquals(Screen.FORM, m.screen)
         assertEquals(listOf("Account: kid@gmail.com", "Password: -", "Remove account"), m.rows)
         m.onKey(Key.DOWN); m.onKey(Key.DOWN); m.onKey(Key.OK)
-        assertEquals("Press again to remove", m.rows[2])
+        assertEquals("Remove account?", m.popup!!.title); m.onKey(Key.DOWN)
         assertEquals(Action.MailRemove, m.onKey(Key.OK))
         assertEquals(Screen.MAILBOX, m.screen)
     }

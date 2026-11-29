@@ -50,11 +50,7 @@ class MacChrome : Chrome {
     override fun nowPlaying(pen: Pen, c: Canvas, m: LauncherModel, u: Float): Boolean { pen.player(c, m, u); return true }
 
     /** An alert box: shadow, ruled border, plain text. */
-    override fun notice(pen: Pen, c: Canvas, s: String, u: Float): Boolean = with(pen) {
-        callout(pen, c, 40f, 250f, 440f, 350f, u)
-        text(c, s, 240f, 312f, 30f, u, bold = true, align = Paint.Align.CENTER)
-        true
-    }
+    override fun notice(pen: Pen, c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, u: Float): Boolean = callout(pen, c, x0, y0, x1, y1, u)
 
     override fun callout(pen: Pen, c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, u: Float): Boolean = with(pen) {
         fill.color = ink; if (style.shadow == "on") c.drawRect((x0 + 4) * u, (y0 + 4) * u, (x1 + 4) * u, (y1 + 4) * u, fill)

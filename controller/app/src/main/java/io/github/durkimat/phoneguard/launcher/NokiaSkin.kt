@@ -159,6 +159,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             }
             val chosen = m.homeFocusTarget() // the symbol chosen with the keypad on the home screen
             if (chosen != null && chosen.b > BAR_BOX_BOTTOM) focusBox(c, chosen, u)
+            m.popup?.let { popupBox(c, it, m.popupSel, u) }
             m.notice?.let { notice(c, it, u) }
             chrome.endContent(this, c, m, u)
             if (chosen != null && chosen.b <= BAR_BOX_BOTTOM) focusBox(c, chosen, u) // the top bar is outside a window's content
@@ -1099,6 +1100,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
         }
 
         private fun write(c: Canvas, m: LauncherModel, u: Float) {
+            m.emojiBox?.let { writeWithEmoji(c, m, it, u); return }
             // the To field takes the title bar's place, inverted while it has focus
             if (m.writeField == 0) {
                 val field = if (m.writeSearch) "Search_" else if (m.writeWifi != null) "Password_" else "To: " + m.writeLabel.ifBlank { m.writeTo } + "_"
@@ -1493,14 +1495,85 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
         }
 
         private fun notice(c: Canvas, s: String, u: Float) {
-            if (chrome.notice(this, c, s, u)) return
-            // a long notice wraps at word breaks (about 20 characters a line) instead of running off the screen
-            val lines = ArrayList<String>(); var cur = ""
-            for (w in s.split(' ')) { val t = if (cur.isEmpty()) w else "$cur $w"; if (cur.isNotEmpty() && t.length > 20) { lines.add(cur); cur = w } else cur = t }
-            if (cur.isNotEmpty()) lines.add(cur)
+            // a long notice wraps at word breaks instead of running off the screen
+            val lines = wrap(s, 380f, 30f, true)
             val h = 36f + 44f * lines.size
-            c.drawRect(30 * u, (300f - h / 2) * u, 450 * u, (300f + h / 2) * u, fill)
-            lines.forEachIndexed { k, l -> text(c, l, 240f, 300f - h / 2 + 42f + 44f * k, 32f, u, bold = true, align = Paint.Align.CENTER, color = lcd) }
+            val y0 = 300f - h / 2
+            if (chrome.notice(this, c, 40f, y0, 440f, y0 + h, u)) lines.forEachIndexed { k, l -> text(c, l, 240f, y0 + 40f + 44f * k, 30f, u, bold = true, align = Paint.Align.CENTER) }
+            else {
+                fill.color = ink; c.drawRect(30 * u, y0 * u, 450 * u, (y0 + h) * u, fill)
+                lines.forEachIndexed { k, l -> text(c, l, 240f, y0 + 42f + 44f * k, 30f, u, bold = true, align = Paint.Align.CENTER, color = lcd) }
+            }
+        }
+
+        /** Words broken into lines no wider than [room]; a single word too long for a line is cut. */
+        private fun wrap(s: String, room: Float, size: Float, bold: Boolean = false): List<String> {
+            fun width(t: String) = if (bold) measureBold(t, size) else bodyPaint().let { it.textSize = size * scaleOf(TEXT); it.measureText(t) }
+            val lines = ArrayList<String>(); var cur = ""
+            for (w in s.split(' ')) {
+                val t = if (cur.isEmpty()) w else "$cur $w"
+                if (cur.isNotEmpty() && width(t) > room) { lines.add(cur); cur = w } else cur = t
+            }
+            if (cur.isNotEmpty()) lines.add(cur)
+            return lines.map { if (width(it) > room) ellipsize(it, room, size) else it }
+        }
+
+        /** A box with a title strip: the base of the message, the question and the emoji box. */
+        private fun popupFrame(c: Canvas, title: String, y0: Float, y1: Float, u: Float) {
+            if (!chrome.callout(this, c, 28f, y0, 452f, y1, u)) {
+                fill.color = lcd; c.drawRect(24 * u, (y0 - 4) * u, 456 * u, (y1 + 4) * u, fill); fill.color = ink
+                stroke.strokeWidth = 4 * u; c.drawRect(28 * u, y0 * u, 452 * u, y1 * u, stroke)
+            }
+            fill.color = ink; c.drawRect(28 * u, y0 * u, 452 * u, (y0 + 48) * u, fill)
+            text(c, ellipsize(title, 400f, 30f), 240f, y0 + 35f, 30f, u, bold = true, align = Paint.Align.CENTER, color = lcd)
+        }
+
+        /** A message (read it, then OK) or a question (the safe answer first, and chosen). */
+        private fun popupBox(c: Canvas, p: Popup, chosen: Int, u: Float) {
+            val most = if (p.isQuestion) 7 else 10
+            val body = if (p.body.isEmpty()) emptyList() else wrap(p.body, 388f, 28f).let { if (it.size > most) it.take(most - 1) + "..." else it }
+            val h = 48f + 20f + body.size * 38f + (if (p.isQuestion) p.answers.size * 52f + 12f else 0f) + 8f
+            val y0 = (330f - h / 2).coerceAtLeast(56f)
+            popupFrame(c, p.title, y0, y0 + h, u)
+            body.forEachIndexed { n, l -> text(c, l, 44f, y0 + 92f + n * 38f, 28f, u) }
+            p.answers.forEachIndexed { n, a ->
+                val top = y0 + 48f + 20f + body.size * 38f + 8f + n * 52f
+                val on = n == chosen
+                val sel = if (on) chrome.selection(this) else null
+                if (on) { fill.color = sel?.first ?: ink; c.drawRect(42 * u, top * u, 438 * u, (top + 50) * u, fill); fill.color = ink }
+                text(c, a, 58f, top + 35f, 28f, u, bold = on, color = if (on) sel?.second ?: lcd else ink)
+            }
+        }
+
+        /** The emoji box over the top half; the message being written stays in view below it. */
+        private fun writeWithEmoji(c: Canvas, m: LauncherModel, b: io.github.durkimat.phoneguard.picker.EmojiBox, u: Float) {
+            val cols = io.github.durkimat.phoneguard.picker.EmojiBox.COLS
+            popupFrame(c, b.group.name, 56f, 330f, u)
+            for (r in 0 until io.github.durkimat.phoneguard.picker.EmojiBox.ROWS) for (col in 0 until cols) {
+                val i = (b.top + r) * cols + col
+                val item = b.group.items.getOrNull(i) ?: continue
+                val x = 42f + col * 66f; val y = 110f + r * 62f
+                text(c, item.value, x + 33f, y + 44f, 36f, u, align = Paint.Align.CENTER)
+                if (i == b.sel) { stroke.strokeWidth = 4 * u; c.drawRect((x + 4) * u, (y + 2) * u, (x + 62) * u, (y + 60) * u, stroke) }
+            }
+            text(c, "* previous    # next", 240f, 320f, 22f, u, align = Paint.Align.CENTER)
+            val body = m.writeText
+            val lines = spans(body)
+            val paint = bodyPaint()
+            val cursorLine = lines.indexOfFirst { it.first <= m.cursor && m.cursor <= it.last + 1 }.let { if (it < 0) lines.size - 1 else it }
+            val shown = 5
+            val first = (cursorLine - (shown - 1)).coerceAtLeast(0)
+            for (n in 0 until shown) {
+                val span = lines.getOrNull(first + n) ?: break
+                val y = 380f + n * 40f
+                text(c, body.substring(span.first, span.last + 1), 16f, y, BODY, u)
+                if (first + n == cursorLine) {
+                    val x = 16 + paint.measureText(body, span.first, m.cursor.coerceIn(span.first, span.last + 1))
+                    c.drawRect(x * u, (y - 24) * u, (x + 3) * u, (y + 7) * u, fill)
+                }
+            }
+            if (lines.isEmpty()) c.drawRect(16 * u, 356 * u, 19 * u, 387 * u, fill)
+            softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }
 
         private fun plural(n: Int, what: String) = "$n $what" + if (n == 1) "" else "s"

@@ -113,6 +113,13 @@ comparison: the Nokia look and a Platinum Mac window are unchanged.
 Every symbol fits heights 10 to 36 and **looks** balanced in them, not only measures so. The bar carries what the phone is connected to, the torch,
 the clock and the battery. Alarms and the running timer are not in it: they show under the home clock.
 
-Proposed from mock-ups but **not agreed or built**: the same top bar places for the Nokia look, fixed content areas shared by all looks (only the Nokia
-icon grid would change), a standard for pop-ups (notice, message, question, picker) and the half-screen emoji box.
+## Pop-ups (owner agreed; every theme)
+| Kind | For | Keys | In the code |
+|---|---|---|---|
+| Notice | a few words that go by themselves ("Saved"). Longer words wrap and stay longer | untouched; any key clears it | `LauncherModel.notice` |
+| Message | words that must be read ("In WhatsApp, choose Settings...") | left key or OK: OK; right key: Back | `message()`, `Popup` |
+| Question | anything that deletes or removes. **The safe answer is listed first and is chosen already** | Up, Down choose; OK or left key; right key is always the safe way out; D-pad Right does nothing | `ask()`, `Popup` |
+| Picker | the emoji box: the top half of the write screen, the message in view below | D-pad moves, OK adds and it stays open, left key deletes, `*` and `#` change group, right key closes | `picker/EmojiBox.kt` |
+
+The two full-page questions (first-run "Open phone", and erasing to change phone type) keep their pages and follow the same order. Stickers keep their full-screen picker and preview.
 

@@ -29,19 +29,33 @@ class WriteEmojiTest {
     @Test fun leftAndRightMoveAlongTheButtonsAndOkOpensThePicker() {
         val m = chat(true, voice = true)
         m.onKey(Key.DOWN); assertEquals(WriteButton.MIC, m.writeButton); assertEquals("Speak" to "Back", m.softKeys) // the microphone is still one press away
-        m.onKey(Key.RIGHT); assertEquals("Emoji" to "Back", m.softKeys); assertEquals(Action.PickEmoji, m.onKey(Key.OK))
+        m.onKey(Key.RIGHT); assertEquals("Emoji" to "Back", m.softKeys); m.onKey(Key.OK); assertNotNull(m.emojiBox); m.onKey(Key.SOFT_RIGHT); assertNull(m.emojiBox)
         m.onKey(Key.DOWN); m.onKey(Key.RIGHT); m.onKey(Key.RIGHT); m.onKey(Key.RIGHT); assertEquals(WriteButton.STICKER, m.writeButton); assertEquals(Action.PickSticker, m.onKey(Key.SOFT_LEFT))
         m.onKey(Key.DOWN); m.onKey(Key.UP); assertEquals(1, m.writeField); assertNull(m.writeButton)
         m.onKey(Key.DOWN); assertEquals(WriteButton.MIC, m.writeButton) // and starts at the left again
     }
 
     @Test fun leavingAPickerWithoutChoosingStillLeavesSendThere() {
-        for ((rights, action) in listOf(0 to Action.PickEmoji, 1 to Action.PickSticker)) {
-            val m = chat(true); m.onKey(Key.DIGIT, 4)
-            m.onKey(Key.DOWN); repeat(rights) { m.onKey(Key.RIGHT) }
-            assertEquals(action, m.onKey(Key.OK)) // the picker opens over this screen; nothing is chosen there
-            assertEquals(1, m.writeField); assertNull(m.writeButton); assertEquals("Send" to "Clear", m.softKeys)
-        }
+        val m = chat(true); m.onKey(Key.DIGIT, 4)
+        m.onKey(Key.DOWN); m.onKey(Key.RIGHT); assertEquals(Action.PickSticker, m.onKey(Key.OK)) // the picker opens over this screen; nothing is chosen there
+        assertEquals(1, m.writeField); assertNull(m.writeButton); assertEquals("Send" to "Clear", m.softKeys)
+        m.onKey(Key.DOWN); m.onKey(Key.OK); assertEquals("Delete" to "Back", m.softKeys)
+        m.onKey(Key.SOFT_RIGHT); assertEquals(1, m.writeField); assertEquals("Send" to "Clear", m.softKeys)
+    }
+
+    @Test fun theEmojiBoxAddsSeveralDeletesAndChangesGroup() {
+        val m = chat(true); m.onKey(Key.DOWN); m.onKey(Key.OK)
+        val box = m.emojiBox!!
+        val first = box.group.items[0].value; val second = box.group.items[1].value
+        assertEquals(Action.EmojiUsed(box.group.items[0].id), m.onKey(Key.OK)); assertNotNull(m.emojiBox) // it stays open
+        m.onKey(Key.RIGHT); m.onKey(Key.DIGIT, 5)
+        assertEquals(first + second, m.writeText)
+        m.onKey(Key.DOWN); assertEquals(1 + io.github.durkimat.phoneguard.picker.EmojiBox.COLS, box.sel)
+        m.onKey(Key.SOFT_LEFT); assertEquals(first, m.writeText) // the left key deletes
+        m.onKey(Key.POUND); assertEquals(1, box.groupIndex); assertEquals(0, box.sel)
+        m.onKey(Key.STAR); m.onKey(Key.STAR); assertEquals(box.groups.size - 1, box.groupIndex)
+        m.onKey(Key.SOFT_RIGHT); assertNull(m.emojiBox); assertEquals(first, m.writeText); assertEquals(Screen.WRITE, m.screen)
+        m.onKey(Key.DOWN); m.onKey(Key.OK); m.onKey(Key.END); assertEquals(Screen.HOME, m.screen); assertNull(m.emojiBox)
     }
 
     @Test fun onTheButtonRowTheRightKeyIsCalledBackAndLosesNothing() {

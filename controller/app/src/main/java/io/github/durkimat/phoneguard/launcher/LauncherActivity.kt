@@ -52,7 +52,7 @@ class LauncherActivity : Activity() {
     private var contentSet = false
     /** The look settings a parent is holding from HA; the phone's own choice for these is kept but not shown. */
     private var lockedLook: Set<String> = emptySet()
-    private val model = LauncherModel().also { m -> m.whereRecentsLoader = { io.github.durkimat.phoneguard.where.RecentPlaces.load(this) }; m.animationsOn = { try { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f } catch (_: Exception) { true } } }
+    private val model = LauncherModel().also { m -> m.emojiSource = { io.github.durkimat.phoneguard.picker.PickerActivity.emojiGroups(this) }; m.whereRecentsLoader = { io.github.durkimat.phoneguard.where.RecentPlaces.load(this) }; m.animationsOn = { try { android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f } catch (_: Exception) { true } } }
     private val ui = Handler(Looper.getMainLooper())
     private val calendar by lazy { io.github.durkimat.phoneguard.calendar.CompositeCalendar(this) }
     private val tick = object : Runnable { override fun run() { invalidate(D.INFO or (if (model.screen == Screen.RUNNING || model.screen == Screen.BATTERY) D.SCREEN else 0)); ui.postDelayed(this, 60_000) } }
@@ -422,7 +422,7 @@ class LauncherActivity : Activity() {
     private fun redraw() {
         ui.removeCallbacks(hideNotice)
         scheduleGame()
-        if (model.notice != null) ui.postDelayed(hideNotice, if (model.notice == announced) 6_000 else 1_500) // news about an update takes longer to read
+        model.notice?.let { ui.postDelayed(hideNotice, if (it == announced) 6_000L else (it.length * 70L).coerceIn(1_500L, 5_000L)) } // longer words, and news about an update, take longer to read
         lastInfo?.let { skin.render(model, it) }
     }
 
@@ -911,7 +911,7 @@ class LauncherActivity : Activity() {
             }
             Action.AboutLoad -> { ui.removeCallbacks(aboutTick); ui.post(aboutTick); refresh() }
             Action.CheckNow -> { refresh(); checkNow() }
-            Action.PickEmoji -> openPicker(io.github.durkimat.phoneguard.picker.PickKind.EMOJI)
+            is Action.EmojiUsed -> { io.github.durkimat.phoneguard.picker.PickerActivity.rememberEmoji(this, a.id); redraw() }
             Action.PickSticker -> openPicker(io.github.durkimat.phoneguard.picker.PickKind.STICKER)
             Action.WaOpen -> { WhatsApp.touch(this); invalidate(D.WA or D.INFO); refresh() }
             is Action.WaRead -> { WhatsApp.readChat(this, a.chat); WhatsApp.store(this).markRead(a.chat); invalidate(D.WA or D.INFO); refresh() }
@@ -1414,7 +1414,7 @@ class LauncherActivity : Activity() {
     /** What a picker chose goes to the write screen it was opened from (if we are still on it: a mode change goes Home and drops it). */
     private fun takePicked() {
         val (kind, item) = io.github.durkimat.phoneguard.picker.PickerResult.take() ?: return
-        if (kind == io.github.durkimat.phoneguard.picker.PickKind.EMOJI) { model.insertEmoji(item.value); return }
+        if (kind != io.github.durkimat.phoneguard.picker.PickKind.STICKER) return
         val chat = model.stickerChosen() ?: return
         model.notify("Sending sticker...")
         Thread {

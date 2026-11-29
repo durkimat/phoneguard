@@ -129,11 +129,11 @@ class CalendarTest {
         val m = model(events())
         m.onKey(Key.OK); m.onKey(Key.OK) // event, Options
         m.onKey(Key.DOWN); m.onKey(Key.OK) // Delete
-        assertEquals(listOf("Yes, delete it", "No"), m.rows)
-        val no = m.onKey(Key.OK) // the highlight starts on No
+        assertEquals(listOf("No, keep it", "Yes, delete it"), m.popup!!.answers)
+        val no = m.onKey(Key.OK) // the safe answer is first and chosen
         assertEquals(Action.Redraw, no)
-        assertEquals(listOf("Edit", "Delete"), m.rows)
-        m.onKey(Key.OK); m.onKey(Key.UP) // Delete again, then Yes
+        assertEquals(null, m.popup); assertEquals(listOf("Edit", "Delete"), m.rows)
+        m.onKey(Key.OK); m.onKey(Key.DOWN) // Delete again, then Yes
         assertEquals(Action.None, m.onKey(Key.RIGHT)) // not by a sideways press
         val yes = m.onKey(Key.OK)
         assertEquals(1L, (yes as Action.CalDelete).id)

@@ -54,7 +54,8 @@ interface Chrome {
     /** The colour of the filled part of an icon (null: the same ink as its outline). */
     fun iconFill(pen: Pen, icon: String, selected: Boolean): Int? = null
     fun nowPlaying(pen: Pen, c: Canvas, m: LauncherModel, u: Float): Boolean = false
-    fun notice(pen: Pen, c: Canvas, s: String, u: Float): Boolean = false
+    /** The box of a notice, at the size its words need. True when the chrome drew it, and the words go on it in the plain ink colour. */
+    fun notice(pen: Pen, c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, u: Float): Boolean = false
     /** A boxed message (a banner, the call-ended panel). True when the chrome drew the box, and the text goes on it in the plain ink colour. */
     fun callout(pen: Pen, c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, u: Float): Boolean = false
     /** How far grid tiles step in from their cell edge. */

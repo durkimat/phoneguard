@@ -271,8 +271,9 @@ sealed class Action {
     data class WaViewMedia(val path: String, val kind: String, val animated: Boolean, val seconds: Int, val who: String, val caption: String) : Action()
     /** Fetch a message's media: the child pressed OK on one that is not on the phone yet. */
     data class WaGetMedia(val chat: String, val mid: String) : Action()
-    /** The emoji picker, or the sticker picker, opened from the write screen. */
-    object PickEmoji : Action()
+    /** An emoji went into the message from the emoji box: it moves to the front of "Recent" for next time. */
+    data class EmojiUsed(val id: String) : Action()
+    /** The sticker picker, opened from the write screen. */
     object PickSticker : Action()
     /** About phone is open: gather its facts. */
     object AboutLoad : Action()
@@ -411,7 +412,7 @@ class LauncherModel(
         screen = target; selected = row
     }
     /** Back: returns to the screen below and the row it was on, or home when there is nothing below. */
-    private fun leave() { onPreviewStop(); remember(); val f = trail.removeLastOrNull(); if (f == null || f.screen == Screen.HOME) goHome() else { screen = f.screen; selected = f.selected } }
+    private fun leave() { onPreviewStop(); shownPopup = null; box = null; remember(); val f = trail.removeLastOrNull(); if (f == null || f.screen == Screen.HOME) goHome() else { screen = f.screen; selected = f.selected } }
 
     /** The allowed apps that are not in the main menu, shown under "Android Apps". */
     var apps: List<MenuItem> = emptyList()
@@ -665,7 +666,7 @@ class LauncherModel(
         if (shooter.state == Shooter.State.RUNNING) shooter.toggle()
     }
 
-    fun goHome() { onPreviewStop(); screen = Screen.HOME; selected = 0; dialler = false; trail.clear(); clearSel(); positions.clear() }
+    fun goHome() { onPreviewStop(); shownPopup = null; box = null; screen = Screen.HOME; selected = 0; dialler = false; trail.clear(); clearSel(); positions.clear() }
 
     val title: String get() = when (screen) {
         Screen.SETTINGS -> "Settings"
@@ -759,7 +760,7 @@ class LauncherModel(
     }
 
     /** The two labels under the screen, which the two keys beneath it and D-pad Left/Right carry out. */
-    val softKeys: Pair<String, String> get() = when (screen) {
+    val softKeys: Pair<String, String> get() = popup?.let { (if (it.isQuestion) "Select" else "OK") to "Back" } ?: if (emojiBox != null) "Delete" to "Back" else when (screen) {
         Screen.HOME -> if (homeFocus >= 0) "Select" to "Back" else "Menu" to "Contacts"
         Screen.CALC -> "Equals" to "Clear"
         Screen.CALLLOG -> (if (dialler) "Contacts" else "Call") to "Back"
@@ -902,7 +903,50 @@ class LauncherModel(
     fun onKey(key: Key, digit: Int = -1, nowMs: Long = System.currentTimeMillis()): Action {
         notice = null
         val means = Arrows.translate(key, arrowRole) ?: return Action.None
+        popup?.let { return popupKey(it, means) }
         return dispatch(means, digit, nowMs)
+    }
+
+    private var shownPopup: Popup? = null
+    private var popupOn: Screen? = null
+    /** The message or question over the screen. It belongs to the screen it was asked on: a call or an alarm covers it. */
+    val popup: Popup? get() = shownPopup.takeIf { screen == popupOn }
+    var popupSel = 0
+        private set
+    private fun ask(title: String, body: String, safe: String, yes: String, onYes: () -> Action): Action {
+        shownPopup = Popup(title, body, listOf(safe, yes), onYes); popupOn = screen; popupSel = 0; return Action.Redraw
+    }
+    private fun message(title: String, body: String, onOk: () -> Action = { Action.Redraw }): Action {
+        shownPopup = Popup(title, body, emptyList(), onOk); popupOn = screen; popupSel = 0; return Action.Redraw
+    }
+    private fun popupKey(p: Popup, key: Key): Action = when (key) {
+        Key.UP, Key.DOWN -> if (p.isQuestion) { popupSel = 1 - popupSel; Action.Redraw } else Action.None
+        Key.OK, Key.SOFT_LEFT -> { shownPopup = null; if (!p.isQuestion || popupSel == 1) p.onChoose() else Action.Redraw }
+        Key.SOFT_RIGHT -> { shownPopup = null; Action.Redraw } // Back is always the safe way out
+        Key.END -> { shownPopup = null; goHome(); Action.Redraw }
+        else -> Action.None
+    }
+
+    private var box: io.github.durkimat.phoneguard.picker.EmojiBox? = null
+    /** The emoji box over the write screen, while it is open. */
+    val emojiBox: io.github.durkimat.phoneguard.picker.EmojiBox? get() = box.takeIf { screen == Screen.WRITE }
+    /** The emoji groups as they are now, the things used lately first (the activity knows those). */
+    var emojiSource: () -> List<io.github.durkimat.phoneguard.picker.PickGroup> = { io.github.durkimat.phoneguard.picker.PickerModel.emojiGroups(emptyList()) }
+
+    private fun emojiKey(b: io.github.durkimat.phoneguard.picker.EmojiBox, key: Key, digit: Int): Action {
+        val way = when { key != Key.DIGIT -> key; digit == 2 -> Key.UP; digit == 8 -> Key.DOWN; digit == 4 -> Key.LEFT; digit == 6 -> Key.RIGHT; digit == 5 -> Key.OK; else -> key }
+        return when (way) {
+            Key.UP, Key.DOWN, Key.LEFT, Key.RIGHT -> { b.move(way); Action.Redraw }
+            Key.STAR, Key.POUND -> { b.changeGroup(if (way == Key.STAR) -1 else 1); Action.Redraw }
+            Key.OK -> b.current?.let { insertEmoji(it.value); Action.EmojiUsed(it.id) } ?: Action.None // it stays open for another
+            Key.SOFT_LEFT -> { // delete what is before the cursor
+                if (cursor > 0) { val from = Graphemes.previous(writeText, cursor); writeText = writeText.removeRange(from, cursor); cursor = from; lastDigit = -1 }
+                Action.Redraw
+            }
+            Key.SOFT_RIGHT -> { box = null; Action.Redraw }
+            Key.END -> { goHome(); Action.Redraw }
+            else -> Action.None
+        }
     }
 
     private var keyHelpLines: List<String> = emptyList()
@@ -917,7 +961,7 @@ class LauncherModel(
     }
 
     /** What Left and Right on the D-pad mean on the screen that is showing. */
-    val arrowRole: ArrowRole get() = when (screen) {
+    val arrowRole: ArrowRole get() = if (popup != null) ArrowRole.BACK_ONLY else when (screen) {
         Screen.SNAKE, Screen.PAIRS, Screen.SHOOTER, Screen.SEEDS, Screen.MUSIC, Screen.CALMONTH, Screen.WHEREMAP, Screen.TIMER, Screen.FORM -> ArrowRole.OWN
         Screen.WRITE -> ArrowRole.OWN
         Screen.HOME -> if (homeFocus >= 0) ArrowRole.OWN else ArrowRole.NONE // between the symbols once one is chosen; nothing on a plain Home
@@ -928,7 +972,7 @@ class LauncherModel(
         else -> when {
             layout == Layout.GRID -> ArrowRole.OWN
             // an "are you sure" is chosen with OK or the left key, never by a sideways slip
-            inConfirm() || (screen == Screen.EVMENU && evConfirm) || (screen == Screen.MAILMENU && mailConfirm) -> ArrowRole.BACK_ONLY
+            inConfirm() -> ArrowRole.BACK_ONLY
             else -> ArrowRole.LIST
         }
     }
@@ -1173,7 +1217,7 @@ class LauncherModel(
     private fun waSetup(key: Key, digit: Int): Action = move(key, waSetupRows().size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> when {
             !waSetupActive -> Action.SetupStart
-            selected == 0 -> if (waOfficial) Action.SetupOpenOfficial else { notice = "Ask for it to be installed on the companion"; Action.Redraw }
+            selected == 0 -> if (waOfficial) Action.SetupOpenOfficial else message("WhatsApp", "Ask your parent to have WhatsApp installed, using the companion.")
             selected == 1 -> if (waLinked) { notice = "Already linked"; Action.Redraw } else { waPairNumber = waSimNumber.filter { it.isDigit() }.take(15); waCode = null; enter(Screen.WAPAIR); Action.Redraw }
             else -> { leave(); Action.SetupEnd }
         }
@@ -1192,7 +1236,7 @@ class LauncherModel(
     private fun waRemove(key: Key, digit: Int): Action = move(key, waRemoveRows().size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> when (selected) {
             0 -> if (waLinked) { notice = "Unlinking..."; Action.UnlinkWa } else { notice = "Already unlinked"; Action.Redraw }
-            1 -> if (waOfficial && waSetupActive) { notice = "In WhatsApp: Settings, Account, Delete account"; Action.SetupOpenOfficial } else { notice = if (waOfficial) "Ask the companion to allow setup, then Start it" else "Nothing to delete"; Action.Redraw }
+            1 -> if (waOfficial && waSetupActive) message("WhatsApp", "In WhatsApp, choose Settings, then Account, then Delete account.") { Action.SetupOpenOfficial } else { notice = if (waOfficial) "Ask the companion to allow setup, then Start it" else "Nothing to delete"; Action.Redraw }
             else -> if (waOfficial) { notice = "Uninstalling..."; Action.UninstallOfficial } else { notice = "Already removed"; Action.Redraw }
         }
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
@@ -1306,7 +1350,7 @@ class LauncherModel(
     private fun leaveWrite(): Action { leave(); return Action.Redraw }
 
     private fun write(key: Key, digit: Int, now: Long): Action =
-        if (writeField == 0) writeToField(key, digit) else if (writeField == 2) writeBar(key, digit, now) else writeBody(key, digit, now)
+        emojiBox?.let { emojiKey(it, key, digit) } ?: if (writeField == 0) writeToField(key, digit) else if (writeField == 2) writeBar(key, digit, now) else writeBody(key, digit, now)
 
     /** The buttons under the text box, left to right: the microphone, then emoji and, writing on WhatsApp, stickers. */
     val writeButtons: List<WriteButton> get() {
@@ -1330,7 +1374,7 @@ class LauncherModel(
         Key.RIGHT -> { writeButtonIndex = (writeButtonIndex + 1).coerceAtMost(writeButtons.size - 1); Action.Redraw }
         Key.OK, Key.SOFT_LEFT -> when (writeButton) {
             // the focus goes back to the text as the picker opens: leaving it without choosing must not strand it on the button, with no Send
-            WriteButton.EMOJI -> { writeField = 1; Action.PickEmoji }
+            WriteButton.EMOJI -> { writeField = 1; commit(); box = io.github.durkimat.phoneguard.picker.EmojiBox(emojiSource()); Action.Redraw }
             WriteButton.STICKER -> { writeField = 1; Action.PickSticker }
             WriteButton.MIC -> if (key == Key.OK) { notice = "Hold OK and speak"; Action.Redraw } else Action.None
             null -> Action.None
@@ -1585,7 +1629,7 @@ class LauncherModel(
     var langTag: String = java.util.Locale.getDefault().toLanguageTag()
 
     private val firstRunRows: List<String> get() = when {
-        firstConfirm == "open" -> listOf("Nothing is locked.", "No parent controls.", "Changing this later", "erases the phone.", "Yes, Open phone", "No, go back")
+        firstConfirm == "open" -> listOf("Nothing is locked.", "No parent controls.", "Changing this later", "erases the phone.", "No, go back", "Yes, Open phone")
         wizStep == 0 -> listOf("Choose Wi-Fi", if (connWifi == 1) "Next" else "Skip")
         wizStep == 1 -> listOf("Time zone: " + Regional.zoneName(tzId), "Language: " + Regional.languageName(langTag), "Next", "Back")
         else -> listOf("Open phone", "Family phone", "Back")
@@ -1603,8 +1647,8 @@ class LauncherModel(
 
     private fun firstRunKey(key: Key): Action = move(key, firstRunRows.size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> if (firstConfirm == "open") when (selected) {
-            4 -> { edition = "open"; firstConfirm = null; goHome(); Action.ChooseOpen }
-            5 -> { firstConfirm = null; selected = 0; Action.Redraw }
+            4 -> { firstConfirm = null; selected = 0; Action.Redraw }
+            5 -> { edition = "open"; firstConfirm = null; goHome(); Action.ChooseOpen }
             else -> Action.None
         } else when (wizStep) {
             0 -> if (selected == 0) { enter(Screen.WIFI); Action.WifiLoad } else { wizStep = 1; selected = 0; Action.Redraw }
@@ -1615,7 +1659,7 @@ class LauncherModel(
                 else -> { wizStep = 0; selected = 0; Action.Redraw }
             }
             else -> when (selected) {
-                0 -> { firstConfirm = "open"; selected = 5; Action.Redraw }
+                0 -> { firstConfirm = "open"; selected = 4; Action.Redraw }
                 1 -> Action.StartFamily
                 else -> { wizStep = 1; selected = 2; Action.Redraw }
             }
@@ -1626,15 +1670,15 @@ class LauncherModel(
 
     private val phoneTypeRows: List<String> get() = when {
         edition == "family" -> listOf("Family phone", "Set by your parent", "Parent can release it")
-        confirmErase -> listOf("This erases the", "whole phone:", "contacts, messages", "and settings.", "Erase and restart", "No, go back")
+        confirmErase -> listOf("This erases the", "whole phone:", "contacts, messages", "and settings.", "No, go back", "Erase and restart")
         else -> listOf("Open phone", "Lost PIN = erase phone", "Switch to Family (erases)")
     }
 
     private fun phoneTypeKey(key: Key): Action = move(key, phoneTypeRows.size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> when {
             edition == "family" -> Action.None
-            confirmErase -> when (selected) { 4 -> Action.EraseAndRestart; 5 -> { confirmErase = false; selected = 2; Action.Redraw }; else -> Action.None }
-            selected == 2 -> { confirmErase = true; selected = 5; Action.Redraw }
+            confirmErase -> when (selected) { 4 -> { confirmErase = false; selected = 2; Action.Redraw }; 5 -> Action.EraseAndRestart; else -> Action.None }
+            selected == 2 -> { confirmErase = true; selected = 4; Action.Redraw }
             else -> Action.None
         }
         Key.SOFT_RIGHT -> if (confirmErase) { confirmErase = false; selected = 2; Action.Redraw } else { leave(); Action.Redraw }
@@ -2564,7 +2608,7 @@ class LauncherModel(
                     a = a.copy(vol = (a.vol + d).coerceIn(1, AlarmMath.MAX_VOLUME)); onPreviewLoop(a.tone, a.vol)
                 }))
                 add(FormRow("Gradual", { if (a.gradual) "Starts quiet, gets louder" else "Off" }, onStep = { _, _ -> a = a.copy(gradual = !a.gradual) }, okStep = true))
-                if (!isNew) add(FormRow("Delete this alarm", run = { alarms = alarms.filter { it.id != a.id }; onAlarms(alarms); leave(); Action.Redraw }))
+                if (!isNew) add(FormRow("Delete this alarm", run = { ask("Delete alarm?", "%02d:%02d".format(a.hour, a.minute), "No, keep it", "Yes, delete it") { alarms = alarms.filter { it.id != a.id }; onAlarms(alarms); leave(); Action.Redraw } }))
             }
         }
         return Form(if (isNew) "New alarm" else "Alarm", "Save", rows) { saveAlarm(a.copy(on = a.on || isNew), true); leave(); Action.Redraw }
@@ -3144,7 +3188,6 @@ class LauncherModel(
     var calFrom: java.time.LocalDate? = null
     var calDay: java.time.LocalDate = java.time.LocalDate.now()
     private var shown: CalEvent? = null
-    private var evConfirm = false
     var form: Form? = null
         private set
     /** The page screens (an event, a mail) show a head line and a body, scrolled by [scroll]. */
@@ -3179,7 +3222,7 @@ class LauncherModel(
     }
 
     private fun showEvent(e: CalEvent): Action {
-        shown = e; evConfirm = false; scroll = 0
+        shown = e; scroll = 0
         pageHead = Cal.when_(e, zone)
         pageBody = listOf(e.title.ifBlank { "(no title)" }, if (e.place.isBlank()) "" else "At " + e.place,
             if (e.repeat.isBlank()) "" else Cal.repeatName(e.repeat), e.notes).filter { it.isNotBlank() }.joinToString("\n\n")
@@ -3221,7 +3264,7 @@ class LauncherModel(
         return when (key) {
             Key.DOWN -> if (scroll + pageLines < lines) { scroll += pageLines; Action.Redraw } else Action.None
             Key.UP -> if (scroll > 0) { scroll = (scroll - pageLines).coerceAtLeast(0); Action.Redraw } else Action.None
-            Key.OK, Key.SOFT_LEFT -> { evConfirm = false; enter(Screen.EVMENU); Action.Redraw }
+            Key.OK, Key.SOFT_LEFT -> { enter(Screen.EVMENU); Action.Redraw }
             Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
@@ -3230,7 +3273,6 @@ class LauncherModel(
 
     private val evMenuRows: List<String> get() = when {
         shown?.writable != true -> listOf("Read only calendar")
-        evConfirm -> listOf("Yes, delete it", "No")
         else -> listOf("Edit", "Delete")
     }
 
@@ -3239,12 +3281,11 @@ class LauncherModel(
             val e = shown
             when {
                 e == null || !e.writable -> Action.None
-                evConfirm -> if (selected == 0) { leaveTo(Screen.CALENDAR, 0); notice = "Deleted"; Action.CalDelete(e.id) } else { evConfirm = false; selected = 1; Action.Redraw }
                 selected == 0 -> { openForm(eventForm(if (e.repeat.isNotBlank() && e.seriesStart > 0) e.copy(start = e.seriesStart, end = e.seriesEnd) else e)); Action.Redraw }
-                else -> { evConfirm = true; selected = 1; Action.Redraw }
+                else -> ask("Delete event?", e.title + if (e.repeat.isNotBlank()) ". All its repeats go too." else "", "No, keep it", "Yes, delete it") { leaveTo(Screen.CALENDAR, 0); notice = "Deleted"; Action.CalDelete(e.id) }
             }
         }
-        Key.SOFT_RIGHT -> { if (evConfirm) { evConfirm = false; selected = 1 } else leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -3328,8 +3369,6 @@ class LauncherModel(
     var mailStatus = ""
     private var mailSentBox = false
     private var mailOpen: MailHeader? = null
-    private var mailConfirm = false
-    private var removeConfirm = false
     private val mailList: List<MailHeader> get() = if (mailSentBox) mailSent else mailInbox
     private val mailUnread: Int get() = mailInbox.count { it.unread }
 
@@ -3365,7 +3404,7 @@ class LauncherModel(
     }
 
     private fun openMessage(h: MailHeader): Action {
-        mailOpen = h; mailConfirm = false; scroll = 0
+        mailOpen = h; scroll = 0
         pageHead = (if (mailSentBox) "To " + h.to.ifBlank { h.from } else h.from) + "  " + mailWhen(h.date)
         pageBody = h.subject + "\n\nLoading..."
         enter(Screen.MAILMSG)
@@ -3384,7 +3423,7 @@ class LauncherModel(
         return when (key) {
             Key.DOWN -> if (scroll + pageLines < lines) { scroll += pageLines; Action.Redraw } else Action.None
             Key.UP -> if (scroll > 0) { scroll = (scroll - pageLines).coerceAtLeast(0); Action.Redraw } else Action.None
-            Key.OK, Key.SOFT_LEFT -> { mailConfirm = false; enter(Screen.MAILMENU); Action.Redraw }
+            Key.OK, Key.SOFT_LEFT -> { enter(Screen.MAILMENU); Action.Redraw }
             Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
@@ -3392,7 +3431,6 @@ class LauncherModel(
     }
 
     private val mailMenuRows: List<String> get() = when {
-        mailConfirm -> listOf("Yes, delete it", "No")
         mailSentBox -> listOf("Delete")
         else -> listOf("Reply", "Delete", "Mark unread")
     }
@@ -3404,15 +3442,15 @@ class LauncherModel(
             when {
                 h == null -> Action.None
                 row == "Reply" -> { openForm(composeForm(h.addr, if (h.subject.startsWith("Re:", true)) h.subject else "Re: " + h.subject, "")); Action.Redraw }
-                row == "Delete" -> { mailConfirm = true; selected = 1; Action.Redraw }
-                row == "Yes, delete it" -> { leaveTo(Screen.MAILLIST, 0); val sent = mailSentBox; if (sent) mailSent = mailSent.filter { it.uid != h.uid } else mailInbox = mailInbox.filter { it.uid != h.uid }; notice = "Deleted"; Action.MailDelete(sent, h.uid) }
-                row == "No" -> { mailConfirm = false; selected = 1; Action.Redraw }
+                row == "Delete" -> ask("Delete email?", h.subject, "No, keep it", "Yes, delete it") {
+                    leaveTo(Screen.MAILLIST, 0); val sent = mailSentBox; if (sent) mailSent = mailSent.filter { it.uid != h.uid } else mailInbox = mailInbox.filter { it.uid != h.uid }; notice = "Deleted"; Action.MailDelete(sent, h.uid)
+                }
                 else -> { // Mark unread
                     leaveTo(Screen.MAILLIST, 0); mailInbox = mailInbox.map { if (it.uid == h.uid) it.copy(unread = true) else it }; notice = "Marked unread"; Action.MailSeen(h.uid, false)
                 }
             }
         }
-        Key.SOFT_RIGHT -> { if (mailConfirm) { mailConfirm = false; selected = 1 } else leave(); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -3446,7 +3484,6 @@ class LauncherModel(
     var lockKnown = false
     var lockParentReady = false
     var lockBy = ""
-    private var lockRemoveConfirm = false
 
     private fun openLock(): Action {
         if (edition != "family") return Action.OpenAndroidLock // an Open phone has no parent control: Android's own screen does it
@@ -3459,7 +3496,6 @@ class LauncherModel(
 
     private fun lockForm(): Form {
         var cur = ""; var pin = ""; var again = ""
-        lockRemoveConfirm = false
         val stars: (String) -> String = { if (it.isEmpty()) "-" else "*".repeat(it.length.coerceAtMost(8)) }
         val rows: () -> List<FormRow> = { buildList {
             add(FormRow("PIN", { if (!lockSet) "not set, 4 to 8 digits" else if (lockBy == "parent") "set by your parent" else "set" }))
@@ -3467,10 +3503,9 @@ class LauncherModel(
             if (lockSet && lockKnown) add(FormRow("Current PIN", { stars(cur) }, { cur = it.filter { ch -> ch.isDigit() }.take(8) }, { cur }, exact = true))
             add(FormRow("New PIN", { stars(pin) }, { pin = it.filter { ch -> ch.isDigit() }.take(8) }, { pin }, exact = true))
             add(FormRow("Repeat PIN", { stars(again) }, { again = it.filter { ch -> ch.isDigit() }.take(8) }, { again }, exact = true))
-            if (lockSet) add(FormRow(if (lockRemoveConfirm) "Press again to remove" else "Remove PIN", run = {
-                if (!lockRemoveConfirm) { lockRemoveConfirm = true; Action.Redraw }
-                else if (lockKnown && cur.isEmpty()) { lockRemoveConfirm = false; notice = "Enter the current PIN"; Action.Redraw }
-                else { lockRemoveConfirm = false; leave(); notice = "Removing the PIN..."; Action.RemoveLockPin(cur) }
+            if (lockSet) add(FormRow("Remove PIN", run = {
+                if (lockKnown && cur.isEmpty()) { notice = "Enter the current PIN"; Action.Redraw }
+                else ask("Remove PIN?", "The phone will then open without a PIN.", "No, keep it", "Yes, remove it") { leave(); notice = "Removing the PIN..."; Action.RemoveLockPin(cur) }
             }))
         } }
         return Form("Screen lock", "Save", rows) {
@@ -3548,7 +3583,6 @@ class LauncherModel(
 
     private fun accountForm(): Form {
         var address = mailAccount ?: ""; var password = ""; var name = ""; var imap = ""; var smtp = ""
-        removeConfirm = false
         val known: () -> Boolean = { MailPresets.forAddress(address) != null || address.endsWith(Mail_DEMO) }
         val rows: () -> List<FormRow> = { buildList {
             if (mailAccount == null) add(FormRow("Address", { address.ifBlank { "-" } }, { address = it.trim() }, { address }, exact = true))
@@ -3559,7 +3593,9 @@ class LauncherModel(
                 add(FormRow("SMTP server", { smtp.ifBlank { MailPresets.guess(address)?.smtpHost ?: "-" } }, { smtp = it.trim() }, { smtp.ifBlank { MailPresets.guess(address)?.smtpHost ?: "" } }, exact = true))
             }
             if (mailAccount == null) add(FormRow("Your name", { name.ifBlank { "-" } }, { name = it }, { name }))
-            if (mailAccount != null) add(FormRow(if (removeConfirm) "Press again to remove" else "Remove account", run = { if (removeConfirm) { removeConfirm = false; leaveTo(Screen.MAILBOX, 0); notice = "Account removed"; Action.MailRemove } else { removeConfirm = true; Action.Redraw } }))
+            if (mailAccount != null) add(FormRow("Remove account", run = {
+                ask("Remove account?", "Email comes off this phone. The account itself is not changed.", "No, keep it", "Yes, remove it") { leaveTo(Screen.MAILBOX, 0); notice = "Account removed"; Action.MailRemove }
+            }))
         } }
         return Form(if (mailAccount == null) "Set up email" else "Account", "Save", rows) {
             val a = address.trim()
