@@ -43,6 +43,12 @@ class ArtRulesTest {
         assertEquals(listOf(c, b, a), ArtRules.records(answer))
     }
 
+    @Test fun onlyMusicBrainzIsGivenTheContact() {
+        assertTrue(ArtRules.agentFor(ArtRules.searchUrl(ArtRules.Song("a", "b"))).contains("github.com/durkimat/phoneguard"))
+        for (other in listOf(ArtRules.coverUrl(a), "https://all.api.radio-browser.info/json/stations/byurl?url=x", "https://i.scdn.co/image/x", "https://musicbrainz.org.example.com/x", "https://example.com/?u=https://musicbrainz.org/"))
+            assertEquals(other, ArtRules.AGENT, ArtRules.agentFor(other))
+    }
+
     @Test fun theSpotifyPictureNearTheSizeWantedIsTaken() {
         val images = JSONArray("""[{"url":"https://i/640","width":640},{"url":"https://i/300","width":300},{"url":"https://i/64","width":64}]""")
         assertEquals("https://i/300", ArtRules.spotifyImage(images)); assertEquals("https://i/640", ArtRules.spotifyImage(images, 500))

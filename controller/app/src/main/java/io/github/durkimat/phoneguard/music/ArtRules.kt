@@ -12,6 +12,13 @@ import java.net.URLEncoder
 object ArtRules {
     data class Song(val artist: String, val title: String)
 
+    /** What a request says is asking: a generic name that says nothing about whose it is... */
+    const val AGENT = "KeypadPhoneArtwork/1.0"
+    /** ...except to MusicBrainz, which asks for a way to reach the maintainers: the project's page (the owner's choice, 2026-11-29). */
+    const val MUSICBRAINZ_AGENT = "$AGENT ( https://github.com/durkimat/phoneguard )"
+
+    fun agentFor(url: String): String = if (url.startsWith("https://musicbrainz.org/")) MUSICBRAINZ_AGENT else AGENT
+
     /** The artist and song a radio is playing, or null when what it says is not clearly a song (a programme, a slogan, only the station's name). */
     fun radioSong(title: String, artist: String, station: String): Song? {
         var a = artist.trim(); var t = title.trim()

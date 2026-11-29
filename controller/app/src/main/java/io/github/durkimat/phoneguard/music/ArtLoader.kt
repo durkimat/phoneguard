@@ -26,8 +26,6 @@ class Art(val bitmap: Bitmap, val kind: ArtKind)
  * reach is not an answer: it is asked again a little later. The lookups send the artist and song, or the station's address.
  */
 object ArtLoader {
-    /** Says what is asking without saying whose: no project, person or phone. */
-    private const val AGENT = "KeypadPhoneArtwork/1.0"
     private const val MOST_FILES = 150
     private const val MOST_BYTES = 1_500_000
     private const val NONE_FOR_MS = 7L * 24 * 3_600_000
@@ -93,7 +91,7 @@ object ArtLoader {
         if (!url.startsWith("https://")) return null
         val h = try { URL(url).openConnection() as HttpURLConnection } catch (e: Exception) { return null }
         try {
-            h.connectTimeout = 6000; h.readTimeout = 8000; h.setRequestProperty("User-Agent", AGENT)
+            h.connectTimeout = 6000; h.readTimeout = 8000; h.setRequestProperty("User-Agent", ArtRules.agentFor(url)); h.instanceFollowRedirects = !url.startsWith("https://musicbrainz.org/") // the contact goes to MusicBrainz and nowhere it might send us on
             val code = h.responseCode
             if (code == 429 || code >= 500) throw Unreachable("busy $code")
             if (code != 200) return null
