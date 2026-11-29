@@ -62,3 +62,6 @@ requests to coverartarchive.org (served from archive.org) and the logo's host, a
 The requests name only a generic client. MusicBrainz asks clients to give a contact; none is given without the owner's say-so, and it may throttle.
 The lookup was checked from the build machine on 2026-11-29 (it answered "busy" some of the time); the emulator has no internet, so the pictures were
 checked on screen with made-up ones.
+
+## J36 checklist (not yet tried on the phone)
+See the release note for 0.6.0; record results in `docs/owner-test-list.md` or here.
