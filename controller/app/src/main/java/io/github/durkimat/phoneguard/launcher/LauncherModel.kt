@@ -2547,6 +2547,8 @@ class LauncherModel(
     var defaultAlarmVol = 5
     /** Plays an alarm tune on a loop at a volume step while it is being chosen; the preview stops when the form is left. */
     var onPreviewLoop: (String, Int) -> Unit = { _, _ -> }
+    /** An alarm's volume was changed: the activity shows the volume bar. */
+    var onAlarmVolume: (Int) -> Unit = {}
     var onPreviewStop: () -> Unit = {}
     var onTimer: (TimerState) -> Unit = {}
     var onStopwatch: (Stopwatch) -> Unit = {}
@@ -2649,7 +2651,7 @@ class LauncherModel(
                     a = a.copy(tone = Tones.all[((i + d) % Tones.all.size + Tones.all.size) % Tones.all.size].id); onPreviewLoop(a.tone, a.vol)
                 }))
                 add(FormRow("Volume", { "#".repeat(a.vol) + "-".repeat(AlarmMath.MAX_VOLUME - a.vol) }, onStep = { d, _ ->
-                    a = a.copy(vol = (a.vol + d).coerceIn(1, AlarmMath.MAX_VOLUME)); onPreviewLoop(a.tone, a.vol)
+                    a = a.copy(vol = (a.vol + d).coerceIn(1, AlarmMath.MAX_VOLUME)); onPreviewLoop(a.tone, a.vol); onAlarmVolume(a.vol)
                 }))
                 add(FormRow("Gradual", { if (a.gradual) "Starts quiet, gets louder" else "Off" }, onStep = { _, _ -> a = a.copy(gradual = !a.gradual) }, okStep = true))
                 if (!isNew) add(FormRow("Delete this alarm", run = { ask("Delete alarm?", "%02d:%02d".format(a.hour, a.minute), "No, keep it", "Yes, delete it") { alarms = alarms.filter { it.id != a.id }; onAlarms(alarms); leave(); Action.Redraw } }))

@@ -140,12 +140,15 @@ class CallService : InCallService() {
     fun toggleSpeaker() { setAudioRoute(if (speaker) CallAudioState.ROUTE_EARPIECE else CallAudioState.ROUTE_SPEAKER) }
     fun toggleMute() { setMuted(!muted) }
     fun dtmf(tone: Char) { primary()?.let { it.playDtmfTone(tone); android.os.Handler(mainLooper).postDelayed({ it.stopDtmfTone() }, 150) } }
-    fun volume(delta: Int) {
-        val am = getSystemService(AudioManager::class.java)
-        am.adjustStreamVolume(AudioManager.STREAM_VOICE_CALL, if (delta > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
-    }
-
     companion object {
+        /** The D-pad on the call screen: one press is one block of the volume bar, as with the side keys, and the call is never silenced by it. */
+        fun stepVolume(c: android.content.Context, delta: Int) {
+            val am = c.getSystemService(AudioManager::class.java)
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL).coerceAtLeast(1)
+            am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, io.github.durkimat.phoneguard.core.VolumeLevel.step(am.getStreamVolume(AudioManager.STREAM_VOICE_CALL), max, delta > 0).coerceAtLeast(1), 0)
+            io.github.durkimat.phoneguard.keys.F2Service.showStreamVolume(AudioManager.STREAM_VOICE_CALL, "CALL")
+        }
+
         @Volatile var instance: CallService? = null
         private const val CHANNEL = "calls"
         const val NOTE = 77

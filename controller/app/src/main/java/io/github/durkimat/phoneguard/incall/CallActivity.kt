@@ -88,7 +88,7 @@ class CallActivity : Activity() {
             Action.ToggleSpeaker -> svc?.toggleSpeaker()
             Action.ToggleMute -> svc?.toggleMute()
             is Action.Dtmf -> svc?.dtmf(a.tone)
-            is Action.CallVolume -> svc?.volume(a.delta)
+            is Action.CallVolume -> CallService.stepVolume(this, a.delta)
             Action.CloseCall -> close()
             else -> {}
         }

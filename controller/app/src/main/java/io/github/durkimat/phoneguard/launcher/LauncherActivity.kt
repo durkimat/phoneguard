@@ -567,8 +567,8 @@ class LauncherActivity : Activity() {
         val locked = if (eff.sound == "normal") null else io.github.durkimat.phoneguard.core.Engine.modeDef(cfg, eff.modeId).name + " mode keeps the phone " + (if (eff.sound == "silent") "silent" else "on vibrate") + ". Alarms can still ring."
         return LauncherModel.SoundInfo(ringer, locked, soundStreams.mapIndexed { i, st ->
             val lv = io.github.durkimat.phoneguard.alarm.SoundLevels
-            if (i < 2) { val p = lv.pos(this, if (i == 0) lv.RING else lv.MSG); LauncherModel.Vol(p, lv.MAX, lv.bars(p), 7) }
-            else { val max = am.getStreamMaxVolume(st).coerceAtLeast(1); val cells = minOf(max, 7); val p = Math.round(am.getStreamVolume(st) * cells / max.toFloat()); LauncherModel.Vol(p, cells, p, cells) }
+            if (i < 2) { val p = lv.pos(this, if (i == 0) lv.RING else lv.MSG); LauncherModel.Vol(p, lv.MAX, p, lv.MAX) } // the row shows the same blocks as the volume bar
+            else { val max = am.getStreamMaxVolume(st).coerceAtLeast(1); val cells = minOf(max, 10); val p = Math.round(am.getStreamVolume(st) * cells / max.toFloat()); LauncherModel.Vol(p, cells, p, cells) }
         }, listOf(io.github.durkimat.phoneguard.alarm.SoundLevels.vibrates(this, io.github.durkimat.phoneguard.alarm.SoundLevels.RING), io.github.durkimat.phoneguard.alarm.SoundLevels.vibrates(this, io.github.durkimat.phoneguard.alarm.SoundLevels.MSG)))
     }
 
@@ -604,9 +604,12 @@ class LauncherActivity : Activity() {
                 lv.setPos(this, slot, v); gain = lv.gainAt(v)
                 lv.pin(this); Thread { tones.levelChanged(this, slot) }.start()
             } else {
-                val s = soundStreams[which]; val max = am.getStreamMaxVolume(s).coerceAtLeast(1); val cells = minOf(max, 7)
+                val s = soundStreams[which]; val max = am.getStreamMaxVolume(s).coerceAtLeast(1); val cells = minOf(max, 10)
                 am.setStreamVolume(s, Math.round(v * max / cells.toFloat()).coerceAtLeast(if (which == 3) 1 else 0), 0)
             }
+            val label = arrayOf("RING", "MESSAGE", "MUSIC", "CALL")[which]
+            if (which < 2) io.github.durkimat.phoneguard.keys.F2Service.showVolume(lv.pos(this, slot), lv.MAX, label) // the level being set, even while the ringer is off
+            else io.github.durkimat.phoneguard.keys.F2Service.showStreamVolume(soundStreams[which], label)
             val id = if (slot == "") "chime" else tones.pick(this, slot).takeIf { it != "stock" } ?: if (which == 1) "pair" else "chime"
             val g = if (which < 2) gain * (if (which == 0) io.github.durkimat.phoneguard.alarm.ToneStore.RING_AMP else io.github.durkimat.phoneguard.alarm.ToneStore.MSG_AMP) / 0.6 else 1.0
             // quick presses: the running sample is cut at once and only the last level is played, after a short pause with no further press
@@ -663,6 +666,7 @@ class LauncherActivity : Activity() {
         }.start() }
         model.defaultAlarmVol = (cfg?.alarmVolume ?: 0).takeIf { it > 0 } ?: model.clockPrefs.volume
         model.onPreviewLoop = { tone, vol -> previewLoop(tone, vol) }
+        model.onAlarmVolume = { vol -> io.github.durkimat.phoneguard.keys.F2Service.showVolume(vol, io.github.durkimat.phoneguard.alarm.AlarmMath.MAX_VOLUME, "ALARM") }
         model.onPreviewStop = { previewStop() }
         model.onAlarms = { st.saveAlarms(this, it) }
         model.onClockPrefs = { st.savePrefs(this, it) }
@@ -1086,11 +1090,11 @@ class LauncherActivity : Activity() {
                     val pct = (model.music.volumePct + (if (a.up) 10 else -10)).coerceIn(0, 100)
                     val name = model.music.device.uppercase().take(8)
                     model.music = model.music.copy(volumePct = pct)
-                    if (!io.github.durkimat.phoneguard.keys.F2Service.showOtherVolume(pct, name)) model.notify("Volume $pct%")
+                    if (!io.github.durkimat.phoneguard.keys.F2Service.showVolume(pct, 100, name)) model.notify("Volume $pct%")
                     Thread { sp.volume(this, pct); spPolledAt = 0; ui.post { invalidate(D.SCREEN); refresh() } }.start()
                     redraw()
                 } else { io.github.durkimat.phoneguard.music.MusicController.volume(this, a.up); model.music = model.music.copy(volumePct = io.github.durkimat.phoneguard.music.MusicController.volumePct(this))
-                    if (!io.github.durkimat.phoneguard.keys.F2Service.showMusicVolume()) model.notify("Volume ${model.music.volumePct}%") // without the service that draws the bar, say it in words
+                    if (!io.github.durkimat.phoneguard.keys.F2Service.showStreamVolume(android.media.AudioManager.STREAM_MUSIC, "MUSIC")) model.notify("Volume ${model.music.volumePct}%") // without the service that draws the bar, say it in words
                     lastInfo?.let { skin.render(model, it) } } // a light redraw: the full refresh reloads messages and calls and made the analyser stutter
             }
             is Action.SoundTest -> io.github.durkimat.phoneguard.SoundTest.play(this, a.route)

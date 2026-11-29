@@ -104,8 +104,6 @@ class AlarmTest {
         assertEquals(0.0, g[0], 0.0); assertEquals(1.0, g.last(), 0.0)
         for (i in 1..SoundLevels.MAX) assertTrue("step $i rises", g[i] > g[i - 1])
         assertTrue("bar 1 is well quiet", g[1] <= 0.03 && g[3] <= 0.08)
-        assertEquals(0, SoundLevels.bars(0)); assertEquals(1, SoundLevels.bars(3)); assertEquals(7, SoundLevels.bars(SoundLevels.MAX))
-        for (i in 1..SoundLevels.MAX) assertTrue(SoundLevels.bars(i) - SoundLevels.bars(i - 1) in 0..1)
     }
 
     @Test fun writeAuditionWavsWhenAsked() {

@@ -95,6 +95,7 @@ class ClockFlowTest {
 
     @Test fun volumeAndGradualArePerAlarm() {
         val m = phone(); var saved = emptyList<Alarm>(); val previews = ArrayList<Pair<String, Int>>()
+        val bars = ArrayList<Int>(); m.onAlarmVolume = { bars.add(it) }
         m.onAlarms = { saved = it }; m.onPreviewLoop = { t, v -> previews.add(t to v) }; m.defaultAlarmVol = 4
         m.openClockApp(); m.key(Key.OK); m.key(Key.OK)          // Alarms, a new alarm: starts at the default volume
         repeat(11) { m.key(Key.DOWN) }
@@ -103,6 +104,7 @@ class ClockFlowTest {
         assertTrue(m.rows[m.selected].contains("####-"))
         m.key(Key.RIGHT); m.key(Key.RIGHT)
         assertEquals(6, previews.last().second)
+        assertEquals(listOf(5, 6), bars)                        // each volume press shows the bar
         m.key(Key.DOWN); m.key(Key.OK)                          // Gradual on
         m.key(Key.SOFT_LEFT)
         assertEquals(6, saved[0].vol); assertTrue(saved[0].gradual)
@@ -141,17 +143,17 @@ class TonesFlowTest {
 
     @Test fun oneVolumePressIsOneStepAndEachBarIsItsOwn() {
         val m = phone(); m.waEnabled = true; val seen = ArrayList<Pair<Int, Int>>()
-        // ringtone and messages: eleven steps drawn as seven bars; media: a stream of five steps shown as five cells
+        // ringtone and messages: ten steps, a block each; media: a stream of five steps shown as five cells
         var pos = listOf(1, 0, 3, 2)
-        m.soundInfo = { LauncherModel.SoundInfo(0, null, pos.mapIndexed { i, p -> if (i < 2) LauncherModel.Vol(p, 10, io.github.durkimat.phoneguard.alarm.SoundLevels.bars(p), 7) else LauncherModel.Vol(p, 5, p, 5) }) }
+        m.soundInfo = { LauncherModel.SoundInfo(0, null, pos.mapIndexed { i, p -> if (i < 2) LauncherModel.Vol(p, 10, p, 10) else LauncherModel.Vol(p, 5, p, 5) }) }
         m.onVolume = { w, v -> seen.add(w to v); pos = pos.toMutableList().also { it[w] = v } }
         m.key(Key.OK); m.key(Key.UP); m.key(Key.OK)            // Settings
         m.key(Key.DIGIT, 1); m.key(Key.DIGIT, 2)                        // Sound > Calls
         assertEquals("Calls", m.title)
         m.key(Key.DOWN)                                                 // Volume (the ringtone is the first row)
-        assertEquals("#------", m.rows[1].substringAfter(" ").trim().takeLast(7))
-        m.key(Key.RIGHT); assertEquals(listOf(0 to 2), seen)            // hidden sub-step: the bar does not change
-        assertTrue(m.rows[1].endsWith("#------"))
+        assertTrue(m.rows[1], m.rows[1].endsWith(" #---------"))
+        m.key(Key.RIGHT); assertEquals(listOf(0 to 2), seen)            // every press shows: one more block
+        assertTrue(m.rows[1], m.rows[1].endsWith(" ##--------"))
         m.key(Key.SOFT_RIGHT); m.key(Key.DIGIT, 3); m.key(Key.DOWN); m.key(Key.DOWN) // Sound > Messages > Volume
         m.key(Key.LEFT); assertEquals(listOf(0 to 2, 1 to 0), seen)     // zero on messages
         assertEquals(2, pos[0])                                         // ringtone untouched

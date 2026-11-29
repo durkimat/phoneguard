@@ -40,10 +40,11 @@ class VolumeBar(private val svc: AccessibilityService) {
         else -> AudioManager.STREAM_RING to "RING"
     }
 
-    /** The music volume was changed from a screen of ours (the D-pad on Now playing): show where it is now. */
-    fun showMusic() = show(AudioManager.STREAM_MUSIC, "MUSIC")
-    /** The volume of another device Spotify is playing on, as [pct] per cent. */
-    fun showOther(pct: Int, name: String) = show(pct, 100, name, false)
+    // A volume changed from a screen of ours shows the same bar (the rule: every change a person makes shows it).
+    /** Where a stream of the phone's is now. */
+    fun showStream(stream: Int, label: String) = show(stream, label)
+    /** A level of our own, or another device's: [cur] out of [max]. */
+    fun showLevel(cur: Int, max: Int, label: String, silent: Boolean) = show(cur, max, label, silent)
 
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "volume-keys") }
 

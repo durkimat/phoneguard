@@ -121,5 +121,9 @@ the clock and the battery. Alarms and the running timer are not in it: they show
 | Question | anything that deletes or removes. **The safe answer is listed first and is chosen already** | Up, Down choose; OK or left key; right key is always the safe way out; D-pad Right does nothing | `ask()`, `Popup` |
 | Picker | the emoji box: the top half of the write screen, the message in view below | D-pad moves, OK adds and it stays open, left key deletes, `*` and `#` change group, right key closes | `picker/EmojiBox.kt` |
 
+**Volume:** every volume change a person makes shows the volume bar (`keys/VolumeBar.kt`), and one press is one of its blocks: the side keys, D-pad Up and Down
+on Now playing and during a call, the Sound settings (ringtone, messages, media, call) and an alarm's volume. A new volume control must do the same
+(`F2Service.showStreamVolume` or `showVolume`). Changes the phone makes by itself (a sleep timer's fade, an alarm growing louder) show nothing.
+
 The two full-page questions (first-run "Open phone", and erasing to change phone type) keep their pages and follow the same order. Stickers keep their full-screen picker and preview.
 

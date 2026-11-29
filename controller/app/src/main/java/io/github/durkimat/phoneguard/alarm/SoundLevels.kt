@@ -14,8 +14,6 @@ object SoundLevels {
     const val MAX = 10; const val DEFAULT = 8
     /** Gain at each position (a roughly perceptual curve: bar 1 is about 30 dB below full). */
     private val GAIN = doubleArrayOf(0.0, 0.02, 0.04, 0.07, 0.11, 0.16, 0.23, 0.34, 0.5, 0.7, 1.0)
-    /** Bars shown at each position (bar 1 holds three positions, bar 2 two). */
-    private val BARS = intArrayOf(0, 1, 1, 1, 2, 2, 3, 4, 5, 6, 7)
 
     private fun sp(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("tones", Context.MODE_PRIVATE)
     fun pos(c: Context, slot: String): Int = sp(c).getInt("vol_$slot", DEFAULT).coerceIn(0, MAX)
@@ -24,7 +22,6 @@ object SoundLevels {
     @Volatile var ringLive = -1
     fun gain(c: Context, slot: String): Double = GAIN[pos(c, slot)]
     fun gainAt(p: Int): Double = GAIN[p.coerceIn(0, MAX)]
-    fun bars(p: Int): Int = BARS[p.coerceIn(0, MAX)]
 
     /**
      * The ringer choice, ours alone (the phone's own "vibrate when ringing" is never read): 0 ring and vibrate, 1 ring only, 2 vibrate only, 3 silent.

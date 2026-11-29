@@ -28,8 +28,8 @@ class F2Service : AccessibilityService() {
         @Volatile private var instance: F2Service? = null
 
         /** The volume bar the side keys show, for a volume changed some other way. False when the service that draws it is not running. */
-        fun showMusicVolume(): Boolean = instance?.let { it.volume.showMusic(); true } ?: false
-        fun showOtherVolume(pct: Int, name: String): Boolean = instance?.let { it.volume.showOther(pct, name); true } ?: false
+        fun showStreamVolume(stream: Int, label: String): Boolean = instance?.let { it.volume.showStream(stream, label); true } ?: false
+        fun showVolume(cur: Int, max: Int, label: String, silent: Boolean = false): Boolean = instance?.let { it.volume.showLevel(cur, max, label, silent); true } ?: false
 
         /**
          * Used by the "get an app through the store" job ([io.github.durkimat.phoneguard.StoreInstall]): the package and the words (texts and descriptions) of the
