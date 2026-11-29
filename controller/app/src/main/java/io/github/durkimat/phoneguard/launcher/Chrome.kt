@@ -58,7 +58,7 @@ interface Chrome {
     /** A boxed message (a banner, the call-ended panel). True when the chrome drew the box, and the text goes on it in the plain ink colour. */
     fun callout(pen: Pen, c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, u: Float): Boolean = false
     /** How far grid tiles step in from their cell edge. */
-    val gridInset: Float get() = 0f
+    val gridInset: Float get() = 3f
 }
 
 /** The plain monochrome look: everything is the painted skin's own default. */

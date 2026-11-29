@@ -911,7 +911,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 val x = GRID_LEFT + col * (GRID_TILE_W + GRID_GAP)
                 val y = GRID_TOP + r * (GRID_TILE_H + GRID_GAP)
                 val on = idx == m.selected
-                val inset = chrome.gridInset // a window frame sits at the edge, so its tiles step in
+                val inset = chrome.gridInset // tiles stay inside 12..468, clear of the edges and a window frame
                 val tile = RectF((x + inset) * u, y * u, (x + GRID_TILE_W - inset) * u, (y + GRID_TILE_H) * u)
                 val sel = if (on) chrome.selection(this) else null
                 if (on) { fill.color = sel?.first ?: ink; c.drawRect(tile, fill); fill.color = ink } else c.drawRect(tile, stroke)

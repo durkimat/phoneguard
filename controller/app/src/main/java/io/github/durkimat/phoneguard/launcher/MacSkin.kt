@@ -12,7 +12,7 @@ class MacChrome : Chrome {
     private var untitled = false
     private var deskCache: Pair<Pair<Theme, String>, android.graphics.BitmapShader>? = null
 
-    override val gridInset = 5f
+    override val gridInset = 3f
 
     override fun background(pen: Pen, c: Canvas, t: Theme, m: LauncherModel, u: Float) {
         macTitle = if (m.screen == Screen.HOME) "Home" else m.title; macKeys = null
