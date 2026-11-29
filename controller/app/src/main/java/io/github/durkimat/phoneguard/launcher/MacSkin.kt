@@ -178,16 +178,13 @@ class MacChrome : Chrome {
             stroke.strokeWidth = 2.5f * u; c.drawRoundRect(r, 14 * u, 14 * u, stroke); return r
         }
         button(24f, 144f); button(336f, 456f); button(180f, 300f)
-        text(c, if (radio) "< prev" else "4 prev", 84f, 434f, 24f, u, bold = true, align = Paint.Align.CENTER)
-        text(c, if (radio) "next >" else "6 next", 396f, 434f, 24f, u, bold = true, align = Paint.Align.CENTER)
+        text(c, "< prev", 84f, 434f, 24f, u, bold = true, align = Paint.Align.CENTER)
+        text(c, "next >", 396f, 434f, 24f, u, bold = true, align = Paint.Align.CENTER)
         if (mu.playing) { c.drawRect(228 * u, 410 * u, 240 * u, 442 * u, fill); c.drawRect(250 * u, 410 * u, 262 * u, 442 * u, fill) }
         else { val t = android.graphics.Path().apply { moveTo(228f * u, 408f * u); lineTo(260f * u, 426f * u); lineTo(228f * u, 444f * u); close() }; c.drawPath(t, fill) }
-        if (radio) {
-            text(c, if (m.radioMode == "any") "1-9 presets, hold to set" else "1-9 presets", 240f, 492f, 22f, u, align = Paint.Align.CENTER)
-            text(c, "* bars  0 sleep  # source", 240f, 526f, 22f, u, align = Paint.Align.CENTER)
-        } else {
-            if (m.spSignedIn) text(c, "* shuffle " + (if (mu.shuffle) "on" else "off") + "   1 repeat " + (when (mu.repeat) { "context" -> "all"; "track" -> "one"; else -> "off" }), 240f, 492f, 22f, u, align = Paint.Align.CENTER)
-            text(c, "7 bars  0 sleep  # source", 240f, 526f, 22f, u, align = Paint.Align.CENTER)
+        if (!radio && m.spSignedIn) { // what is switched on, not how to switch it
+            val on = listOfNotNull("shuffle".takeIf { mu.shuffle }, when (mu.repeat) { "context" -> "repeat all"; "track" -> "repeat one"; else -> null })
+            if (on.isNotEmpty()) text(c, on.joinToString("   "), 240f, 492f, 22f, u, align = Paint.Align.CENTER)
         }
     }
 

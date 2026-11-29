@@ -353,7 +353,7 @@ class LauncherModelTest {
     @Test fun theDiallerCyclesWithLeftAndBackRetracesWithoutLooping() {
         val m = withTools(); m.onKey(Key.CALL)
         assertEquals(Screen.DIAL, m.screen); assertEquals("Options" to "Back", m.softKeys)
-        m.onKey(Key.SOFT_LEFT); assertEquals(Screen.PHONEMENU, m.screen); assertEquals(listOf("Call log", "Contacts"), m.rows)
+        m.onKey(Key.SOFT_LEFT); assertEquals(Screen.PHONEMENU, m.screen); assertEquals(listOf("Call log", "Contacts", "Keys help"), m.rows)
         m.onKey(Key.DIGIT, 1); assertEquals(Screen.CALLLOG, m.screen); assertEquals("Contacts" to "Back", m.softKeys)
         m.onKey(Key.SOFT_LEFT); assertEquals(Screen.CONTACTS, m.screen); assertEquals("Dial" to "Back", m.softKeys)
         m.onKey(Key.SOFT_LEFT); assertEquals(Screen.DIAL, m.screen)

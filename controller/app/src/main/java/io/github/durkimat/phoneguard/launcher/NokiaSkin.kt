@@ -646,19 +646,12 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 // the state: a large play triangle or two pause bars, between the previous and next hints
                 if (mu.playing) { c.drawRect(216 * u, 424 * u, 234 * u, 484 * u, fill); c.drawRect(246 * u, 424 * u, 264 * u, 484 * u, fill) }
                 else { val t = android.graphics.Path().apply { moveTo(216f * u, 422f * u); lineTo(268f * u, 454f * u); lineTo(216f * u, 486f * u); close() }; c.drawPath(t, fill) }
-                if (radio) { text(c, "< prev", 20f, 464f, 26f, u); text(c, "next >", 460f, 464f, 26f, u, align = Paint.Align.RIGHT) }
-                else { text(c, "4 prev", 20f, 464f, 26f, u); text(c, "6 next", 460f, 464f, 26f, u, align = Paint.Align.RIGHT) }
-                if (radio) {
-                    text(c, if (m.radioMode == "any") "1-9 presets, hold to set" else "1-9 presets", 240f, 506f, 24f, u, align = Paint.Align.CENTER)
-                    text(c, "* bars  0 sleep  # source", 240f, 536f, 24f, u, align = Paint.Align.CENTER)
-                    text(c, "Hold OK: stop", 240f, 564f, 22f, u, align = Paint.Align.CENTER)
-                    if (m.sleepLabel.isNotEmpty()) text(c, "sleep " + m.sleepLabel, 460f, 134f, 24f, u, align = Paint.Align.RIGHT)
-                } else {
-                    if (m.spSignedIn) text(c, "* shuffle " + (if (mu.shuffle) "on" else "off") + "   1 repeat " + (when (mu.repeat) { "context" -> "all"; "track" -> "one"; else -> "off" }), 240f, 506f, 24f, u, align = Paint.Align.CENTER)
-                    text(c, "7 bars  0 sleep  # source", 240f, 536f, 24f, u, align = Paint.Align.CENTER)
-                    text(c, "Hold OK: stop", 240f, 564f, 22f, u, align = Paint.Align.CENTER)
-                    if (m.sleepLabel.isNotEmpty()) text(c, "sleep " + m.sleepLabel, 460f, 134f, 24f, u, align = Paint.Align.RIGHT)
+                text(c, "< prev", 20f, 464f, 26f, u); text(c, "next >", 460f, 464f, 26f, u, align = Paint.Align.RIGHT)
+                if (!radio && m.spSignedIn) { // what is switched on, not how to switch it (that is in the keys help)
+                    val on = listOfNotNull("shuffle".takeIf { mu.shuffle }, when (mu.repeat) { "context" -> "repeat all"; "track" -> "repeat one"; else -> null })
+                    if (on.isNotEmpty()) text(c, on.joinToString("   "), 240f, 524f, 24f, u, align = Paint.Align.CENTER)
                 }
+                if (m.sleepLabel.isNotEmpty()) text(c, "sleep " + m.sleepLabel, 460f, 134f, 24f, u, align = Paint.Align.RIGHT)
             }
             softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }
@@ -731,9 +724,6 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             val left = t.leftSec(io.github.durkimat.phoneguard.Clock.now())
             text(c, io.github.durkimat.phoneguard.alarm.AlarmMath.mmss(left.toLong()), 240f, 290f, 110f, u, bold = true, align = Paint.Align.CENTER, role = DISPLAY)
             text(c, if (t.running) "Running" else if (t.paused) "Paused" else "Set the time", 240f, 350f, 30f, u, bold = true, align = Paint.Align.CENTER)
-            stroke.strokeWidth = 2 * u; c.drawLine(16 * u, 392 * u, 464 * u, 392 * u, stroke)
-            val hints = if (!t.running && !t.paused) listOf("Up, down: minutes", "Left, right: 10 seconds", "1 to 9: that many minutes") else listOf("* resets the timer", "Back leaves it running")
-            hints.forEachIndexed { n, h -> text(c, h, 240f, 436f + n * 36f, 26f, u, align = Paint.Align.CENTER) }
             softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }
 
@@ -749,7 +739,6 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 text(c, "Lap ${i + 1}", 20f, 304f + n * 40f, 26f, u)
                 text(c, io.github.durkimat.phoneguard.alarm.AlarmMath.mmss((e - prev) / 1000) + "." + ((e - prev) % 1000 / 100), 464f, 304f + n * 40f, 26f, u, align = Paint.Align.RIGHT)
             }
-            if (laps.isEmpty()) text(c, if (s.running) "Down: lap" else "* resets", 240f, 310f, 26f, u, align = Paint.Align.CENTER)
             softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }
 
@@ -906,7 +895,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             if (m.rows.size > visible) chrome.scrollBar(this, c, first, m.rows.size, visible, u)
             m.wherePlaceNote.let { if (it.isNotEmpty()) text(c, it, 240f, 566f, 22f, u, align = Paint.Align.CENTER) }
             if (m.rows.isEmpty()) text(c, if (m.screen == Screen.WHATSAPP) "No chats yet" else if (m.screen == Screen.PLAYLISTS || m.screen == Screen.DEVICES || m.screen == Screen.SEARCHRES) m.spStatus.ifEmpty { "Empty" } else if (m.screen == Screen.WHEREPLACES || m.screen == Screen.WHEREJOURNEYS) m.whereStatus.ifEmpty { "Empty" } else if (m.screen == Screen.DATAAPPS) m.dataAppsStatus.ifEmpty { "Empty" } else if (m.screen == Screen.NOTES && !io.github.durkimat.phoneguard.notes.NoteService.connected) "Notifications are not connected" else "Empty", 240f, 300f, 30f, u, align = Paint.Align.CENTER)
-            if (m.screen == Screen.PLAYLISTS && m.rows.isNotEmpty()) text(c, m.playlistHint(), 240f, 560f, 24f, u, align = Paint.Align.CENTER) // the keys that pin the highlighted playlist and download it
+            if (m.screen == Screen.PLAYLISTS && m.rows.isNotEmpty()) text(c, m.playlistHint(), 240f, 560f, 24f, u, align = Paint.Align.CENTER)
             if (m.screen == Screen.WHATSAPP && m.waNote.isNotEmpty()) text(c, m.waNote, 240f, 556f, 26f, u, align = Paint.Align.CENTER)
             softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }
@@ -1288,9 +1277,6 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             while (paint.measureText(big) > 440f && size > 30f) { size -= 4f; paint.textSize = size }
             text(c, big, 464f, 270f, size / scaleOf(TEXT), u, bold = true, align = Paint.Align.RIGHT)
             stroke.strokeWidth = 2 * u; c.drawLine(16 * u, 296 * u, 464 * u, 296 * u, stroke)
-            text(c, "*   + - x /", 16f, 360f, 26f, u)
-            text(c, "#   decimal point", 16f, 400f, 26f, u)
-            text(c, "Up/Down   + and -", 16f, 440f, 26f, u)
             softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }
 
@@ -1392,7 +1378,6 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             val msg = when (g.state) { Shooter.State.READY -> "Press OK"; Shooter.State.PAUSED -> "Paused"; Shooter.State.OVER -> "Game over"; else -> null }
             if (msg != null) banner(c, msg, u, 230f)
             if (g.banner > 0) banner(c, "Stage ${g.stage}", u, 230f)
-            if (g.state == Shooter.State.READY) { text(c, "Hold OK: beam   #: pod out/in", 240f, 340f, 22f, u, align = Paint.Align.CENTER) }
             text(c, "Stage ${g.stage}  ${g.weapon.label}  Pod ${when (g.podMode) { Shooter.PodMode.OFF -> "-"; Shooter.PodMode.ATTACHED -> "on"; else -> "out" }}", 16f, 530f, 22f, u)
             text(c, "Score ${g.score}  Lives ${g.lives}", 16f, 556f, 26f, u, bold = true)
             text(c, "Best ${m.shooterBest}", 464f, 556f, 26f, u, align = Paint.Align.RIGHT)

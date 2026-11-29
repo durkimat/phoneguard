@@ -30,7 +30,7 @@ class Menu079Test {
     @Test fun phoneOptionsOpenCallLogAndContactsAndBackReturnsToThePad() {
         val m = phone(); m.onKey(Key.OK); m.onKey(Key.DIGIT, 1)
         assertEquals(Screen.DIAL, m.screen); assertEquals("Options" to "Back", m.softKeys)
-        m.onKey(Key.SOFT_LEFT); assertEquals(Screen.PHONEMENU, m.screen); assertEquals(listOf("Call log", "Contacts"), m.rows)
+        m.onKey(Key.SOFT_LEFT); assertEquals(Screen.PHONEMENU, m.screen); assertEquals(listOf("Call log", "Contacts", "Keys help"), m.rows)
         m.onKey(Key.SOFT_RIGHT); assertEquals(Screen.DIAL, m.screen)
         m.onKey(Key.SOFT_LEFT); m.onKey(Key.DIGIT, 2); assertEquals(Screen.CONTACTS, m.screen)
     }

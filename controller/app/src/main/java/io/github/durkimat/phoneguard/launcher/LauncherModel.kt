@@ -26,7 +26,7 @@ import io.github.durkimat.phoneguard.mail.Presets as MailPresets
 /** A music provider: each has its own Now playing screen and menu. */
 enum class Provider { RADIO, SPOTIFY }
 
-enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, ABOUT }
+enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, KEYHELP, ABOUT }
 
 data class Contact(val name: String, val numbers: List<String>)
 
@@ -734,6 +734,7 @@ class LauncherModel(
         Screen.EXTRAS -> "Extras"
         Screen.PHONEMENU -> "Phone"
         Screen.SPMARKS -> "Marks"
+        Screen.KEYHELP -> "Keys help"
         Screen.DEVICES -> "Play on"
         Screen.SEARCHRES -> "Results"
         Screen.NOTES -> "Notifications"
@@ -770,6 +771,7 @@ class LauncherModel(
         Screen.BATTERY -> "" to "Back"
         Screen.ABOUT -> (if (about?.canCheck == true && about?.checking != true) "Check now" else "") to "Back"
         Screen.PLAYLISTS -> "Options" to "Back"
+        Screen.KEYHELP -> "" to "Back"
         Screen.MUSICMENU, Screen.SEARCHRES, Screen.DEVICES, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.WHEREPLACES -> "Select" to "Back"
         Screen.WHEREDETAIL -> "Go" to "Back"
         Screen.WHEREJOURNEYS -> "Details" to "Back"
@@ -853,7 +855,8 @@ class LauncherModel(
         Screen.TIMER, Screen.STOPWATCH, Screen.RING -> emptyList()
         Screen.POWERMENU -> listOf("Power off", "Restart")
         Screen.EXTRAS -> extrasMenu.map { it.label }
-        Screen.PHONEMENU -> listOf("Call log", "Contacts")
+        Screen.PHONEMENU -> listOf("Call log", "Contacts", "Keys help")
+        Screen.KEYHELP -> keyHelpLines
         Screen.SPMARKS -> listOf("↓ Downloaded", "… Downloading", "* Pinned", "# Download/remove", "* Pin/unpin")
         Screen.SEARCHRES -> spResults.map { it.label }
         Screen.DEVICES -> spDevices.map { (if (it.active) "> " else "  ") + it.name + (if (spIsThisPhone(it)) " (this phone)" else "") }
@@ -883,7 +886,7 @@ class LauncherModel(
             (if (it.mine) "> " else "< ") + who + (if (it.deleted) "(deleted)" else it.body.lineSequence().firstOrNull().orEmpty())
         }
         Screen.CALENDAR -> agenda.map { Cal.agendaRow(it, today, zone) }.ifEmpty { listOf("No events") }
-        Screen.CALMENU -> listOf("Add event", "Month view", "Go to today")
+        Screen.CALMENU -> listOf("Add event", "Month view", "Go to today", "Keys help")
         Screen.EVMENU -> evMenuRows
         Screen.FORM -> form?.rowsOf?.invoke()?.map { it.text } ?: emptyList()
         Screen.CALMONTH, Screen.EVENT, Screen.MAILMSG -> emptyList()
@@ -900,13 +903,24 @@ class LauncherModel(
         return dispatch(means, digit, nowMs)
     }
 
+    private var keyHelpLines: List<String> = emptyList()
+    /** Whether holding 0 here opens the keys help (not where 0 is typed, nor in a call or a game). */
+    val keysHelpOnHold: Boolean get() = screen !in KeyHelp.noHold
+
+    /** Opens the help for the keys of [about]: the screen showing, or the one an Options menu was opened from. */
+    fun openKeysHelp(about: Screen = screen): Action {
+        val role = if (about == screen) arrowRole else if (about == Screen.MUSIC || about == Screen.CALMONTH) ArrowRole.OWN else ArrowRole.LIST
+        keyHelpLines = KeyHelp.lines(about, role, provider == Provider.RADIO, radioMode == "any")
+        enter(Screen.KEYHELP); return Action.Redraw
+    }
+
     /** What Left and Right on the D-pad mean on the screen that is showing. */
     val arrowRole: ArrowRole get() = when (screen) {
         Screen.SNAKE, Screen.PAIRS, Screen.SHOOTER, Screen.SEEDS, Screen.MUSIC, Screen.CALMONTH, Screen.WHEREMAP, Screen.TIMER, Screen.FORM -> ArrowRole.OWN
         Screen.WRITE -> ArrowRole.OWN
         Screen.HOME -> if (homeFocus >= 0) ArrowRole.OWN else ArrowRole.NONE // between the symbols once one is chosen; nothing on a plain Home
         Screen.CALL, Screen.RING, Screen.DIAL, Screen.CALC, Screen.STOPWATCH, Screen.WAPAIR -> ArrowRole.NONE
-        Screen.NOTE, Screen.WEATHER, Screen.BATTERY, Screen.ABOUT, Screen.THREAD, Screen.EVENT, Screen.MAILMSG, Screen.GAMEHELP, Screen.DATAAPPS, Screen.SPMARKS -> ArrowRole.BACK_ONLY
+        Screen.NOTE, Screen.WEATHER, Screen.BATTERY, Screen.ABOUT, Screen.THREAD, Screen.EVENT, Screen.MAILMSG, Screen.GAMEHELP, Screen.DATAAPPS, Screen.SPMARKS, Screen.KEYHELP -> ArrowRole.BACK_ONLY
         // here "open" would place a call or switch the phone off: never by a sideways slip
         Screen.CALLLOG, Screen.CONTACT, Screen.POWERMENU, Screen.WAREMOVE -> ArrowRole.BACK_ONLY
         else -> when {
@@ -1002,6 +1016,7 @@ class LauncherModel(
         Screen.POWERMENU -> powerMenuKey(key, digit)
         Screen.EXTRAS -> extrasKey(key)
         Screen.PHONEMENU -> phoneMenuKey(key)
+        Screen.KEYHELP -> move(key, keyHelpLines.size) ?: when (key) { Key.END -> { goHome(); Action.Redraw }; Key.OK, Key.SOFT_RIGHT -> { leave(); Action.Redraw }; else -> Action.None }
         Screen.SPMARKS -> move(key, 5) ?: when (key) { Key.END -> { goHome(); Action.Redraw }; Key.OK, Key.SOFT_LEFT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }; else -> Action.None }
         Screen.MAILBOX -> mailBoxKey(key)
         Screen.MAILLIST -> mailListKey(key)
@@ -2159,8 +2174,8 @@ class LauncherModel(
     private fun commonMusicRow(row: String?): Action = when { row == null -> Action.None; row.startsWith("Sleep timer") -> Action.SleepStep; row.startsWith("Bar shows") -> Action.SpectrumToggle; else -> Action.None }
 
     /** What each provider's menu offers (the sleep timer and the bar are in each, as in the Music menu). */
-    private val radioMenuRows: List<String> get() = listOf("Presets") + (if (radioMode == "any") listOf("Find station", "Browse stations") else emptyList()) + "Change source" + (if ((provStatus[Provider.RADIO] ?: 0) != 0) listOf("Stop music") else emptyList())
-    private val spotifyMenuRows: List<String> get() = (if (spSignedIn) listOf("Playlists", "Search", "Play on...") else if (spConfigured) listOf("Sign in to Spotify") else listOf("Spotify: set up in HA")) + "Change source" + (if (spSignedIn) listOf("What the marks mean", "Sign out of Spotify") else emptyList()) + (if ((provStatus[Provider.SPOTIFY] ?: 0) != 0) listOf("Stop music") else emptyList()) + listOfNotNull(menuPlaylistRow())
+    private val radioMenuRows: List<String> get() = listOf("Presets") + (if (radioMode == "any") listOf("Find station", "Browse stations") else emptyList()) + "Change source" + "Keys help" + (if ((provStatus[Provider.RADIO] ?: 0) != 0) listOf("Stop music") else emptyList())
+    private val spotifyMenuRows: List<String> get() = (if (spSignedIn) listOf("Playlists", "Search", "Play on...") else if (spConfigured) listOf("Sign in to Spotify") else listOf("Spotify: set up in HA")) + "Change source" + (if (spSignedIn) listOf("What the marks mean", "Sign out of Spotify") else emptyList()) + "Keys help" + (if ((provStatus[Provider.SPOTIFY] ?: 0) != 0) listOf("Stop music") else emptyList()) + listOfNotNull(menuPlaylistRow())
 
     private fun radioMenuKey(key: Key): Action = move(key, radioMenuRows.size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> when (val r = radioMenuRows.getOrNull(selected)) {
@@ -2169,6 +2184,7 @@ class LauncherModel(
             "Browse stations" -> { browseLevel = 0; goTo(Screen.RADIOBROWSE); Action.Redraw }
             "Change source" -> openSourcePicker()
             "Stop music" -> stopMusic(Provider.RADIO)
+            "Keys help" -> openKeysHelp(wayHere.lastOrNull() ?: Screen.MUSIC)
             else -> Action.None
         }
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
@@ -2190,10 +2206,10 @@ class LauncherModel(
         }
     }
 
-    /** The hint under the Playlists list, for the highlighted playlist: what `#` and `*` will do. */
+    /** The line under the Playlists list: what is happening to the highlighted playlist. The keys that act on it are in the keys help. */
     fun playlistHint(): String {
         val sel = spPlaylists.getOrNull(selected) ?: return ""
-        return when { sel.uri in spBusy -> "Downloading..."; sel.uri in spOffline -> "# remove download"; else -> "# download   * pin" }
+        return when { sel.uri in spBusy -> "Downloading..."; sel.uri in spOffline -> "Downloaded"; else -> "" }
     }
 
     /** Stop (not pause) the provider, then Home with a notice: the strip and Now playing no longer show it. */
@@ -2208,6 +2224,7 @@ class LauncherModel(
             "Sign in to Spotify" -> Action.SpSignIn
             "Change source" -> openSourcePicker()
             "Stop music" -> stopMusic(Provider.SPOTIFY)
+            "Keys help" -> openKeysHelp(wayHere.lastOrNull() ?: Screen.MUSIC)
             "What the marks mean" -> { enter(Screen.SPMARKS); Action.Redraw }
             "Download playlist", "Remove download" -> menuPlaylist?.let { offlineAction(it) } ?: Action.None
             else -> Action.None
@@ -3069,8 +3086,8 @@ class LauncherModel(
     }
 
     /** The options of the Phone screen (the left soft key on the dial pad): the Call log and Contacts, both opened as steps inside the dialler. */
-    private fun phoneMenuKey(key: Key): Action = move(key, 2) ?: when (key) {
-        Key.OK, Key.SOFT_LEFT -> if (selected == 0) openCallLog(Screen.DIAL) else openContacts(Screen.DIAL)
+    private fun phoneMenuKey(key: Key): Action = move(key, 3) ?: when (key) {
+        Key.OK, Key.SOFT_LEFT -> when (selected) { 0 -> openCallLog(Screen.DIAL); 1 -> openContacts(Screen.DIAL); else -> openKeysHelp(Screen.DIAL) }
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
@@ -3163,11 +3180,12 @@ class LauncherModel(
         return Action.Redraw
     }
 
-    private fun calMenuKey(key: Key): Action = move(key, 3) ?: when (key) {
+    private fun calMenuKey(key: Key): Action = move(key, 4) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> when (selected) {
             0 -> { openForm(eventForm(Cal.newEvent(calFrom ?: today, nowMs(), zone, calWritable.firstOrNull()?.id ?: 0))); Action.Redraw }
             1 -> { goTo(Screen.CALMONTH); calDay = calFrom ?: today; calNeeds(calDay) ?: Action.Redraw }
-            else -> { calFrom = null; leave(); selected = 0; Action.Redraw }
+            2 -> { calFrom = null; leave(); selected = 0; Action.Redraw }
+            else -> openKeysHelp(Screen.CALMONTH)
         }
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }

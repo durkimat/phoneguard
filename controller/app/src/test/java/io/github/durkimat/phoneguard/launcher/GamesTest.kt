@@ -315,7 +315,7 @@ class HomeBadgeTest {
         assertEquals(Action.SpShuffle, m.onKey(Key.STAR)); assertEquals(Action.SpRepeat, m.onKey(Key.DIGIT, 1))
         // the left key opens the menu: Spotify's own functions and Change source (sleep and the bar are in the Music menu only)
         m.onKey(Key.SOFT_LEFT); assertEquals(Screen.SPOTIFYMENU, m.screen)
-        assertEquals(listOf("Playlists", "Search", "Play on...", "Change source", "What the marks mean", "Sign out of Spotify"), m.rows)
+        assertEquals(listOf("Playlists", "Search", "Play on...", "Change source", "What the marks mean", "Sign out of Spotify", "Keys help"), m.rows)
         m.onKey(Key.DIGIT, 4); assertEquals(Screen.MUSICMENU, m.screen) // Change source opens the Music menu
         assertEquals(Action.SpLoad("playlists"), m.onKey(Key.DIGIT, 2)); assertEquals(Screen.PLAYLISTS, m.screen)
         m.spPlaylists = listOf(io.github.durkimat.phoneguard.music.SpItem("spotify:playlist:1", "Chill", "10 tracks"))
@@ -345,7 +345,7 @@ class HomeBadgeTest {
     @Test fun spotifyNotSignedInOffersSigningIn() {
         val m = musicModel(); m.spSignedIn = false; m.spConfigured = true
         m.openMusicFromHome(); m.onKey(Key.DIGIT, 2); m.onKey(Key.SOFT_LEFT)
-        assertEquals(listOf("Sign in to Spotify", "Change source"), m.rows); assertEquals(Action.SpSignIn, m.onKey(Key.DIGIT, 1))
+        assertEquals(listOf("Sign in to Spotify", "Change source", "Keys help"), m.rows); assertEquals(Action.SpSignIn, m.onKey(Key.DIGIT, 1))
         m.spConfigured = false; assertEquals("Spotify: set up in HA", m.rows[0])
     }
 
@@ -359,7 +359,7 @@ class HomeBadgeTest {
         assertEquals(Action.MusicNext, m.onKey(Key.RIGHT)); assertEquals(Action.MusicPrevious, m.onKey(Key.LEFT)); assertEquals(Action.MusicPlayPause, m.onKey(Key.OK))
         assertEquals(Action.MusicVolume(true), m.onKey(Key.UP)); assertEquals(Action.SleepStep, m.onKey(Key.DIGIT, 0)); assertEquals(Action.SpectrumToggle, m.onKey(Key.STAR))
         m.onKey(Key.SOFT_LEFT); assertEquals(Screen.RADIOMENU, m.screen)
-        assertEquals(listOf("Presets", "Find station", "Browse stations", "Change source"), m.rows)
+        assertEquals(listOf("Presets", "Find station", "Browse stations", "Change source", "Keys help"), m.rows)
         // Browse: popular, genres, countries
         m.onKey(Key.DIGIT, 3); assertEquals(Screen.RADIOBROWSE, m.screen); assertEquals(listOf("Popular in the UK", "Genres", "Countries"), m.rows)
         assertEquals(Action.RadioLoad("top", "GB"), m.onKey(Key.OK)); assertEquals(Screen.RADIORES, m.screen); assertEquals(listOf("Loading..."), m.rows)
@@ -377,7 +377,7 @@ class HomeBadgeTest {
     @Test fun radioModeLimitsWhatTheRadioMenuOffers() {
         val m = musicModel(); m.radioMode = "presets"
         m.openMusicFromHome(); m.onKey(Key.DIGIT, 1); m.onKey(Key.SOFT_LEFT); assertEquals(Screen.RADIOMENU, m.screen) // idle Radio opens the presets; the left key is their menu
-        assertEquals(listOf("Presets", "Change source"), m.rows) // the parent's list only: no Find or Browse
+        assertEquals(listOf("Presets", "Change source", "Keys help"), m.rows) // the parent's list only: no Find or Browse
     }
 
     @Test fun homeMusicKeyGoesStraightToTheProviderThatIsPlayingAndBackReturnsHome() {

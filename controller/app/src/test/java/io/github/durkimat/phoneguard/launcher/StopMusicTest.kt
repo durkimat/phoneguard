@@ -12,9 +12,9 @@ class StopMusicTest {
     @Test fun stopMusicIsTheLastRowOfAProviderMenuAndOnlyWhileItHasSomething() {
         val m = musicModel(); m.openMusicFromHome(); m.onKey(Key.DIGIT, 1) // Radio presets
         m.onKey(Key.SOFT_LEFT); assertEquals(Screen.RADIOMENU, m.screen)
-        assertEquals(listOf("Presets", "Find station", "Browse stations", "Change source"), m.rows) // nothing playing or paused: no Stop row
-        m.provStatus = mapOf(Provider.RADIO to 1); assertEquals("Stop music", m.rows.last()); assertEquals(listOf("Presets", "Find station", "Browse stations", "Change source", "Stop music"), m.rows)
-        val a = m.onKey(Key.DIGIT, 5); assertEquals(Action.MusicStop(Provider.RADIO), a); assertEquals(Screen.HOME, m.screen); assertEquals("Stopped", m.notice)
+        assertEquals(listOf("Presets", "Find station", "Browse stations", "Change source", "Keys help"), m.rows) // nothing playing or paused: no Stop row
+        m.provStatus = mapOf(Provider.RADIO to 1); assertEquals("Stop music", m.rows.last()); assertEquals(listOf("Presets", "Find station", "Browse stations", "Change source", "Keys help", "Stop music"), m.rows)
+        val a = m.onKey(Key.DIGIT, 6); assertEquals(Action.MusicStop(Provider.RADIO), a); assertEquals(Screen.HOME, m.screen); assertEquals("Stopped", m.notice)
     }
 
     @Test fun spotifyStopRowFollowsSignOut() {
@@ -22,8 +22,8 @@ class StopMusicTest {
         m.onKey(Key.DIGIT, 2)
         m.goHome(); m.openMusicFromHome(); m.onKey(Key.DIGIT, 2); assertEquals(Screen.MUSIC, m.screen)
         m.onKey(Key.SOFT_LEFT); assertEquals(Screen.SPOTIFYMENU, m.screen)
-        assertEquals(listOf("Playlists", "Search", "Play on...", "Change source", "What the marks mean", "Sign out of Spotify", "Stop music"), m.rows)
-        assertEquals(Action.MusicStop(Provider.SPOTIFY), m.onKey(Key.DIGIT, 7))
+        assertEquals(listOf("Playlists", "Search", "Play on...", "Change source", "What the marks mean", "Sign out of Spotify", "Keys help", "Stop music"), m.rows)
+        assertEquals(Action.MusicStop(Provider.SPOTIFY), m.onKey(Key.DIGIT, 8))
     }
 
     @Test fun pausedLongerThanTwoHoursExpires() {

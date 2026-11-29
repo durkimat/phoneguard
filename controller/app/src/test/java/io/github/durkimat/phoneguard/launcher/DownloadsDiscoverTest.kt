@@ -16,9 +16,9 @@ class DownloadsDiscoverTest {
 
     @Test fun theHintFollowsTheHighlightedPlaylist() {
         val m = playlists(); assertEquals(Screen.PLAYLISTS, m.screen)
-        assertEquals("# download   * pin", m.playlistHint())
+        assertEquals("", m.playlistHint()) // the keys are in the keys help, not on the screen
         m.spOffline = mapOf("spotify:playlist:b" to PlaylistOffline.Offline("b", false, 1L)); m.onKey(Key.DOWN)
-        assertEquals("# remove download", m.playlistHint())
+        assertEquals("Downloaded", m.playlistHint())
         m.spBusy = setOf("spotify:playlist:b"); assertEquals("Downloading...", m.playlistHint())
     }
 

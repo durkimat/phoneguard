@@ -786,6 +786,14 @@ class LauncherActivity : Activity() {
             else if (ev.action == KeyEvent.ACTION_UP && presetDown) { presetDown = false; ui.removeCallbacks(storePreset); if (!presetStored) perform(model.onKey(k.first, k.second)); presetStored = false }
             return true
         }
+        // holding 0 shows what the keys do here; a short press is an ordinary 0, acted on when the key comes up
+        if (k.first == Key.DIGIT && k.second == 0 && model.keysHelpOnHold) {
+            when (ev.action) {
+                KeyEvent.ACTION_DOWN -> if (ev.repeatCount == 0) { helpFired = false; ui.removeCallbacks(keysHelpHold); ui.postDelayed(keysHelpHold, android.view.ViewConfiguration.getLongPressTimeout().toLong()) }
+                KeyEvent.ACTION_UP -> { ui.removeCallbacks(keysHelpHold); if (!helpFired && upOk) perform(model.onKey(k.first, k.second)); helpFired = false }
+            }
+            return true
+        }
         // Home with nothing chosen: the right soft key is Contacts on a short press (acted on when the key comes up) and Music on a long one
         if (k.first == Key.SOFT_RIGHT && model.screen == Screen.HOME && model.homeFocus < 0) {
             when (ev.action) {
@@ -812,6 +820,8 @@ class LauncherActivity : Activity() {
         return true // consume the key up as well so Back never leaves the launcher
     }
 
+    private var helpFired = false
+    private val keysHelpHold = Runnable { if (model.keysHelpOnHold) { helpFired = true; perform(model.openKeysHelp()) } }
     private var musicStopFired = false
     private val musicStopHold = Runnable { if (model.screen != Screen.MUSIC) return@Runnable; musicStopFired = true; perform(model.stopMusic(model.provider)) }
 
