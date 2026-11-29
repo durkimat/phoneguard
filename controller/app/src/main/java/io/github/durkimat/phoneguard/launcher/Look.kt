@@ -14,7 +14,7 @@ data class Look(val theme: String, val font: String, val menuStyle: String, val 
     val skin: String get() = Themes.byId(theme).skin
 
     /** The theme's colours, with the accent swapped when one is set. */
-    fun colours(): Theme = Themes.byId(theme).let { t -> accent?.let { t.copy(accent = it) } ?: t }
+    fun colours(): Theme = io.github.durkimat.phoneguard.calm.CalmColours.theme(theme).let { t -> accent?.let { t.copy(accent = it) } ?: t }
 
     companion object {
         fun resolve(own: Look, parent: ParentLook?): Look {

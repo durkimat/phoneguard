@@ -62,6 +62,7 @@ class GalleryActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         val look = io.github.durkimat.phoneguard.launcher.Look.current(this)
         model.picking = intent.getBooleanExtra(EXTRA_PICK, false)
+        if (look.skin == "calm") model.startInColour() // a colour theme shows pictures in colour (1 still gives the dots)
         view = GalleryView(this, model, look.theme, look.font)
         view.thumb = { cache.get(tileKey(it, model.colour)) }
         video = VideoView(this).apply { visibility = android.view.View.GONE }

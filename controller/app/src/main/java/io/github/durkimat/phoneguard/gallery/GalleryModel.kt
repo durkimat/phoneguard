@@ -33,6 +33,7 @@ sealed class GAction {
  * photos folder ("Camera") when there is one and on everything otherwise. The activity carries out the actions and loads the pictures.
  */
 class GalleryModel(val cols: Int = COLS, val visibleRows: Int = ROWS) {
+    fun startInColour() { colour = true }
     /** Choosing a picture (for the wallpaper): OK on the grid picks it, and videos cannot be picked. */
     var picking = false
     companion object {

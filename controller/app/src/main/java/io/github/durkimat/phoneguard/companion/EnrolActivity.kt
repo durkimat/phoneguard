@@ -59,7 +59,7 @@ class EnrolActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val theme = io.github.durkimat.phoneguard.launcher.Themes.byId(createDeviceProtectedStorageContext().getSharedPreferences("launcher", MODE_PRIVATE).getString("theme", null))
+        val theme = io.github.durkimat.phoneguard.calm.CalmColours.theme(createDeviceProtectedStorageContext().getSharedPreferences("launcher", MODE_PRIVATE).getString("theme", null))
         lcd = theme.lcd; ink = theme.ink
         window.statusBarColor = lcd; window.navigationBarColor = lcd
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(24)); setBackgroundColor(lcd) }

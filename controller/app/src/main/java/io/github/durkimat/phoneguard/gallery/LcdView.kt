@@ -15,16 +15,20 @@ import io.github.durkimat.phoneguard.launcher.Themes
  * the pickers): the title bar, text, the two soft keys and a list with one row chosen.
  */
 abstract class LcdView(context: Context, themeId: String?, fontId: String?) : View(context) {
-    private val theme = Themes.byId(themeId)
+    private val theme = io.github.durkimat.phoneguard.calm.CalmColours.theme(themeId)
+    private val backdrop = io.github.durkimat.phoneguard.calm.CalmColours.backdrop(themeId)
+    private val glass = io.github.durkimat.phoneguard.calm.CalmColours.glass(themeId)
+    private val chosenColours = io.github.durkimat.phoneguard.calm.CalmColours.chosen(themeId)
     val lcd = theme.lcd
     val ink = theme.ink
-    private val font = Fonts.byId(fontId).id
+    private val font = Fonts.byId(if (fontId == null || fontId == Fonts.DEFAULT) theme.font ?: fontId else fontId).id
     private val sizeScale = if (font == "vt323") 1.3f else 1f
     private val face: Typeface = try {
         when (font) {
             "sans" -> Typeface.SANS_SERIF
             "vt323" -> Typeface.createFromAsset(context.assets, "fonts/VT323-Regular.ttf")
             "pixelify" -> Typeface.createFromAsset(context.assets, "fonts/PixelifySans.ttf")
+            "inter" -> Typeface.createFromAsset(context.assets, "fonts/Inter.ttf")
             else -> Typeface.MONOSPACE
         }
     } catch (_: Exception) { Typeface.MONOSPACE }
@@ -52,6 +56,14 @@ abstract class LcdView(context: Context, themeId: String?, fontId: String?) : Vi
 
     protected fun background(c: Canvas, title: String, u: Float) {
         c.drawColor(lcd)
+        val behind = backdrop
+        if (behind != null && glass != null) { // calm cards: the wallpaper, a sheet of glass for the words, and the title on the sheet
+            val whole = android.graphics.RectF(0f, 0f, 480 * u, 640 * u)
+            c.drawBitmap(behind, null, whole, smooth)
+            c.drawBitmap(glass, null, whole, smooth)
+            text(c, title, 240f, 36f, 30f, u, bold = true, align = Paint.Align.CENTER)
+            return
+        }
         c.drawRect(0f, 0f, width.toFloat(), 52 * u, fill)
         text(c, title, 240f, 36f, 30f, u, bold = true, align = Paint.Align.CENTER, color = lcd)
     }
@@ -72,8 +84,10 @@ abstract class LcdView(context: Context, themeId: String?, fontId: String?) : Vi
             if (i >= rows.size) break
             val y = 62f + k * rowH
             val on = i == chosen
-            if (on) c.drawRect(0f, y * u, width.toFloat(), (y + rowH - 4) * u, fill)
-            val col = if (on) lcd else ink
+            val round = chosenColours
+            if (on && round != null) { fill.color = round.first; c.drawRoundRect(android.graphics.RectF(10 * u, y * u, 470 * u, (y + rowH - 4) * u), 14 * u, 14 * u, fill); fill.color = ink }
+            else if (on) c.drawRect(0f, y * u, width.toFloat(), (y + rowH - 4) * u, fill)
+            val col = if (on) round?.second ?: lcd else ink
             text(c, fit(rows[i].first, 28f, 340f, u), 20f, y + 36f, 28f, u, bold = on, color = col)
             text(c, rows[i].second.toString(), 460f, y + 36f, 28f, u, align = Paint.Align.RIGHT, color = col)
         }

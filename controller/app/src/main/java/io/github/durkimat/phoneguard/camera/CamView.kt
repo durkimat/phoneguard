@@ -22,16 +22,19 @@ class CamView(context: Context, private val model: CameraModel, themeId: String?
     /** The picture box: left, top, width, height. */
     fun frame(): FloatArray { val w = BOX_COLS * CELL; val h = BOX_ROWS * CELL; return floatArrayOf((480f - w) / 2, 64f, w, h) }
 
-    private val theme = Themes.byId(themeId)
+    private val theme = io.github.durkimat.phoneguard.calm.CalmColours.theme(themeId)
+    private val backdrop = io.github.durkimat.phoneguard.calm.CalmColours.backdrop(themeId)
+    private val glass = io.github.durkimat.phoneguard.calm.CalmColours.glass(themeId)
     val lcd = theme.lcd
     val ink = theme.ink
-    private val font = Fonts.byId(fontId).id
+    private val font = Fonts.byId(if (fontId == null || fontId == Fonts.DEFAULT) theme.font ?: fontId else fontId).id
     private val sizeScale = if (font == "vt323") 1.3f else 1f
     private val face: Typeface = try {
         when (font) {
             "sans" -> Typeface.SANS_SERIF
             "vt323" -> Typeface.createFromAsset(context.assets, "fonts/VT323-Regular.ttf")
             "pixelify" -> Typeface.createFromAsset(context.assets, "fonts/PixelifySans.ttf")
+            "inter" -> Typeface.createFromAsset(context.assets, "fonts/Inter.ttf")
             else -> Typeface.MONOSPACE
         }
     } catch (_: Exception) { Typeface.MONOSPACE }
@@ -64,16 +67,19 @@ class CamView(context: Context, private val model: CameraModel, themeId: String?
     override fun onDraw(c: Canvas) {
         val u = width / 480f
         c.drawColor(lcd)
-        // title bar
-        c.drawRect(0f, 0f, width.toFloat(), 52 * u, fill)
+        // title bar (calm cards: the wallpaper and a sheet of glass, with the title on it)
+        val behind = backdrop; val sheet = glass
+        val calm = behind != null && sheet != null
+        if (behind != null && sheet != null) { val whole = RectF(0f, 0f, 480 * u, 640 * u); c.drawBitmap(behind, null, whole, smooth); c.drawBitmap(sheet, null, whole, smooth) }
+        else c.drawRect(0f, 0f, width.toFloat(), 52 * u, fill)
         val title = when {
             model.inGallery -> "Gallery" + if (model.items.isNotEmpty()) "  ${model.index + 1}/${model.items.size}" else ""
             model.recording -> "REC %02d:%02d".format(model.recordingSeconds / 60, model.recordingSeconds % 60)
             model.mode == CamMode.VIDEO -> "Video"
             else -> "Photo"
         }.let { if (model.help) "Camera help" else it }
-        text(c, title, 240f, 36f, 30f, u, bold = true, align = Paint.Align.CENTER, color = lcd)
-        if (model.recording && blink) { fill.color = lcd; c.drawCircle(40 * u, 26 * u, 9 * u, fill); fill.color = ink }
+        text(c, title, 240f, 36f, 30f, u, bold = true, align = Paint.Align.CENTER, color = if (calm) ink else lcd)
+        if (model.recording && blink) { fill.color = if (calm) ink else lcd; c.drawCircle(40 * u, 26 * u, 9 * u, fill); fill.color = ink }
         // the picture, centred in its frame
         val f = frame(); val left = f[0]; val top = f[1]; val w = f[2]; val h = f[3]
         stroke.strokeWidth = 2 * u

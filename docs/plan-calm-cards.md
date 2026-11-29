@@ -51,3 +51,6 @@ screens as Nokia and Mac (`calm/CalmChrome.kt`), so positions are shared and eve
 drawing, or three starts in a row do not last 30 seconds, the phone shows Nokia until the theme is chosen again or the app is updated (`CalmGuard.kt`).
 The parent enforces it through "Look of the phone", and "Plain wallpaper" is a per-mode setting in the companion (the Home Assistant hub has the theme
 in its lists but not the per-mode setting).
+Stage 5: the gallery, stickers, camera, calls, ringing alarms, the power menu, the lock cover and volume bar all take the wallpaper's colours
+(`calm/CalmColours.kt`, `launcher/OverlaySkins.kt`). Layouts are the same as in the other themes. A call or alarm that calm cards fails to draw is
+redrawn in Nokia.

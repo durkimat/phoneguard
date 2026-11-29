@@ -240,8 +240,7 @@ class RingActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // before the first unlock only device-protected storage can be read: the look then falls back to the defaults, but the alarm is still shown and stoppable
         val look = try { io.github.durkimat.phoneguard.launcher.Look.current(this) } catch (e: Exception) { null }
-        if (look != null) { model.theme = look.theme; model.font = look.font; model.accent = look.accent }
-        skin = if (look?.skin == "mac") io.github.durkimat.phoneguard.launcher.MacSkin() else NokiaSkin()
+        skin = io.github.durkimat.phoneguard.launcher.OverlaySkins.make(this, model, look, { update() }) { skin = NokiaSkin(); setContentView(skin.create(this)); update() }
         setContentView(skin.create(this))
         RingState.listen(listener)
         try { io.github.durkimat.phoneguard.HardKeys.menuKeyOverlay(this, false) } catch (_: Exception) { }

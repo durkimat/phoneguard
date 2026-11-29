@@ -59,7 +59,9 @@ class CameraModel {
         private set
     /** True when the gallery shows the colour photo instead of the dithered one. */
     var colour = false
-        private set
+    /** A colour theme shows its own photos in colour to start with (OK still gives the dots). */
+    private var preferColour = false
+    fun startInColour() { preferColour = true }
 
     companion object { val zooms = floatArrayOf(1f, 1.5f, 2f, 3f); val timers = intArrayOf(0, 3, 10) }
 
@@ -91,7 +93,7 @@ class CameraModel {
         if (mode == CamMode.PHOTO) append("  ").append(effect.label)
     }
 
-    fun setGallery(list: List<MediaItem>) { items = list; index = index.coerceIn(0, (list.size - 1).coerceAtLeast(0)); inGallery = true; colour = false }
+    fun setGallery(list: List<MediaItem>) { items = list; index = index.coerceIn(0, (list.size - 1).coerceAtLeast(0)); inGallery = true; colour = preferColour }
 
     fun onKey(key: Key, digit: Int): CamAction {
         if (help) { help = false; return if (key == Key.END) CamAction.Home else CamAction.Redraw } // any key closes the help
@@ -129,8 +131,8 @@ class CameraModel {
     }
 
     private fun gallery(key: Key, digit: Int): CamAction = when {
-        key == Key.LEFT || key == Key.UP -> { if (items.isNotEmpty()) { index = (index - 1 + items.size) % items.size; colour = false }; CamAction.ShowItem }
-        key == Key.RIGHT || key == Key.DOWN -> { if (items.isNotEmpty()) { index = (index + 1) % items.size; colour = false }; CamAction.ShowItem }
+        key == Key.LEFT || key == Key.UP -> { if (items.isNotEmpty()) { index = (index - 1 + items.size) % items.size; colour = preferColour }; CamAction.ShowItem }
+        key == Key.RIGHT || key == Key.DOWN -> { if (items.isNotEmpty()) { index = (index + 1) % items.size; colour = preferColour }; CamAction.ShowItem }
         key == Key.OK || (key == Key.DIGIT && digit == 5) -> { colour = !colour; CamAction.ShowItem }
         key == Key.SOFT_RIGHT -> { inGallery = false; CamAction.Redraw }
         key == Key.END -> CamAction.Home
