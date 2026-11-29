@@ -27,6 +27,10 @@ class F2Service : AccessibilityService() {
     companion object {
         @Volatile private var instance: F2Service? = null
 
+        /** The volume bar the side keys show, for a volume changed some other way. False when the service that draws it is not running. */
+        fun showMusicVolume(): Boolean = instance?.let { it.volume.showMusic(); true } ?: false
+        fun showOtherVolume(pct: Int, name: String): Boolean = instance?.let { it.volume.showOther(pct, name); true } ?: false
+
         /**
          * Used by the "get an app through the store" job ([io.github.durkimat.phoneguard.StoreInstall]): the package and the words (texts and descriptions) of the
          * window in front, or null when the service is not running or nothing can be read. Only called while that job runs.

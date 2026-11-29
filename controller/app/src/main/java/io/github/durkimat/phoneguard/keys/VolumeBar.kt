@@ -40,6 +40,11 @@ class VolumeBar(private val svc: AccessibilityService) {
         else -> AudioManager.STREAM_RING to "RING"
     }
 
+    /** The music volume was changed from a screen of ours (the D-pad on Now playing): show where it is now. */
+    fun showMusic() = show(AudioManager.STREAM_MUSIC, "MUSIC")
+    /** The volume of another device Spotify is playing on, as [pct] per cent. */
+    fun showOther(pct: Int, name: String) = show(pct, 100, name, false)
+
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "volume-keys") }
 
     /**
@@ -78,9 +83,8 @@ class VolumeBar(private val svc: AccessibilityService) {
         try {
             if (s == AudioManager.STREAM_RING) am.adjustStreamVolume(s, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_ALLOW_RINGER_MODES)
             else {
-                val max = am.getStreamMaxVolume(s).coerceAtLeast(1); val cells = minOf(max, 10)
-                val pos = Math.round(am.getStreamVolume(s) * cells / max.toFloat()) + if (up) 1 else -1
-                am.setStreamVolume(s, Math.round(pos.coerceIn(0, cells) * max / cells.toFloat()).coerceAtLeast(if (s == AudioManager.STREAM_VOICE_CALL) 1 else 0), 0)
+                val max = am.getStreamMaxVolume(s).coerceAtLeast(1)
+                am.setStreamVolume(s, io.github.durkimat.phoneguard.core.VolumeLevel.step(am.getStreamVolume(s), max, up).coerceAtLeast(if (s == AudioManager.STREAM_VOICE_CALL) 1 else 0), 0)
             }
         } catch (e: Exception) { Log.log(svc, "volume: ${e.javaClass.simpleName}") }
         show(s, label)

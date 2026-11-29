@@ -8,6 +8,16 @@ import kotlin.math.roundToInt
  * one-block level.) Pure, tested without a phone.
  */
 object VolumeLevel {
+    /** Where a block of the bar (at most ten, fewer for a stream with fewer levels) stands for [cur] out of [max]. */
+    fun position(cur: Int, max: Int): Int = Math.round(cur * minOf(max, 10) / max.toFloat())
+
+    /** The stream level one press moves to: one press is one block on the bar, whatever the stream's own number of levels. */
+    fun step(cur: Int, max: Int, up: Boolean): Int {
+        val cells = minOf(max, 10)
+        val to = (position(cur, max) + if (up) 1 else -1).coerceIn(0, cells)
+        return Math.round(to * max / cells.toFloat())
+    }
+
     fun blocks(cur: Int, max: Int, n: Int = 10, muted: Boolean = false): Int {
         if (muted || cur <= 0) return 0
         if (max <= 1) return n

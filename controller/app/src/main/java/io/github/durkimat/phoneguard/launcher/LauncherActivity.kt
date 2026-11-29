@@ -1081,8 +1081,17 @@ class LauncherActivity : Activity() {
             Action.MusicPrevious -> if (model.provider == Provider.RADIO) io.github.durkimat.phoneguard.music.Radio.previous(this) else spOrLocal({ sp.previous(this) }, { io.github.durkimat.phoneguard.music.MusicController.previous(this) })
             is Action.MusicVolume -> {
                 // on another device the volume is Spotify's for that device; on this phone it is the phone's music volume
-                if (sp.signedIn(this) && !model.music.thisPhone) Thread { sp.volume(this, model.music.volumePct + (if (a.up) 10 else -10)); spPolledAt = 0; ui.post { invalidate(D.SCREEN); refresh() } }.start()
-                else { io.github.durkimat.phoneguard.music.MusicController.volume(this, a.up); model.music = model.music.copy(volumePct = io.github.durkimat.phoneguard.music.MusicController.volumePct(this)); lastInfo?.let { skin.render(model, it) } } // a light redraw: the full refresh reloads messages and calls and made the analyser stutter
+                if (sp.signedIn(this) && !model.music.thisPhone) {
+                    // the same step and bar as the side keys, for the device Spotify is playing on
+                    val pct = (model.music.volumePct + (if (a.up) 10 else -10)).coerceIn(0, 100)
+                    val name = model.music.device.uppercase().take(8)
+                    model.music = model.music.copy(volumePct = pct)
+                    if (!io.github.durkimat.phoneguard.keys.F2Service.showOtherVolume(pct, name)) model.notify("Volume $pct%")
+                    Thread { sp.volume(this, pct); spPolledAt = 0; ui.post { invalidate(D.SCREEN); refresh() } }.start()
+                    redraw()
+                } else { io.github.durkimat.phoneguard.music.MusicController.volume(this, a.up); model.music = model.music.copy(volumePct = io.github.durkimat.phoneguard.music.MusicController.volumePct(this))
+                    if (!io.github.durkimat.phoneguard.keys.F2Service.showMusicVolume()) model.notify("Volume ${model.music.volumePct}%") // without the service that draws the bar, say it in words
+                    lastInfo?.let { skin.render(model, it) } } // a light redraw: the full refresh reloads messages and calls and made the analyser stutter
             }
             is Action.SoundTest -> io.github.durkimat.phoneguard.SoundTest.play(this, a.route)
             Action.SpShuffle -> Thread { sp.shuffle(this, !model.music.shuffle); spPolledAt = 0; ui.postDelayed({ invalidate(D.SCREEN); refresh() }, 500) }.start()

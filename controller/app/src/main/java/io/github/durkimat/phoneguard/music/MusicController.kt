@@ -88,9 +88,10 @@ object MusicController {
     fun next(c: Context) { controller(c)?.transportControls?.skipToNext() }
     fun previous(c: Context) { controller(c)?.transportControls?.skipToPrevious() }
 
-    /** One step up or down on the music volume (the phone's own volume, so headphones follow it). */
+    /** One step up or down on the music volume (the phone's own volume, so headphones follow it): one block of the volume bar, as the side keys do. */
     fun volume(c: Context, up: Boolean) {
-        c.getSystemService(AudioManager::class.java).adjustStreamVolume(AudioManager.STREAM_MUSIC, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+        val am = c.getSystemService(AudioManager::class.java)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, io.github.durkimat.phoneguard.core.VolumeLevel.step(am.getStreamVolume(AudioManager.STREAM_MUSIC), am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1), up), 0)
     }
 
     /** True when a music app we know is installed (so OK on an empty screen can open it). */
