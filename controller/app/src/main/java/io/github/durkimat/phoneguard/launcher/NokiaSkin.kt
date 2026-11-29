@@ -125,14 +125,20 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             val mover = motion
             if (mover == null) { drawFrame(c, m, i); return }
             try {
-                val frame = android.graphics.Picture()
-                val recording = frame.beginRecording(width, height)
-                try { drawFrame(recording, m, i) } finally { frame.endRecording() }
-                if (mover.draw(c, frame, m, width, height, accent)) postInvalidateOnAnimation()
+                // three layers, so that the status line and the labels of the two keys can stay still while the content moves
+                val back = android.graphics.Picture(); val body = android.graphics.Picture(); val fixed = android.graphics.Picture()
+                val backCanvas = back.beginRecording(width, height); val bodyCanvas = body.beginRecording(width, height); val fixedCanvas = fixed.beginRecording(width, height)
+                try { drawFrame(bodyCanvas, m, i, backCanvas, fixedCanvas) } finally { keysTo = null; back.endRecording(); body.endRecording(); fixed.endRecording() }
+                if (mover.draw(c, io.github.durkimat.phoneguard.calm.CalmMotion.Layers(back, body), fixed, m, width, height, accent)) postInvalidateOnAnimation()
             } catch (e: Throwable) { onBroken?.let { tell -> post { tell(e) } } ?: throw e }
         }
 
-        private fun drawFrame(c: Canvas, m: LauncherModel, i: HomeInfo) {
+        /** Where the labels of the two keys are drawn when they are a layer of their own. */
+        private var keysTo: Canvas? = null
+
+        /** Draws a whole screen. With layers, the wallpaper goes to [back] and the status line and key labels to [fixed]; the rest to [c]. */
+        private fun drawFrame(c: Canvas, m: LauncherModel, i: HomeInfo, back: Canvas = c, fixed: Canvas = c) {
+            keysTo = if (fixed === c) null else fixed
             val u = width / 480f
             frameTravel = 0f
             trace(m)
@@ -145,12 +151,18 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 choices[r] = Fonts.byId(id); faces[r] = typefaces.getOrPut(id) { load(id) }
             }
             chrome.palette(m)?.let { (paper, text, mark) -> lcd = paper; ink = text; accent = m.accent ?: mark; fill.color = ink; stroke.color = ink; night = android.graphics.Color.luminance(paper) < 0.5f }
-            c.drawColor(lcd)
-            chrome.background(this, c, t, m, u)
-            statusLine(c, i, u, m.screen != Screen.HOME)
+            back.drawColor(lcd)
+            chrome.background(this, back, t, m, u)
+            chrome.sheet(this, c, m, u)
+            statusLine(fixed, i, u, m.screen != Screen.HOME)
             chrome.beginContent(this, c, u)
+            val shift = if (m.screen == Screen.HOME) chrome.homeShift * u else 0f
             when (m.screen) {
-                Screen.HOME -> { chrome.homeBack(this, c, m, i, u); home(c, i, u); i.dataView?.let { dataWidget(c, it, i.time, u) }; homeLower(c, m, i, u) }
+                Screen.HOME -> {
+                    c.save(); c.translate(0f, shift)
+                    chrome.homeBack(this, c, m, i, u); home(c, i, u); i.dataView?.let { dataWidget(c, it, i.time, u) }; homeLower(c, m, i, u)
+                    c.restore()
+                }
                 Screen.WEATHER -> weatherScreen(c, m, u)
                 Screen.BATTERY -> batteryScreen(c, m, u)
                 Screen.TIMER -> timerScreen(c, m, u)
@@ -176,11 +188,11 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 else -> menu(c, m, u)
             }
             val chosen = m.homeFocusTarget() // the symbol chosen with the keypad on the home screen
-            if (chosen != null && chosen.b > BAR_BOX_BOTTOM) focusBox(c, chosen, u)
+            if (chosen != null && chosen.b > BAR_BOX_BOTTOM) { c.save(); c.translate(0f, shift); focusBox(c, chosen, u); c.restore() }
             m.popup?.let { popupBox(c, it, m.popupSel, u) }
             m.notice?.let { notice(c, it, u) }
             chrome.endContent(this, c, m, u)
-            if (chosen != null && chosen.b <= BAR_BOX_BOTTOM) focusBox(c, chosen, u) // the top bar is outside a window's content
+            if (chosen != null && chosen.b <= BAR_BOX_BOTTOM) focusBox(fixed, chosen, u) // the top bar is outside a window's content
             syncTravel = frameTravel
         }
 
@@ -194,7 +206,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
         }
 
         private fun focusBox(c: Canvas, t: LauncherModel.HomeTarget, u: Float) {
-            if (chrome.focus(this, c, t.l, t.t, t.r, t.b, u)) return
+            if (chrome.focus(this, c, t, u)) return
             stroke.strokeWidth = 3f * u; stroke.color = ink
             c.drawRoundRect(RectF(t.l * u, t.t * u, t.r * u, t.b * u), 8f * u, 8f * u, stroke)
         }
@@ -321,7 +333,8 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
         }
 
         // The two labels are the keys under the screen. They carry no arrows: the D-pad does not press them.
-        private fun softKeys(c: Canvas, left: String, right: String, u: Float) {
+        private fun softKeys(on: Canvas, left: String, right: String, u: Float) {
+            val c = keysTo ?: on
             if (chrome.softKeys(this, c, left, right, u)) return
             stroke.strokeWidth = 2 * u
             c.drawLine(0f, (640 - 64) * u, width.toFloat(), (640 - 64) * u, stroke)
@@ -650,6 +663,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 val k = minOf(210f / d.width, 210f / d.height); val w = d.width * k; val h = d.height * k
                 c.drawBitmap(d, null, RectF((240 - w / 2) * u, (217 - h / 2) * u, (240 + w / 2) * u, (217 + h / 2) * u), null)
             }
+            if (m.spectrum) spectrumOver(c, mu.playing && mu.thisPhone, 139f, 341f, 319f, lcd, ink, accent, u) // over the foot of the picture
             marquee(c, mu.title.ifEmpty { if (radio && mu.station.isNotEmpty()) mu.station else "(no title)" }, 20f, 366f, 36f, 440f, u, bold = true, center = true)
             marquee(c, mu.artist, 20f, 406f, 28f, 440f, u, center = true)
             val sub = if (radio) mu.station + (if (m.radioIndex >= 0) ", preset " + (m.radioIndex + 1) else "") else mu.from.ifEmpty { if (!mu.thisPhone && mu.device.isNotEmpty()) "on " + mu.device else mu.album }
@@ -681,7 +695,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 if (other != null) text(c, if (radio) "OK picks a station" else if (m.spSignedIn) "OK picks a playlist" else "", 240f, 316f, 24f, u, align = Paint.Align.CENTER)
             } else if (chrome.nowPlaying(this, c, m, u)) {
                 // the chrome drew the whole player
-            } else if (m.art != null && !m.spectrum) {
+            } else if (m.art != null) {
                 artPlayer(c, m, m.art!!, u)
             } else {
                 if (radio) text(c, fit(mu.station.ifEmpty { "Internet Radio" } + (if (m.radioIndex >= 0) "  " + (m.radioIndex + 1) else ""), if (m.sleepLabel.isNotEmpty()) 330f else 440f, 24f), 20f, 134f, 24f, u)
@@ -736,6 +750,26 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 }
                 val pk = (sp.peak[i] * blocks).toInt().coerceIn(0, blocks - 1)
                 if (style.bars != "none" && pk >= lit && sp.peak[i] > 0.05f) { val y = bottom - (pk + 1) * pitch; fill.color = when (style.bars) { "same" -> ink; "grad" -> Palette.climb(night, pk / (blocks - 1f)); else -> accent }; c.drawRect(x * u, y * u, (x + barW) * u, (y + blockH) * u, fill); fill.color = ink }
+            }
+            if (live) postInvalidateDelayed(70)
+        }
+
+        override fun spectrumOver(c: Canvas, live: Boolean, l: Float, r: Float, bottom: Float, shade: Int, bar: Int, peak: Int, u: Float) {
+            val sp = io.github.durkimat.phoneguard.music.Spectrum
+            if (live) sp.use(context) else sp.stop()
+            val n = sp.BARS; val gap = 3f; val barW = (r - l - (n - 1) * gap) / n
+            val blocks = 9; val blockH = 5f; val pitch = 7f; val high = blocks * pitch
+            // a shade that grows from nothing, so the bars read over any picture while the picture still shows through
+            val fade = Paint().apply { shader = android.graphics.LinearGradient(0f, (bottom - high - 18) * u, 0f, (bottom + 4) * u, shade and 0x00FFFFFF, (shade and 0x00FFFFFF) or (0x96 shl 24), android.graphics.Shader.TileMode.CLAMP) }
+            c.drawRect((l - 4) * u, (bottom - high - 18) * u, (r + 4) * u, (bottom + 4) * u, fade)
+            val block = Paint()
+            for (i in 0 until n) {
+                val x = l + i * (barW + gap)
+                val lit = (sp.level[i] * blocks).toInt()
+                block.color = (bar and 0x00FFFFFF) or (0xB8 shl 24)
+                for (b in 0 until maxOf(lit, 1)) { val y = bottom - (b + 1) * pitch; c.drawRect(x * u, y * u, (x + barW) * u, (y + blockH) * u, block) }
+                val pk = (sp.peak[i] * blocks).toInt().coerceIn(0, blocks - 1)
+                if (style.bars != "none" && pk >= lit && sp.peak[i] > 0.05f) { val y = bottom - (pk + 1) * pitch; block.color = (peak and 0x00FFFFFF) or (0xE0 shl 24); c.drawRect(x * u, y * u, (x + barW) * u, (y + blockH) * u, block) }
             }
             if (live) postInvalidateDelayed(70)
         }
@@ -916,7 +950,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
 
         private fun menu(c: Canvas, m: LauncherModel, u: Float) {
             if (m.layout == Layout.GRID) { menuGrid(c, m, u); return }
-            if (m.screen == Screen.MENU) info?.let { i -> if (chrome.mainMenu(this, c, m, i, u) { postInvalidateDelayed(16) }) { softKeys(c, m.softKeys.first, m.softKeys.second, u); return } }
+            if (m.screen == Screen.MENU || m.menuStyled) info?.let { i -> if (chrome.mainMenu(this, c, m, i, u) { postInvalidateDelayed(16) }) { softKeys(c, m.softKeys.first, m.softKeys.second, u); return } }
             // title bar
             titleBar(c, m.title, u)
             val rowH = 62f

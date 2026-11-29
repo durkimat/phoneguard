@@ -29,6 +29,7 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
     private var shownAt = 0f
     private var movedAt = 0L
     private var movedFrom = 0f
+    private var glidingOn: Screen? = null
 
     private val pale get() = look?.plan?.pale == true
     private val chosen: Pair<Int, Int> get() = look?.plan?.let { it.selected to it.onSelected } ?: (waiting.third to waiting.first)
@@ -59,7 +60,7 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
     }
 
     /** The screens whose words are all in their own boxes (rows, cards, the player): the others get one sheet of glass behind them. */
-    private fun ownBoxes(m: LauncherModel): Boolean = m.screen == Screen.HOME || (m.screen == Screen.MENU && m.layout != Layout.GRID) ||
+    private fun ownBoxes(m: LauncherModel): Boolean = m.screen == Screen.HOME || (m.screen == Screen.MENU && m.layout != Layout.GRID) || m.menuStyled ||
         (m.layout == Layout.LIST && m.rows.isNotEmpty() && m.screen != Screen.KEYHELP) || (m.screen == Screen.MUSIC && m.music.active)
 
     override fun background(pen: Pen, c: Canvas, t: Theme, m: LauncherModel, u: Float) {
@@ -72,30 +73,42 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
             val g = if (home) l?.homeGlass else l?.menuGlass
             glass(c, g, 0f, 0f, 480f, 46f, 0f, u, false); glass(c, g, 0f, 576f, 480f, 640f, 0f, u, false)
         }
+    }
+
+    override fun sheet(pen: Pen, c: Canvas, m: LauncherModel, u: Float) {
         if (!ownBoxes(m)) {
             val under = m.screen == Screen.WRITE || m.screen == Screen.CALL || m.screen == Screen.DIAL || m.screen == Screen.RING // no title box above these
-            glass(c, l?.menuGlass, 5f, if (under) 50f else 103f, 475f, 573f, 20f, u)
+            glass(c, look?.menuGlass, 5f, if (under) 50f else 103f, 475f, 573f, 20f, u)
         }
     }
 
     override fun barRule(): Boolean = true
     override val corner = 16f
 
+    override val homeShift = 8f
+
     override fun homeBack(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, u: Float) {
         val g = look?.homeGlass
-        if (i.dataView != null) glass(c, g, 30f, 56f, 450f, 99f, 20f, u)
-        if (m.weather != null) glass(c, g, 30f, weatherCy(false) - 34f, 450f, weatherCy(false) + 34f, 20f, u)
-        glass(c, g, 36f, 174f, 444f, 368f, 28f, u) // the clock, the alarm line and the date
-        if (m.nowPages.isNotEmpty()) glass(c, g, 14f, 373f, 466f, NOW_BOTTOM, 20f, u)
-        if (i.badges.isNotEmpty()) {
-            val half = if (m.badgeOverflow() > 0f) 232f else i.badges.size * 65f + 6f
-            glass(c, g, 240f - half, ACT_BOX_TOP + 2f, 240f + half, ACT_BOX_BOTTOM + 2f, 30f, u)
-        }
+        // one width and one gap between all of them (HomeCards)
+        fun card(kind: String) { val (top, bottom) = HomeCards.of(kind); glass(c, g, HomeCards.LEFT, top, HomeCards.RIGHT, bottom, HomeCards.ROUND, u) }
+        if (i.dataView != null) card("data")
+        if (m.weather != null) card("weather")
+        card("clock") // the clock, the alarm line and the date
+        if (m.nowPages.isNotEmpty()) card("now")
+        if (i.badges.isNotEmpty()) card("badge")
     }
 
-    override fun focus(pen: Pen, c: Canvas, l: Float, t: Float, r: Float, b: Float, u: Float): Boolean {
+    /** The chosen part of Home is outlined where its card is; a single count takes its own width within the counts' card. */
+    override fun focus(pen: Pen, c: Canvas, target: LauncherModel.HomeTarget, u: Float): Boolean {
         edge.color = if (pale) chosen.first else pen.accent; edge.strokeWidth = 4f * u
-        c.drawRoundRect(RectF(l * u, t * u, r * u, b * u), 16f * u, 16f * u, edge)
+        val box = if (target.b <= BAR_BOX_BOTTOM) RectF(target.l * u, target.t * u, target.r * u, target.b * u) else {
+            val (top, bottom) = HomeCards.of(target.kind)
+            val l = if (target.kind == "badge") maxOf(target.l, HomeCards.LEFT) else HomeCards.LEFT
+            val r = if (target.kind == "badge") minOf(target.r, HomeCards.RIGHT) else HomeCards.RIGHT
+            RectF(l * u, top * u, r * u, bottom * u)
+        }
+        val round = if (target.b <= BAR_BOX_BOTTOM) 12f else HomeCards.ROUND
+        c.drawRoundRect(box, round * u, round * u, edge)
         return true
     }
 
@@ -153,8 +166,9 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
     }
 
     /** How far along a glide from the last menu position to [to] is: the position to draw now. */
-    private fun glide(view: () -> Unit, to: Float, still: Boolean): Float {
+    private fun glide(on: Screen, view: () -> Unit, to: Float, still: Boolean): Float {
         val now = System.currentTimeMillis()
+        if (on != glidingOn) { glidingOn = on; shownAt = to; movedFrom = to; movedAt = 0L }
         if (to != shownAt) { movedFrom = if (now - movedAt < GLIDE_MS) shownAt else shownAt; movedAt = now; shownAt = to }
         val p = if (still) 1f else ((now - movedAt) / GLIDE_MS.toFloat()).coerceIn(0f, 1f)
         if (p < 1f) view()
@@ -162,22 +176,40 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
         return movedFrom + (to - movedFrom) * eased
     }
 
+    /** A menu row's words in two parts: "Wi-Fi: On" is the thing and how it stands. */
+    private fun parts(label: String): Pair<String, String> = label.indexOf(": ").let { if (it < 0) label to "" else label.substring(0, it) to label.substring(it + 2) }
+
+    /** The two lines a menu says about an entry. */
+    private fun about(m: LauncherModel, i: HomeInfo, entry: LauncherModel.MenuEntry, index: Int): Pair<String, String> {
+        if (m.screen == Screen.MENU && m.layout != Layout.CROSS) return hint(m, i, entry.icon)
+        val playing = when (m.rowMarks.getOrNull(index)) { 2 -> "Playing"; 1 -> "Paused"; else -> "" }
+        return parts(entry.label).second to playing
+    }
+
+    private fun screenIcon(m: LauncherModel): String = when (m.screen) {
+        Screen.SETTINGS -> "settings"; Screen.LOOK -> "look"; Screen.SOUNDSET -> "sound"; Screen.THISPHONE -> "phone"; Screen.CONNECTIONS -> "connections"
+        Screen.EXTRAS -> "apps"; Screen.MESSAGES -> "messages"; Screen.PHONEMENU -> "calls"; Screen.CLOCK -> "alarm"; Screen.GAMES -> "games"; Screen.MUSICMENU -> "music"
+        else -> "app"
+    }
+
     override fun mainMenu(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, u: Float, again: () -> Unit): Boolean {
-        if (m.items.isEmpty()) return false
-        val sel = m.selected.coerceIn(0, m.items.size - 1)
+        val style = m.style.calmMenu
+        val entries = m.menuEntries
+        if (style == "list" || entries.isEmpty() || (m.screen != Screen.MENU && !m.menuStyled)) return false
+        val sel = m.selected.coerceIn(0, entries.size - 1)
         val still = m.style.calmMotion != "full" || !m.animationsOn()
-        title(pen, c, "Menu", u)
-        when (m.layout) {
-            Layout.CARDS -> cards(pen, c, m, i, sel, glide(again, sel.toFloat(), still), u)
-            Layout.CROSS -> cross(pen, c, m, sel, again, still, u)
-            else -> preview(pen, c, m, i, sel, u)
+        title(pen, c, if (m.screen == Screen.MENU) "Menu" else m.title, u)
+        when (style) {
+            "cards" -> cards(pen, c, m, i, entries, sel, glide(m.screen, again, sel.toFloat(), still), u)
+            "cross" -> cross(pen, c, m, entries, sel, again, still, u)
+            else -> preview(pen, c, m, i, entries, sel, u)
         }
         return true
     }
 
-    private fun cards(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, sel: Int, at: Float, u: Float) {
+    private fun cards(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, entries: List<LauncherModel.MenuEntry>, sel: Int, at: Float, u: Float) {
         // the furthest first, so that the chosen card lies on top of its neighbours
-        for (n in m.items.indices.sortedByDescending { Math.abs(it - at) }) {
+        for (n in entries.indices.sortedByDescending { Math.abs(it - at) }) {
             val d = n - at
             if (Math.abs(d) > 1.6f) continue
             val x = 90f + d * 304f; val y = 118f
@@ -186,79 +218,103 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
             val on = n == sel
             if (on) filled(c, chosen.first, x, y, x + 300f, y + 390f, 28f, u) else glass(c, look?.menuGlass, x, y, x + 300f, y + 390f, 28f, u)
             val col = if (on) chosen.second else pen.ink
-            val item = m.items[n]; val icon = m.iconFor(item); val (a, b) = hint(m, i, icon)
-            CalmIcons.draw(c, icon, (x + 90f) * u, (y + 56f) * u, 120f * u, col, 3f)
-            pen.text(c, pen.ellipsize(item.label, 270f, 38f), x + 150f, y + 250f, 38f, u, bold = true, align = Paint.Align.CENTER, color = col)
+            val entry = entries[n]; val (a, b) = about(m, i, entry, n)
+            val name = if (m.screen == Screen.MENU) entry.label else parts(entry.label).first
+            CalmIcons.draw(c, entry.icon, (x + 90f) * u, (y + 56f) * u, 120f * u, col, 3f)
+            if (on) pen.marquee(c, name, x + 16f, y + 250f, 38f, 268f, u, bold = true, color = col, center = true)
+            else pen.text(c, pen.ellipsize(name, 270f, 38f), x + 150f, y + 250f, 38f, u, bold = true, align = Paint.Align.CENTER, color = col)
             pen.text(c, pen.ellipsize(a, 270f, 25f), x + 150f, y + 296f, 25f, u, align = Paint.Align.CENTER, color = col)
             pen.text(c, pen.ellipsize(b, 270f, 25f), x + 150f, y + 330f, 25f, u, align = Paint.Align.CENTER, color = col)
             c.restore()
         }
         // where you are in the row
-        val gap = 18f; val first = 240f - (m.items.size - 1) * gap / 2
-        for (n in m.items.indices) {
+        val gap = minOf(18f, 420f / maxOf(1, entries.size - 1)); val first = 240f - (entries.size - 1) * gap / 2
+        for (n in entries.indices) {
             val x = first + n * gap
             filled(c, if (n == sel) pen.ink else (pen.ink and 0x00FFFFFF) or (0x66 shl 24), x - (if (n == sel) 8f else 4f), 540f, x + (if (n == sel) 8f else 4f), 548f, 4f, u)
         }
     }
 
-    private fun preview(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, sel: Int, u: Float) {
-        val item = m.items[sel]; val icon = m.iconFor(item); val (a, b) = hint(m, i, icon)
+    private fun preview(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, entries: List<LauncherModel.MenuEntry>, sel: Int, u: Float) {
+        val entry = entries[sel]; val (a, b) = about(m, i, entry, sel)
         glass(c, look?.menuGlass, 12f, 108f, 468f, 300f, 22f, u)
-        CalmIcons.draw(c, icon, 34f * u, 156f * u, 96f * u, pen.ink, 3.5f)
-        pen.text(c, pen.ellipsize(item.label, 300f, 32f), 152f, 188f, 32f, u, bold = true)
+        CalmIcons.draw(c, entry.icon, 34f * u, 156f * u, 96f * u, pen.ink, 3.5f)
+        pen.text(c, pen.ellipsize(if (m.screen == Screen.MENU) entry.label else parts(entry.label).first, 300f, 32f), 152f, 188f, 32f, u, bold = true)
         pen.text(c, pen.ellipsize(a, 300f, 24f), 152f, 226f, 24f, u)
         pen.text(c, pen.ellipsize(b, 300f, 24f), 152f, 260f, 24f, u)
         val first = m.listFirst(4)
         for (k in 0 until 4) {
             val n = first + k
-            val row = m.items.getOrNull(n) ?: break
+            val row = entries.getOrNull(n) ?: break
             val top = 308f + k * 66f
             rowBack(pen, c, top, 66f, n == sel, u)
             val col = if (n == sel) chosen.second else pen.ink
-            CalmIcons.draw(c, m.iconFor(row), 28f * u, (top + 10f) * u, 40f * u, col)
-            pen.text(c, pen.ellipsize(row.label, 370f, 31f), 84f, top + 41f, 31f, u, bold = n == sel, color = col)
+            CalmIcons.draw(c, row.icon, 28f * u, (top + 10f) * u, 40f * u, col)
+            if (n == sel) pen.marquee(c, row.label, 84f, top + 41f, 31f, 372f, u, bold = true, color = col)
+            else pen.text(c, pen.ellipsize(row.label, 370f, 31f), 84f, top + 41f, 31f, u, color = col)
         }
-        if (m.items.size > 4) scrollBar(pen, c, first, m.items.size, 4, u)
+        if (entries.size > 4) scrollBar(pen, c, first, entries.size, 4, u)
     }
 
-    private fun cross(pen: Pen, c: Canvas, m: LauncherModel, sel: Int, again: () -> Unit, still: Boolean, u: Float) {
-        val groups = m.crossGroups
+    /** The cross menu: headings across, what is under the chosen one in a list that scrolls. A menu behind it shows itself as the one heading. */
+    private fun cross(pen: Pen, c: Canvas, m: LauncherModel, entries: List<LauncherModel.MenuEntry>, sel: Int, again: () -> Unit, still: Boolean, u: Float) {
+        val main = m.screen == Screen.MENU
+        val groups = if (main) m.crossGroups else listOf(CrossGroup(m.title, screenIcon(m), entries.indices.toList()))
         val g = groups.indexOfFirst { sel in it.entries }.coerceAtLeast(0)
-        val at = glide(again, g.toFloat(), still)
-        glass(c, look?.menuGlass, 6f, 108f, 474f, 252f, 20f, u)
-        c.save(); c.clipRect(6f * u, 108f * u, 474f * u, 252f * u)
+        val at = if (main) glide(m.screen, again, g.toFloat(), still) else 0f
+        glass(c, look?.menuGlass, 6f, 108f, 474f, 248f, 20f, u)
+        c.save(); c.clipRect(6f * u, 108f * u, 474f * u, 248f * u)
         groups.forEachIndexed { n, group ->
             val x = 240f + (n - at) * 138f
             val on = n == g
-            val size = if (on) 78f else 58f
-            CalmIcons.draw(c, group.icon, (x - size / 2) * u, (160f - size / 2) * u, size * u, pen.ink, 3.5f)
-            pen.text(c, group.name, x, 232f, if (on) 28f else 23f, u, bold = on, align = Paint.Align.CENTER)
+            val size = if (on) 76f else 56f
+            CalmIcons.draw(c, group.icon, (x - size / 2) * u, (158f - size / 2) * u, size * u, pen.ink, 3.5f)
+            pen.text(c, pen.ellipsize(group.name, if (main) 130f else 440f, 28f), x, 228f, if (on) 28f else 23f, u, bold = on, align = Paint.Align.CENTER)
         }
         c.restore()
-        val entries = groups.getOrNull(g)?.entries.orEmpty()
-        val here = entries.indexOf(sel).coerceAtLeast(0)
-        val first = (here - 3).coerceAtLeast(0)
-        for (k in 0 until 4) {
-            val n = entries.getOrNull(first + k) ?: break
-            val top = 262f + k * 66f
-            rowBack(pen, c, top, 66f, n == sel, u)
+        val under = groups.getOrNull(g)?.entries.orEmpty()
+        val here = under.indexOf(sel).coerceAtLeast(0)
+        val first = (here - (CROSS_ROWS - 1)).coerceAtLeast(0)
+        for (k in 0 until CROSS_ROWS) {
+            val n = under.getOrNull(first + k) ?: break
+            val top = 254f + k * 63f
+            rowBack(pen, c, top, 63f, n == sel, u)
             val col = if (n == sel) chosen.second else pen.ink
-            CalmIcons.draw(c, m.iconFor(m.items[n]), 32f * u, (top + 12f) * u, 36f * u, col)
-            pen.text(c, pen.ellipsize(m.items[n].label, 370f, 31f), 86f, top + 41f, 31f, u, bold = n == sel, color = col)
+            CalmIcons.draw(c, entries[n].icon, 30f * u, (top + 11f) * u, 36f * u, col)
+            if (n == sel) pen.marquee(c, entries[n].label, 84f, top + 39f, 30f, 372f, u, bold = true, color = col)
+            else pen.text(c, pen.ellipsize(entries[n].label, 370f, 30f), 84f, top + 39f, 30f, u, color = col)
+        }
+        if (under.size > CROSS_ROWS) { // a bar beside the list says there is more above or below
+            val span = CROSS_ROWS * 63f - 6f; val thumb = maxOf(30f, span * CROSS_ROWS / under.size)
+            val top = 255f + (span - thumb) * first / (under.size - CROSS_ROWS)
+            filled(c, pen.accent, 472f, top, 477f, top + thumb, 2.5f, u)
         }
     }
 
     /** The player: the cover as it is (a picture of a note until there is one), and a panel of glass with the words and progress. */
     override fun nowPlaying(pen: Pen, c: Canvas, m: LauncherModel, u: Float): Boolean {
         val mu = m.music; val radio = m.provider == Provider.RADIO
-        val art = m.art.takeIf { !m.spectrum }
-        if (art != null) io.github.durkimat.phoneguard.music.ArtDraw.draw(c, art.bitmap, art.kind == io.github.durkimat.phoneguard.music.ArtKind.LOGO, 118f * u, 106f * u, 362f * u, 350f * u, 10f * u)
-        else {
-            glass(c, look?.menuGlass, 118f, 106f, 362f, 350f, 14f, u)
-            if (m.spectrum) { c.save(); c.translate(0f, -92f * u); pen.spectrum(c, mu.playing && mu.thisPhone, u); c.restore() }
-            else CalmIcons.draw(c, if (radio) "radio" else "music", 180f * u, 168f * u, 120f * u, pen.ink, 3f)
+        val art = m.art
+        val logo = art?.kind == io.github.durkimat.phoneguard.music.ArtKind.LOGO
+        val large = art != null && !logo && m.style.calmCover == "full"
+        if (art != null && large) {
+            // from under the title to the keys: the panel lies over it, see-through but still dark (or pale) enough for the words
+            io.github.durkimat.phoneguard.music.ArtDraw.draw(c, art.bitmap, false, 0f, 101f * u, 480f * u, 576f * u, 0f, fill = true)
+            filled(c, (pen.lcd and 0x00FFFFFF) or (SCRIM_ALPHA shl 24), 12f, 362f, 468f, 570f, 22f, u)
+        } else {
+            if (art != null) io.github.durkimat.phoneguard.music.ArtDraw.draw(c, art.bitmap, logo, 118f * u, 106f * u, 362f * u, 350f * u, 10f * u)
+            else {
+                glass(c, look?.menuGlass, 118f, 106f, 362f, 350f, 14f, u)
+                CalmIcons.draw(c, if (radio) "radio" else "music", 180f * u, 168f * u, 120f * u, pen.ink, 3f)
+            }
+            glass(c, look?.menuGlass, 12f, 362f, 468f, 570f, 22f, u)
         }
-        glass(c, look?.menuGlass, 12f, 362f, 468f, 570f, 22f, u)
+        // the analyser stands just above the words, over the foot of the picture, and lets it show through
+        if (m.spectrum) {
+            val live = mu.playing && mu.thisPhone
+            if (large) pen.spectrumOver(c, live, 24f, 456f, 354f, BLACK, WHITE, pen.accent, u)
+            else pen.spectrumOver(c, live, 124f, 356f, 345f, BLACK, WHITE, if (pale) WHITE else pen.accent, u)
+        }
         val name = mu.title.ifEmpty { if (radio && mu.station.isNotEmpty()) mu.station else "(no title)" }
         pen.marquee(c, name, 30f, 404f, 34f, 420f, u, bold = true, center = true)
         pen.marquee(c, mu.artist, 30f, 444f, 27f, 420f, u, center = true)
@@ -288,5 +344,12 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
         return true
     }
 
-    private companion object { const val GLIDE_MS = 220L }
+    companion object {
+        private const val GLIDE_MS = 220L
+        private const val CROSS_ROWS = 5
+        /** How solid the panel over a large cover is: enough for 4.5 : 1 over the lightest and the darkest picture (GlassTest). */
+        const val SCRIM_ALPHA = 184
+        private const val BLACK = -0x1000000
+        private const val WHITE = -0x1
+    }
 }

@@ -466,7 +466,22 @@ class LauncherActivity : Activity() {
         model.notice?.let { ui.postDelayed(hideNotice, if (it == announced) 6_000L else (it.length * 70L).coerceIn(1_500L, 5_000L)) } // longer words, and news about an update, take longer to read
         // the picture for what is playing is only looked for while Now playing is on screen
         model.art = if (model.screen == Screen.MUSIC) demoArt ?: io.github.durkimat.phoneguard.music.ArtLoader.want(this, model.music) { redraw() } else null
+        if (demoHome) fillDemoHome()
         lastInfo?.let { skin.render(model, it) }
+    }
+
+    /** Debug builds only: `--es pg_home_demo 1` fills every part of Home with made-up things, to check its spacing. */
+    private var demoHome = false
+    private fun fillDemoHome() {
+        val was = lastInfo ?: return
+        val now = System.currentTimeMillis()
+        val view = io.github.durkimat.phoneguard.core.DataView(5_200_000_000L, 10_000_000_000L, 10)
+        val badges = listOf(Badge(BadgeKind.WHATSAPP, 12), Badge(BadgeKind.SMS, 4), Badge(BadgeKind.MISSED, 1))
+        model.weather = WeatherData(14, 3, true, (0..11).map { WeatherHour(java.text.SimpleDateFormat("HH", java.util.Locale.UK).format(java.util.Date(now + it * 3_600_000L)) + ":00", 14, if (it > 2) 61 else 3, 1.2, 80) }, listOf(WeatherDay("2026-11-29", 61, 16, 9)), now)
+        model.badges = badges; model.dataView = view; model.setNowPages(listOf("music", "event"))
+        lastInfo = was.copy(dataView = view, badges = badges, alarmText = "07:00",
+            nowPlaying = io.github.durkimat.phoneguard.music.MusicInfo(true, "Spotify", "Paper Boats", "The Example Band", "", true, 60_000, 200_000, 40),
+            nextEvents = listOf(NextEvent("15:00", "Dentist")))
     }
 
     /** Draws now, and reads again whatever has changed (in the background). */
@@ -480,6 +495,7 @@ class LauncherActivity : Activity() {
             i.removeExtra("pg_update_demo"); val p = v.split(';')
             if (p.size == 5) io.github.durkimat.phoneguard.AppInstaller.debugRun(this, io.github.durkimat.phoneguard.core.AppCmd(p[0], "update", packageName, p[4], p[1], p[2], p[3].toLongOrNull() ?: 0))
         }
+        if (i.getStringExtra("pg_home_demo") != null) { i.removeExtra("pg_home_demo"); demoHome = true }
         i.getStringExtra("pg_art_demo")?.let { kind ->
             i.removeExtra("pg_art_demo")
             val logo = kind == "logo"

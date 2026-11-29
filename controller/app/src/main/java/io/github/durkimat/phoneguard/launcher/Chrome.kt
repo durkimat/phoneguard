@@ -21,6 +21,8 @@ interface Pen {
     fun measureBold(s: String, size: Float, role: Int = TEXT): Float
     fun ellipsize(s: String, room: Float, size: Float): String
     fun spectrum(c: Canvas, live: Boolean, u: Float)
+    /** The analyser laid over a picture: see-through bars from [l] to [r] standing on [bottom], on a shade that fades in behind them. */
+    fun spectrumOver(c: Canvas, live: Boolean, l: Float, r: Float, bottom: Float, shade: Int, bar: Int, peak: Int, u: Float)
 }
 
 const val DISPLAY = 0
@@ -40,10 +42,14 @@ interface Chrome {
     fun palette(m: LauncherModel): Triple<Int, Int, Int>? = null
     /** True when the chrome wants no ruled line under the status symbols. */
     fun barRule(): Boolean = false
+    /** The sheet behind a screen's content, drawn with the content so that it moves with it. */
+    fun sheet(pen: Pen, c: Canvas, m: LauncherModel, u: Float) {}
+    /** How far down this chrome moves what Home shows, between the status line and the keys (design pixels). */
+    val homeShift: Float get() = 0f
     /** Behind what Home shows. */
     fun homeBack(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, u: Float) {}
     /** The box round the chosen symbol on Home. True when the chrome drew it. */
-    fun focus(pen: Pen, c: Canvas, l: Float, t: Float, r: Float, b: Float, u: Float): Boolean = false
+    fun focus(pen: Pen, c: Canvas, target: LauncherModel.HomeTarget, u: Float): Boolean = false
     /** The back of a list row, chosen or not. True when the chrome drew it. */
     fun rowBack(pen: Pen, c: Canvas, top: Float, height: Float, selected: Boolean, u: Float): Boolean = false
     /** The main menu drawn the chrome's own way, all but the two keys' labels; [again] asks for another frame. */

@@ -2574,7 +2574,8 @@ class LauncherModel(
     }
 
     /** Where the clock sits on the home screen, for the keypad highlight and a touch. */
-    fun clockTarget(): HomeTarget { val y = clockY(homeTitled); return HomeTarget("clock", 50f, y - 100f, 430f, y + 12f) }
+    /** The clock with what goes with it, the alarm line and the date, in one box as wide as the others. */
+    fun clockTarget(): HomeTarget { val y = clockY(homeTitled); return HomeTarget("clock", 8f, y - 100f, 472f, maxOf(dateY(homeTitled, true), dateY(homeTitled, false)) + 11f) }
 
     fun openTimer(): Action { enter(Screen.TIMER); return Action.Redraw }
 

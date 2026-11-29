@@ -116,3 +116,22 @@ class WallCropTest {
         assertTrue(c.onKey(Key.RIGHT)); assertFalse(c.onKey(Key.DOWN))
     }
 }
+
+class HomeCardsTest {
+    @Test fun theBoxesOnHomeHaveOneGapBetweenThemAndFitBetweenTheBars() {
+        val boxes = HomeCards.inOrder.map { HomeCards.of(it) }
+        boxes.zipWithNext { above, below -> assertEquals(HomeCards.GAP, below.first - above.second, .01f) }
+        assertTrue(boxes.first().first >= 46f && boxes.last().second <= 576f - 8f) // room for the shift
+    }
+
+    @Test fun theWordsOverALargeCoverStayReadableOnAnyPicture() {
+        for (wall in listOf(-0x1, 0xFF000000.toInt(), 0xFFE3877A.toInt(), 0xFF2060D0.toInt())) {
+            val p = CalmPlan.make(IntArray(Glass.W * Glass.H) { wall })
+            for (under in listOf(-0x1, 0xFF000000.toInt())) {
+                val behind = Glass.mix(under, p.paper, CalmChrome.SCRIM_ALPHA / 255f)
+                val got = Glass.contrast(Glass.luminance(p.ink), Glass.luminance(behind))
+                assertTrue("$got", got >= 4.5)
+            }
+        }
+    }
+}

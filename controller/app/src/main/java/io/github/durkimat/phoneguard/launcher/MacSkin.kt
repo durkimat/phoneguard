@@ -48,7 +48,7 @@ class MacChrome : Chrome {
     }
     override fun scrollBar(pen: Pen, c: Canvas, first: Int, total: Int, visible: Int, u: Float) = pen.scroll(c, first, total, u)
     override fun nowPlaying(pen: Pen, c: Canvas, m: LauncherModel, u: Float): Boolean {
-        if (m.art != null && !m.spectrum) return false // with a picture, the shared picture layout is drawn in the window
+        if (m.art != null) return false // with a picture, the shared picture layout is drawn in the window
         pen.player(c, m, u); return true
     }
 
