@@ -54,3 +54,11 @@ in its lists but not the per-mode setting).
 Stage 5: the gallery, stickers, camera, calls, ringing alarms, the power menu, the lock cover and volume bar all take the wallpaper's colours
 (`calm/CalmColours.kt`, `launcher/OverlaySkins.kt`). Layouts are the same as in the other themes. A call or alarm that calm cards fails to draw is
 redrawn in Nokia.
+Stage 6: Now playing shows a picture in every theme. Spotify: Spotify's own cover, never recoloured or covered. Radio: the song's cover (MusicBrainz,
+then the Cover Art Archive), else the station's logo (radio-browser.info), else an icon; in Nokia and mono Mac, radio pictures are drawn in the
+theme's two colours. Rules in `music/ArtRules.kt`, fetching and keeping in `music/ArtLoader.kt` (only while Now playing is on screen; one search a
+second at most; "none" remembered for a week; a busy server retried later). **What leaves the phone:** the artist and song to musicbrainz.org, picture
+requests to coverartarchive.org (served from archive.org) and the logo's host, and the stream's address and station name to radio-browser.info.
+The requests name only a generic client. MusicBrainz asks clients to give a contact; none is given without the owner's say-so, and it may throttle.
+The lookup was checked from the build machine on 2026-11-29 (it answered "busy" some of the time); the emulator has no internet, so the pictures were
+checked on screen with made-up ones.

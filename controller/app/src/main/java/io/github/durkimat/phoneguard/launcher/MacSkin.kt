@@ -47,7 +47,10 @@ class MacChrome : Chrome {
         if (key.isNotEmpty() && (m.rowMarks.getOrNull(idx) ?: 0) == 0) text(c, key, 440f, top + 40f, 22f, u, align = Paint.Align.RIGHT, color = fg, role = LABEL)
     }
     override fun scrollBar(pen: Pen, c: Canvas, first: Int, total: Int, visible: Int, u: Float) = pen.scroll(c, first, total, u)
-    override fun nowPlaying(pen: Pen, c: Canvas, m: LauncherModel, u: Float): Boolean { pen.player(c, m, u); return true }
+    override fun nowPlaying(pen: Pen, c: Canvas, m: LauncherModel, u: Float): Boolean {
+        if (m.art != null && !m.spectrum) return false // with a picture, the shared picture layout is drawn in the window
+        pen.player(c, m, u); return true
+    }
 
     /** An alert box: shadow, ruled border, plain text. */
     override fun notice(pen: Pen, c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, u: Float): Boolean = callout(pen, c, x0, y0, x1, y1, u)

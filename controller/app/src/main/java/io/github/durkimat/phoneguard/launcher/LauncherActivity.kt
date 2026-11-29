@@ -379,7 +379,7 @@ class LauncherActivity : Activity() {
         val status = if (st.error.isNotEmpty()) st.error else if (connecting) "Connecting..." else ""
         // one mapping for every screen: the song is the title and the artist the artist (separate fields where the station gives them, else the stream's one text line unsplit as the title)
         return io.github.durkimat.phoneguard.music.MusicInfo(true, "Internet Radio", status.ifEmpty { st.song.ifEmpty { st.nowPlaying } }, if (status.isEmpty()) st.songArtist else "", "", st.playing || connecting,
-            if (st.playing) System.currentTimeMillis() - st.startedAt else 0L, 0L, io.github.durkimat.phoneguard.music.MusicController.volumePct(this), source = "radio", buffering = connecting, station = st.station)
+            if (st.playing) System.currentTimeMillis() - st.startedAt else 0L, 0L, io.github.durkimat.phoneguard.music.MusicController.volumePct(this), source = "radio", buffering = connecting, station = st.station, streamUrl = st.url)
     }
 
     /** What is playing, and each provider's state for the Music menu (0 idle, 1 paused, 2 playing), from what is already known (nothing is polled here). */
@@ -407,7 +407,7 @@ class LauncherActivity : Activity() {
         val name = ctxNames[p.context]
         if (p.context.isNotEmpty() && name == null && ctxNames.putIfAbsent(p.context, "") == null) Thread { ctxNames[p.context] = sp.contextName(this, p.context) }.start()
         val from = if (!name.isNullOrEmpty() && kind in setOf("playlist", "artist")) kind.replaceFirstChar { it.uppercase() } + ": " + name else ""
-        return io.github.durkimat.phoneguard.music.MusicInfo(true, "Spotify", p.title, p.artist, p.album, p.playing, p.position(now), p.durationMs, if (mine) local.volumePct else p.volume, p.deviceName, mine, p.shuffle, p.repeat, from)
+        return io.github.durkimat.phoneguard.music.MusicInfo(true, "Spotify", p.title, p.artist, p.album, p.playing, p.position(now), p.durationMs, if (mine) local.volumePct else p.volume, p.deviceName, mine, p.shuffle, p.repeat, from, artUrl = p.image, art = if (mine && p.image.isEmpty()) local.art else null)
     }
     /** The Wi-Fi symbol follows the connection as it comes and goes. */
     private val netWatch = object : android.net.ConnectivityManager.NetworkCallback() {
@@ -464,17 +464,31 @@ class LauncherActivity : Activity() {
         ui.removeCallbacks(hideNotice)
         scheduleGame()
         model.notice?.let { ui.postDelayed(hideNotice, if (it == announced) 6_000L else (it.length * 70L).coerceIn(1_500L, 5_000L)) } // longer words, and news about an update, take longer to read
+        // the picture for what is playing is only looked for while Now playing is on screen
+        model.art = if (model.screen == Screen.MUSIC) demoArt ?: io.github.durkimat.phoneguard.music.ArtLoader.want(this, model.music) { redraw() } else null
         lastInfo?.let { skin.render(model, it) }
     }
 
     /** Draws now, and reads again whatever has changed (in the background). */
     /** Debug builds only: the made-up Navigate journey and dot (see WhereDemo). The dot is kept and put back on every redraw, so nothing else can clear it. */
     private var demoDot: Triple<Double?, Double?, Float?>? = null
+    /** Debug builds only: `--es pg_art_demo cover|spotify|logo` shows a made-up picture on Now playing (the emulator has no internet). */
+    private var demoArt: io.github.durkimat.phoneguard.music.Art? = null
     private fun debugExtras(i: Intent?) {
         i ?: return
         i.getStringExtra("pg_update_demo")?.let { v -> // "id;address;sha256;size;name"
             i.removeExtra("pg_update_demo"); val p = v.split(';')
             if (p.size == 5) io.github.durkimat.phoneguard.AppInstaller.debugRun(this, io.github.durkimat.phoneguard.core.AppCmd(p[0], "update", packageName, p[4], p[1], p[2], p[3].toLongOrNull() ?: 0))
+        }
+        i.getStringExtra("pg_art_demo")?.let { kind ->
+            i.removeExtra("pg_art_demo")
+            val logo = kind == "logo"
+            val b = android.graphics.Bitmap.createBitmap(300, if (logo) 140 else 300, android.graphics.Bitmap.Config.ARGB_8888)
+            val cv = android.graphics.Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            if (!logo) { p.shader = android.graphics.LinearGradient(0f, 0f, 300f, 300f, 0xFFF3A05A.toInt(), 0xFF2E3F8F.toInt(), android.graphics.Shader.TileMode.CLAMP); cv.drawRect(0f, 0f, 300f, 300f, p); p.shader = null; p.color = 0xFFFFE8C2.toInt(); cv.drawCircle(196f, 112f, 58f, p) }
+            p.color = if (logo) 0xFFB01030.toInt() else -1; p.textSize = if (logo) 40f else 34f; p.isFakeBoldText = true; p.textAlign = android.graphics.Paint.Align.CENTER
+            cv.drawText(if (logo) "HARBOUR FM" else "PAPER BOATS", 150f, if (logo) 92f else 262f, p)
+            demoArt = io.github.durkimat.phoneguard.music.Art(b, when (kind) { "spotify" -> io.github.durkimat.phoneguard.music.ArtKind.SPOTIFY; "logo" -> io.github.durkimat.phoneguard.music.ArtKind.LOGO; else -> io.github.durkimat.phoneguard.music.ArtKind.COVER })
         }
         if (i.getStringExtra("pg_wa_demo") != null) { i.removeExtra("pg_wa_demo"); WhatsApp.loadDemo(this); invalidate(D.WA or D.INFO) }
         i.getStringExtra("pg_wa_revoke")?.let { i.removeExtra("pg_wa_revoke"); WhatsApp.revoke(this, "gdemo", it); invalidate(D.WA or D.INFO) }

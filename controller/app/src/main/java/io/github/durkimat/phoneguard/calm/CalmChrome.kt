@@ -251,9 +251,13 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
     /** The player: the cover as it is (a picture of a note until there is one), and a panel of glass with the words and progress. */
     override fun nowPlaying(pen: Pen, c: Canvas, m: LauncherModel, u: Float): Boolean {
         val mu = m.music; val radio = m.provider == Provider.RADIO
-        glass(c, look?.menuGlass, 118f, 106f, 362f, 350f, 14f, u)
-        if (m.spectrum) { c.save(); c.translate(0f, -92f * u); pen.spectrum(c, mu.playing && mu.thisPhone, u); c.restore() }
-        else CalmIcons.draw(c, if (radio) "radio" else "music", 180f * u, 168f * u, 120f * u, pen.ink, 3f)
+        val art = m.art.takeIf { !m.spectrum }
+        if (art != null) io.github.durkimat.phoneguard.music.ArtDraw.draw(c, art.bitmap, art.kind == io.github.durkimat.phoneguard.music.ArtKind.LOGO, 118f * u, 106f * u, 362f * u, 350f * u, 10f * u)
+        else {
+            glass(c, look?.menuGlass, 118f, 106f, 362f, 350f, 14f, u)
+            if (m.spectrum) { c.save(); c.translate(0f, -92f * u); pen.spectrum(c, mu.playing && mu.thisPhone, u); c.restore() }
+            else CalmIcons.draw(c, if (radio) "radio" else "music", 180f * u, 168f * u, 120f * u, pen.ink, 3f)
+        }
         glass(c, look?.menuGlass, 12f, 362f, 468f, 570f, 22f, u)
         val name = mu.title.ifEmpty { if (radio && mu.station.isNotEmpty()) mu.station else "(no title)" }
         pen.marquee(c, name, 30f, 404f, 34f, 420f, u, bold = true, center = true)
@@ -279,7 +283,8 @@ class CalmChrome(private val lookFor: (LauncherModel) -> CalmLook?) : Chrome {
         else { c.drawRect(229f * u, 527f * u, 237f * u, 555f * u, solid); c.drawRect(245f * u, 527f * u, 253f * u, 555f * u, solid) }
         val on = listOfNotNull("shuffle".takeIf { !radio && mu.shuffle }, when { radio -> null; mu.repeat == "context" -> "repeat all"; mu.repeat == "track" -> "repeat one"; else -> null },
             m.sleepLabel.takeIf { it.isNotEmpty() }?.let { "sleep $it" })
-        if (on.isNotEmpty()) { glass(c, look?.menuGlass, 118f, 316f, 362f, 346f, 14f, u, false); pen.text(c, pen.ellipsize(on.joinToString("  "), 232f, 20f), 240f, 338f, 20f, u, align = Paint.Align.CENTER) }
+        // what is switched on goes beside the title: nothing sits over a cover
+        if (on.isNotEmpty()) pen.text(c, pen.ellipsize(on.joinToString("  "), 160f, 19f), 466f, 84f, 19f, u, align = Paint.Align.RIGHT)
         return true
     }
 

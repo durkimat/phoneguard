@@ -628,6 +628,46 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             for ((gx, gy) in listOf(8f to 16f, 16f to 16f, 24f to 16f, 8f to 23f, 16f to 23f)) c.drawRect((x0 + gx) * u, (y0 + gy) * u, (x0 + gx + 5f) * u, (y0 + gy + 4f) * u, fill)
         }
 
+        private var dots: Pair<android.graphics.Bitmap, android.graphics.Bitmap>? = null
+        private var dotsColours = 0L
+        /** A radio picture in the theme's own two colours (as the camera draws photos), made once for each picture. */
+        private fun inDots(b: android.graphics.Bitmap): android.graphics.Bitmap {
+            val colours = (lcd.toLong() shl 32) or (ink.toLong() and 0xFFFFFFFFL)
+            dots?.let { if (it.first === b && dotsColours == colours) return it.second }
+            val made = io.github.durkimat.phoneguard.gallery.Pictures.ditheredToFit(b, 100, 100, lcd, ink)
+            dots = b to made; dotsColours = colours
+            return made
+        }
+
+        /** Now playing with a picture: the picture at the top, the words and progress under it. Spotify's cover is left as it is. */
+        private fun artPlayer(c: Canvas, m: LauncherModel, art: io.github.durkimat.phoneguard.music.Art, u: Float) {
+            val mu = m.music; val radio = m.provider == Provider.RADIO
+            val spotify = art.kind == io.github.durkimat.phoneguard.music.ArtKind.SPOTIFY
+            if (spotify || (m.stripedTopBar || m.homeTitled) && style.colour != "mono")
+                io.github.durkimat.phoneguard.music.ArtDraw.draw(c, art.bitmap, art.kind == io.github.durkimat.phoneguard.music.ArtKind.LOGO, 135f * u, 112f * u, 345f * u, 322f * u, 8f * u)
+            else {
+                val d = inDots(art.bitmap)
+                val k = minOf(210f / d.width, 210f / d.height); val w = d.width * k; val h = d.height * k
+                c.drawBitmap(d, null, RectF((240 - w / 2) * u, (217 - h / 2) * u, (240 + w / 2) * u, (217 + h / 2) * u), null)
+            }
+            marquee(c, mu.title.ifEmpty { if (radio && mu.station.isNotEmpty()) mu.station else "(no title)" }, 20f, 366f, 36f, 440f, u, bold = true, center = true)
+            marquee(c, mu.artist, 20f, 406f, 28f, 440f, u, center = true)
+            val sub = if (radio) mu.station + (if (m.radioIndex >= 0) ", preset " + (m.radioIndex + 1) else "") else mu.from.ifEmpty { if (!mu.thisPhone && mu.device.isNotEmpty()) "on " + mu.device else mu.album }
+            marquee(c, sub, 20f, 440f, 22f, 440f, u, center = true)
+            if (!radio) {
+                stroke.strokeWidth = 2 * u; c.drawRect(20 * u, 458 * u, 460 * u, 474 * u, stroke)
+                if (mu.durationMs > 0) c.drawRect(23 * u, 461 * u, (23 + 434f * (mu.positionMs.toFloat() / mu.durationMs).coerceIn(0f, 1f)) * u, 471 * u, fill)
+            }
+            val clock = io.github.durkimat.phoneguard.music.MusicInfo
+            text(c, clock.clock(mu.positionMs), 20f, 508f, 26f, u)
+            text(c, if (radio) "LIVE" else if (mu.durationMs > 0) clock.clock(mu.durationMs) else "", 460f, 508f, 26f, u, align = Paint.Align.RIGHT)
+            if (mu.playing) { c.drawRect(226 * u, 486 * u, 236 * u, 516 * u, fill); c.drawRect(246 * u, 486 * u, 256 * u, 516 * u, fill) }
+            else { val t = android.graphics.Path().apply { moveTo(227f * u, 484f * u); lineTo(257f * u, 501f * u); lineTo(227f * u, 518f * u); close() }; c.drawPath(t, fill) }
+            val on = listOfNotNull("shuffle".takeIf { !radio && mu.shuffle }, when { radio -> null; mu.repeat == "context" -> "repeat all"; mu.repeat == "track" -> "repeat one"; else -> null },
+                m.sleepLabel.takeIf { it.isNotEmpty() }?.let { "sleep $it" })
+            if (on.isNotEmpty()) text(c, on.joinToString("   "), 240f, 560f, 22f, u, align = Paint.Align.CENTER)
+        }
+
         private fun musicScreen(c: Canvas, m: LauncherModel, u: Float) {
             titleBar(c, m.title, u)
             val mu = m.music
@@ -641,6 +681,8 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 if (other != null) text(c, if (radio) "OK picks a station" else if (m.spSignedIn) "OK picks a playlist" else "", 240f, 316f, 24f, u, align = Paint.Align.CENTER)
             } else if (chrome.nowPlaying(this, c, m, u)) {
                 // the chrome drew the whole player
+            } else if (m.art != null && !m.spectrum) {
+                artPlayer(c, m, m.art!!, u)
             } else {
                 if (radio) text(c, fit(mu.station.ifEmpty { "Internet Radio" } + (if (m.radioIndex >= 0) "  " + (m.radioIndex + 1) else ""), if (m.sleepLabel.isNotEmpty()) 330f else 440f, 24f), 20f, 134f, 24f, u)
                 else if (mu.device.isNotEmpty()) text(c, if (mu.thisPhone) "Playing here" else ellipsize("on " + mu.device, 440f, 24f), 20f, 134f, 24f, u)

@@ -444,6 +444,8 @@ class LauncherModel(
     /** The home screen sits under a Mac title bar, so what is on it starts lower. */
     val homeTitled: Boolean get() = Themes.byId(theme).skin == "mac" && !stripedTopBar
     private var choiceKey = ""
+    /** The picture for what is playing, when there is one (Now playing only). */
+    var art: io.github.durkimat.phoneguard.music.Art? = null
     /** The parent's setting for the mode in force: a plain wallpaper, whatever was chosen. */
     var plainWall = false
     /** The wallpaper calm cards shows. */

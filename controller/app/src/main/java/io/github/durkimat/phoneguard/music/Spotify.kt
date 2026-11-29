@@ -23,7 +23,7 @@ data class SpPlayer(
     val title: String, val artist: String, val album: String, val positionMs: Long, val durationMs: Long, val at: Long,
     val shuffle: Boolean, val repeat: String,
     /** What it is playing from, as a Spotify address (a playlist, album or artist), or empty. */
-    val context: String = "",
+    val context: String = "", val image: String = "",
 ) {
     /** Where the track is now: the last report plus the time since, while it is playing. */
     fun position(now: Long): Long = if (playing && durationMs > 0) (positionMs + (now - at)).coerceIn(0, durationMs) else positionMs
@@ -150,6 +150,7 @@ object Spotify {
             item?.optString("name").orEmpty(), (0 until (artists?.length() ?: 0)).joinToString(", ") { artists!!.getJSONObject(it).optString("name") },
             item?.optJSONObject("album")?.optString("name").orEmpty(), j.optLong("progress_ms"), item?.optLong("duration_ms") ?: 0L, System.currentTimeMillis(),
             j.optBoolean("shuffle_state"), j.optString("repeat_state", "off"), j.optJSONObject("context")?.optString("uri").orEmpty(),
+            ArtRules.spotifyImage(item?.optJSONObject("album")?.optJSONArray("images")),
         )
     }
 

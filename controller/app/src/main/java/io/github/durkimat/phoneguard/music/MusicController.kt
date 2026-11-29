@@ -21,6 +21,10 @@ data class MusicInfo(
     val source: String = "", val buffering: Boolean = false,
     /** The radio station's name ("Magic"); empty for Spotify and the phone's own player. For a radio, `title` is the song (or the stream's one text line when the station gives no separate fields) and `artist` the artist when known. */
     val station: String = "",
+    /** The radio stream's address, to find the station's logo. */
+    val streamUrl: String = "",
+    /** The cover: an address from Spotify's account service, or the picture the app playing on this phone hands over. */
+    val artUrl: String = "", val art: android.graphics.Bitmap? = null,
 ) {
     companion object {
         val NONE = MusicInfo(false, "", "", "", "", false, 0, 0, 0)
@@ -68,6 +72,8 @@ object MusicController {
             artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: "",
             album = md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: "",
             playing = playing, positionMs = if (dur > 0) pos.coerceIn(0, dur) else pos.coerceAtLeast(0), durationMs = dur, volumePct = volumePct(c),
+            // only Spotify's own picture is shown: another player's may be anything
+            art = if (mc.packageName == SPOTIFY) md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART) else null,
         )
     }
 
