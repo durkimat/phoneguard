@@ -124,6 +124,8 @@ const val ACT_BOX_BOTTOM = 544f
 const val ACT_TAP_TOP = 480f
 const val ACT_TAP_BOTTOM = 556f
 const val NOW_SLIDE_MS = 300L
+/** How many lines of the keys help fit on the screen. */
+const val KEYHELP_LINES = 12
 const val GRID_COLS = 3
 /** Rows of tiles on screen at once; more rows scroll vertically. */
 const val GRID_ROWS = 3
@@ -1016,7 +1018,12 @@ class LauncherModel(
         Screen.POWERMENU -> powerMenuKey(key, digit)
         Screen.EXTRAS -> extrasKey(key)
         Screen.PHONEMENU -> phoneMenuKey(key)
-        Screen.KEYHELP -> move(key, keyHelpLines.size) ?: when (key) { Key.END -> { goHome(); Action.Redraw }; Key.OK, Key.SOFT_RIGHT -> { leave(); Action.Redraw }; else -> Action.None }
+        Screen.KEYHELP -> when (key) { // [selected] is the first line shown: it scrolls, and stops at each end
+            Key.UP, Key.DOWN -> { selected = (selected + if (key == Key.UP) -1 else 1).coerceIn(0, (keyHelpLines.size - KEYHELP_LINES).coerceAtLeast(0)); Action.Redraw }
+            Key.END -> { goHome(); Action.Redraw }
+            Key.OK, Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+            else -> Action.None
+        }
         Screen.SPMARKS -> move(key, 5) ?: when (key) { Key.END -> { goHome(); Action.Redraw }; Key.OK, Key.SOFT_LEFT, Key.SOFT_RIGHT -> { leave(); Action.Redraw }; else -> Action.None }
         Screen.MAILBOX -> mailBoxKey(key)
         Screen.MAILLIST -> mailListKey(key)

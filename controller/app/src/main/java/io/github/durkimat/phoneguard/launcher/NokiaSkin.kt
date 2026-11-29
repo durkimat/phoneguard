@@ -147,6 +147,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 Screen.WHEREMAP -> whereMap(c, m, u)
                 Screen.CALC -> calc(c, m, u)
                 Screen.GAMEHELP -> gameHelp(c, m, u)
+                Screen.KEYHELP -> keysHelp(c, m, u)
                 Screen.SNAKE -> snake(c, m, u)
                 Screen.PAIRS -> pairs(c, m, u)
                 Screen.SHOOTER -> shooter(c, m, u)
@@ -1296,6 +1297,20 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             }
             text(c, "Score ${g.score}", 16f, 556f, 26f, u, bold = true)
             text(c, "Best ${m.snakeBest}", 464f, 556f, 26f, u, align = Paint.Align.RIGHT)
+            softKeys(c, m.softKeys.first, m.softKeys.second, u)
+        }
+
+        /** The keys help: a plain page of lines (nothing on it is chosen), moved a line at a time with Up and Down. */
+        private fun keysHelp(c: Canvas, m: LauncherModel, u: Float) {
+            titleBar(c, m.title, u)
+            val rows = m.rows
+            rows.drop(m.selected).take(KEYHELP_LINES).forEachIndexed { n, line -> text(c, line, 20f, 148f + n * 36f, 26f, u) }
+            if (rows.size > KEYHELP_LINES) { // a thin bar on the right edge says there is more
+                val span = KEYHELP_LINES * 36f; val thumb = span * KEYHELP_LINES / rows.size
+                val top = 124f + (span - thumb) * m.selected / (rows.size - KEYHELP_LINES)
+                c.drawRect(474f * u, top * u, 478f * u, (top + thumb) * u, fill)
+                chrome.scrollBar(this, c, m.selected, rows.size, KEYHELP_LINES, u)
+            }
             softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }
 
