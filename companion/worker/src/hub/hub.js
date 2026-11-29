@@ -129,7 +129,7 @@ export function validateChild(ch, nowMs, options = null) {
     if ("radios_sleep" in m && typeof m.radios_sleep !== "boolean") fail(`mode '${mid}': radios_sleep must be true or false`);
     if (!intIn(m.radios_after_sec ?? 60, 30, 3600)) fail(`mode '${mid}' needs a radio delay between 30 seconds and an hour`);
     if ("data_widget" in m && typeof m.data_widget !== "boolean") fail(`mode '${mid}': data_widget must be true or false`);
-    for (const k of ["voice_typing", "voice_cmds", "where_to", "alarms"]) if (k in m && typeof m[k] !== "boolean") fail(`mode '${mid}': ${k} must be true or false`);
+    for (const k of ["voice_typing", "voice_cmds", "where_to", "alarms", "plain_wall"]) if (k in m && typeof m[k] !== "boolean") fail(`mode '${mid}': ${k} must be true or false`);
     if (!S.RADIO_MODES.includes(m.radio ?? "any")) fail(`mode '${mid}' has an unknown radio setting '${m.radio}'`);
     if (!S.NOTE_MODES.includes(m.notes ?? "show")) fail(`mode '${mid}' has an unknown notifications setting '${m.notes}'`);
     if (!S.LOC_MODES.includes(m.location ?? "off")) fail(`mode '${mid}' has an unknown location setting '${m.location}'`);

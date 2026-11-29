@@ -22,8 +22,12 @@ class PowerMenuActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         // before the first unlock only device-protected storage can be read: the look then falls back to the defaults, but the menu still works
         val look = try { Look.current(this) } catch (e: Exception) { null }
-        if (look != null) { model.theme = look.theme; model.font = look.font; model.accent = look.accent }
-        skin = if (look?.skin == "mac") MacSkin() else NokiaSkin()
+        if (look != null) { model.theme = look.theme; model.font = look.font; model.accent = look.accent; model.style = look.style }
+        skin = when (look?.skin) {
+            "mac" -> MacSkin()
+            "calm" -> CalmSkin { m -> io.github.durkimat.phoneguard.calm.CalmState.want(this, io.github.durkimat.phoneguard.calm.Walls.safe(this, m.wallId), m.style.calmAccent) { draw() } }.also { s -> s.onBroken = { _ -> finish() } }
+            else -> NokiaSkin()
+        }
         setContentView(skin.create(this))
         model.openPowerMenu()
         draw()

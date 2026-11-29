@@ -17,6 +17,9 @@ object Walls {
     fun photoFile(c: Context): File = File(c.createDeviceProtectedStorageContext().filesDir, "calm-wall.jpg")
     fun photoThere(c: Context): Boolean = photoFile(c).length() > 0
 
+    /** A photo that is not there is stood in for by a drawn picture. */
+    fun safe(c: Context, id: String): String = if (id == "photo" && !photoThere(c)) "dusk" else id
+
     /** A name that changes when the picture would: the photo's changes with the file. */
     fun key(c: Context, id: String): String = if (id == "photo") "photo:" + photoFile(c).lastModified() else id
 

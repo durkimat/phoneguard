@@ -36,6 +36,18 @@ data class RowStyle(val prefix: String, val icon: MenuItem?, val tx: Float, val 
  * so a new chrome only says what is different.
  */
 interface Chrome {
+    /** The theme's colours as (paper, ink, accent), for a chrome that works them out itself; null: the theme's own. */
+    fun palette(m: LauncherModel): Triple<Int, Int, Int>? = null
+    /** True when the chrome wants no ruled line under the status symbols. */
+    fun barRule(): Boolean = false
+    /** Behind what Home shows. */
+    fun homeBack(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, u: Float) {}
+    /** The box round the chosen symbol on Home. True when the chrome drew it. */
+    fun focus(pen: Pen, c: Canvas, l: Float, t: Float, r: Float, b: Float, u: Float): Boolean = false
+    /** The back of a list row, chosen or not. True when the chrome drew it. */
+    fun rowBack(pen: Pen, c: Canvas, top: Float, height: Float, selected: Boolean, u: Float): Boolean = false
+    /** The main menu drawn the chrome's own way, all but the two keys' labels; [again] asks for another frame. */
+    fun mainMenu(pen: Pen, c: Canvas, m: LauncherModel, i: HomeInfo, u: Float, again: () -> Unit): Boolean = false
     /** Behind everything, before the status symbols. */
     fun background(pen: Pen, c: Canvas, t: Theme, m: LauncherModel, u: Float) {}
     /** Called before and after the screen's own content (a chrome that frames a window clips to it in between). */
@@ -58,6 +70,8 @@ interface Chrome {
     fun notice(pen: Pen, c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, u: Float): Boolean = false
     /** A boxed message (a banner, the call-ended panel). True when the chrome drew the box, and the text goes on it in the plain ink colour. */
     fun callout(pen: Pen, c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, u: Float): Boolean = false
+    /** How round the corners of the pop-up's parts are (0: square). */
+    val corner: Float get() = 0f
     /** How far grid tiles step in from their cell edge. */
     val gridInset: Float get() = 3f
 }

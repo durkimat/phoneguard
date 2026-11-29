@@ -176,7 +176,7 @@ def build_config(child: dict, now_ms: int, options: dict | None = None) -> dict:
 
 
 # The phone's look: what a parent may choose (the ids are the phone's own: Themes, Fonts and MenuStyles in the launcher).
-LOOK_THEMES = ("green", "grey", "amber", "orange", "mac", "macdark")
+LOOK_THEMES = ("green", "grey", "amber", "orange", "mac", "macdark", "calm")
 LOOK_FONTS = ("mono", "sans", "vt323", "pixelify", "inst", "inter", "silk", "dot", "j15", "j10", "tiny", "micro", "hand", "doto", "bit", "ps2p", "bench", "jac", "sixty")
 LOOK_MENUS = ("list", "grid", "text")
 LOOK_OPTS = {

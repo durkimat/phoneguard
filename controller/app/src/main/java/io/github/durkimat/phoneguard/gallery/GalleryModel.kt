@@ -22,6 +22,8 @@ sealed class GAction {
     /** A different picture is on show in the viewer: the activity loads it. */
     object ShowItem : GAction()
     data class Play(val item: GItem) : GAction()
+    /** While [GalleryModel.picking]: this picture was chosen. */
+    data class Pick(val item: GItem) : GAction()
     object Exit : GAction()
     object Home : GAction()
 }
@@ -31,6 +33,8 @@ sealed class GAction {
  * photos folder ("Camera") when there is one and on everything otherwise. The activity carries out the actions and loads the pictures.
  */
 class GalleryModel(val cols: Int = COLS, val visibleRows: Int = ROWS) {
+    /** Choosing a picture (for the wallpaper): OK on the grid picks it, and videos cannot be picked. */
+    var picking = false
     companion object {
         const val COLS = 3
         const val ROWS = 3
@@ -127,6 +131,7 @@ class GalleryModel(val cols: Int = COLS, val visibleRows: Int = ROWS) {
         return when {
             d != null -> { sel = GridNav.move(sel, items.size, cols, d); scroll(); GAction.Redraw }
             key == Key.STAR || key == Key.POUND -> { sel = GridNav.page(sel, items.size, cols, visibleRows, key == Key.POUND); scroll(); GAction.Redraw }
+            picking && (isOk(key, digit) || key == Key.DIGIT && digit == 5) -> current?.takeIf { !it.video }?.let { GAction.Pick(it) } ?: GAction.None
             isOk(key, digit) -> if (items.isEmpty()) GAction.None else { view = GView.VIEWER; GAction.ShowItem }
             key == Key.SOFT_LEFT -> { view = GView.FOLDERS; folderSel = albumIndex; GAction.Redraw }
             key == Key.DIGIT && digit == 1 -> { colour = !colour; GAction.Redraw }

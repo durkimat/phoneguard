@@ -444,6 +444,10 @@ class LauncherModel(
     /** The home screen sits under a Mac title bar, so what is on it starts lower. */
     val homeTitled: Boolean get() = Themes.byId(theme).skin == "mac" && !stripedTopBar
     private var choiceKey = ""
+    /** The parent's setting for the mode in force: a plain wallpaper, whatever was chosen. */
+    var plainWall = false
+    /** The wallpaper calm cards shows. */
+    val wallId: String get() = if (plainWall) CalmChoices.PLAIN else style.calmWall
     /** Whether a photo has been set up as a wallpaper (the activity knows). */
     var wallPhotoThere = false
 
@@ -3684,6 +3688,8 @@ data class HomeInfo(
     val data: Int = -1,
     /** The SIM's mobile data (null when there is no plan, no SIM, or the mode hides it). */
     val dataView: io.github.durkimat.phoneguard.core.DataView? = null,
+    /** The mode in force wants a plain wallpaper. */
+    val plainWall: Boolean = false,
     /** What is playing (or paused), for the home screen's one-line Now playing; null when nothing is, or the mode has no music. */
     val nowPlaying: io.github.durkimat.phoneguard.music.MusicInfo? = null,
     /** An alarm is switched on: a small bell shows in the top bar. */

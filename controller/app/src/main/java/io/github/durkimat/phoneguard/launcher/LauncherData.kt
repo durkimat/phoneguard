@@ -216,6 +216,7 @@ object LauncherData {
             softLeft = "Menu",
             softRight = "Contacts",
             nextEvents = if (eff.nowStrip) nextUp(c, now) else emptyList(),
+            plainWall = cfg != null && Engine.modeDef(cfg, eff.modeId).plainWall,
             musicOn = musicShown(c) && musicPlaying(c),
             wifi = wifiState(c),
             bt = bluetoothState(c),

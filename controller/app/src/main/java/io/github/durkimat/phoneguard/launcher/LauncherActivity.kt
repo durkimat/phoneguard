@@ -46,7 +46,42 @@ class LauncherActivity : Activity() {
         fun dictate(text: String): Boolean { val a = current ?: return false; if (!dictationTargetOpen()) return false; a.ui.post { a.model.voiceInsert(text); a.invalidate(D.SCREEN); a.refresh() }; return true }
     }
 
-    private fun newSkin(kind: String): PaintedSkin = (if (kind == "mac") MacSkin() else NokiaSkin()).also { s -> s.onTap = { x, y -> perform(model.tap(x, y)) } }
+    private fun newSkin(kind: String): PaintedSkin = when (kind) {
+        "mac" -> MacSkin()
+        "calm" -> CalmSkin { m -> io.github.durkimat.phoneguard.calm.CalmState.want(this, m.wallId, m.style.calmAccent) { applyBarColour(); redraw() } }.also { s -> s.onBroken = { e -> calmFailed(e) } }
+        else -> NokiaSkin()
+    }.also { s -> s.onTap = { x, y -> perform(model.tap(x, y)) } }
+
+    // ---- calm cards' way back to Nokia (see CalmGuard)
+
+    private fun calmGuard(): io.github.durkimat.phoneguard.calm.CalmGuard {
+        val p = prefs()
+        return io.github.durkimat.phoneguard.calm.CalmGuard(p.getString("calm_guard_version", "") ?: "", p.getInt("calm_guard_strikes", 0)).forVersion(io.github.durkimat.phoneguard.BuildConfig.VERSION_NAME)
+    }
+
+    @android.annotation.SuppressLint("ApplySharedPref") // written before anything that could take the process down
+    private fun keepGuard(g: io.github.durkimat.phoneguard.calm.CalmGuard) { prefs().edit().putString("calm_guard_version", g.version).putInt("calm_guard_strikes", g.strikes).commit() }
+
+    private var calmStarted = false
+    private val calmHealthy = Runnable { if (skinKind == "calm") keepGuard(calmGuard().healthy()) }
+
+    /** The theme to show for a chosen one: calm cards stands down to Nokia if it has been going wrong. The choice itself is kept. */
+    private fun usable(theme: String): String {
+        if (Themes.byId(theme).skin != "calm") return theme
+        var g = calmGuard()
+        if (!calmStarted && !g.blocked) {
+            calmStarted = true; g = g.started(); keepGuard(g)
+            if (!g.blocked) ui.postDelayed(calmHealthy, io.github.durkimat.phoneguard.calm.CalmGuard.HEALTHY_AFTER_MS)
+        }
+        return if (g.blocked) Themes.DEFAULT else theme
+    }
+
+    private fun calmFailed(e: Throwable) {
+        if (skinKind != "calm") return
+        Log.log(this, "calm: stood down after ${e.javaClass.simpleName} at ${e.stackTrace.firstOrNull()}")
+        ui.removeCallbacks(calmHealthy)
+        keepGuard(calmGuard().failed()); applyLook(); model.notify("Calm cards had a problem, so Nokia is showing"); refresh()
+    }
     private var skinKind = "nokia"
     private var skin: PaintedSkin = newSkin(skinKind)
     private var contentSet = false
@@ -62,6 +97,7 @@ class LauncherActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        io.github.durkimat.phoneguard.calm.CalmState.onFailed = { e -> calmFailed(e) }
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         // if a swipe from the top does reveal the system bar, let it wear the theme's colours instead of a dark strip
@@ -141,6 +177,7 @@ class LauncherActivity : Activity() {
         // by name (the Home and hang-up keys, see onNewIntent). Two documented exceptions go Home here: the mode changed while we
         // were hidden (the screen we were on may not be allowed now), and the left key pressed in another app (it means "our menu").
         if (wasStopped) { if (modeNow() != modeWhenLeft || leftKeyPending) model.goHome(); wasStopped = false }
+        applyLook() // a wallpaper may have been chosen while another screen was in front
         takePicked()
         showAnnouncementNow()
         model.stickersAvailable = !assets.list("stickers").isNullOrEmpty()
@@ -207,9 +244,12 @@ class LauncherActivity : Activity() {
         val parent = io.github.durkimat.phoneguard.Store.config(this)?.look
         val l = Look.resolve(Look.own(this), parent)
         lockedLook = Look.locked(parent)
-        model.theme = l.theme; model.font = l.font; model.menuStyle = l.menuStyle; model.accent = l.accent; model.style = l.style
-        if (l.skin != skinKind) {
-            skinKind = l.skin; skin = newSkin(skinKind)
+        val theme = usable(l.theme)
+        model.theme = theme; model.font = l.font; model.menuStyle = l.menuStyle; model.accent = l.accent; model.style = l.style
+        model.wallPhotoThere = io.github.durkimat.phoneguard.calm.Walls.photoThere(this)
+        val wanted = Themes.byId(theme).skin
+        if (wanted != skinKind) {
+            skinKind = wanted; skin = newSkin(skinKind)
             if (contentSet) { setContentView(skin.create(this)); lastInfo?.let { skin.render(model, it) } }
         }
         applyBarColour()
@@ -217,8 +257,9 @@ class LauncherActivity : Activity() {
 
     private fun applyBarColour() {
         val t = Themes.byId(model.theme)
-        window.statusBarColor = t.lcd; window.navigationBarColor = t.lcd
-        window.decorView.systemUiVisibility = if (android.graphics.Color.luminance(t.lcd) > 0.5f) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0
+        val paper = (if (t.skin == "calm") io.github.durkimat.phoneguard.calm.CalmState.ready?.plan?.paper else null) ?: t.lcd
+        window.statusBarColor = paper; window.navigationBarColor = paper
+        window.decorView.systemUiVisibility = if (android.graphics.Color.luminance(paper) > 0.5f) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0
     }
 
     /** The choice was saved, but a parent is holding that setting, so say why the screen did not change. */
@@ -701,7 +742,7 @@ class LauncherActivity : Activity() {
             model.radioNames = r.radioNames; model.radioMode = r.radioMode
             model.playingProvider = r.playingProvider; model.provStatus = r.provStatus
             model.waCode = if (model.screen == Screen.WAPAIR && r.waLinked) null else r.waCode
-            model.badges = it.badges; model.musicOn = it.musicOn; model.setNowPages(listOfNotNull("music".takeIf { _ -> it.nowPlaying != null }, "event".takeIf { _ -> it.nextEvents.isNotEmpty() })); model.dataView = it.dataView; model.wifiShown = it.wifi >= 0; model.btShown = it.bt >= 0; model.dataShown = it.data >= 0
+            model.badges = it.badges; model.musicOn = it.musicOn; model.setNowPages(listOfNotNull("music".takeIf { _ -> it.nowPlaying != null }, "event".takeIf { _ -> it.nextEvents.isNotEmpty() })); model.dataView = it.dataView; model.plainWall = it.plainWall; model.wifiShown = it.wifi >= 0; model.btShown = it.bt >= 0; model.dataShown = it.data >= 0
             model.connWifi = it.wifi; model.connBt = it.bt; model.connData = it.data; model.batteryPct = it.batteryPct; model.noSim = it.signalBars < 0
             lastInfo = it; ui.removeCallbacks(homeTick); if (it.timerEndAt > 0) ui.post(homeTick)
         }
@@ -757,6 +798,7 @@ class LauncherActivity : Activity() {
             return true
         }
         val k = key(ev.keyCode) ?: return super.dispatchKeyEvent(ev)
+        if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) skin.finishMotion()
         // a key UP acts only if its DOWN came on the screen that is showing now (see DownGate): Back is handled on DOWN, so its UP lands on the next screen
         val upOk = when {
             ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0 -> { downGate.down(ev.keyCode, model.screen); true }
@@ -901,6 +943,7 @@ class LauncherActivity : Activity() {
                 try { startActivity(packageManager.getLaunchIntentForPackage(LauncherData.WHATSAPP)?.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { model.notify("Could not open WhatsApp") }
                 refresh()
             }
+            Action.PickWallpaper -> if (io.github.durkimat.phoneguard.launcher.LauncherData.cameraAllowed(this)) start(io.github.durkimat.phoneguard.gallery.GalleryActivity.pickWallpaper(this)) else { model.notify("Photos are off in this mode"); refresh() }
             is Action.WaViewMedia -> start(io.github.durkimat.phoneguard.gallery.GalleryActivity.messageMedia(this, a))
             is Action.WaGetMedia -> {
                 model.waFetching = model.waFetching + a.mid; refresh()
@@ -954,7 +997,7 @@ class LauncherActivity : Activity() {
             }
             is Action.SaveFont -> { prefs().edit().putString("font", a.id).apply(); applyLook(); heldNote("font"); refresh() }
             is Action.SaveMenuStyle -> { prefs().edit().putString("menu_style", a.id).apply(); applyLook(); heldNote("menu_style"); refresh() }
-            is Action.SaveTheme -> { prefs().edit().putString("theme", a.id).apply(); applyLook(); heldNote("theme"); val shown = model.theme; Thread { LockWallpaper.apply(this, shown) }.start(); refresh() }
+            is Action.SaveTheme -> { if (Themes.byId(a.id).skin == "calm") { keepGuard(calmGuard().chosenAgain()); calmStarted = false }; prefs().edit().putString("theme", a.id).apply(); applyLook(); heldNote("theme"); val shown = model.theme; Thread { LockWallpaper.apply(this, shown) }.start(); refresh() }
             is Action.OpenNote -> {
                 val n = io.github.durkimat.phoneguard.notes.Notes.all().firstOrNull { it.key == a.key }
                 val text = n?.pkg == LauncherData.MESSAGES

@@ -60,3 +60,22 @@ class CalmTest {
         assertFalse(CalmChoices.keys.any { it in Choices.keys }) // not offered to a parent
     }
 }
+
+class WallCropTest {
+    @Test fun thePhotoAlwaysFillsTheScreenHoweverItIsMovedOrZoomed() {
+        for ((w, h) in listOf(4000 to 3000, 3000 to 4000, 200 to 200, 480 to 640)) {
+            val c = WallCrop(w, h)
+            fun filled() = c.x <= .01f && c.y <= .01f && c.x + w * c.scale >= Glass.W - .01f && c.y + h * c.scale >= Glass.H - .01f
+            assertTrue(filled())
+            for (k in listOf(Key.LEFT, Key.UP, Key.POUND, Key.RIGHT, Key.DOWN, Key.STAR)) {
+                repeat(if (k == Key.POUND || k == Key.STAR) 9 else 60) { c.onKey(k) }; assertTrue("$w x $h after $k", filled())
+            }
+            assertEquals(1f, c.zoom, .001f)
+        }
+    }
+
+    @Test fun aWidePhotoMovesSidewaysOnly() {
+        val c = WallCrop(4000, 3000)
+        assertTrue(c.onKey(Key.RIGHT)); assertFalse(c.onKey(Key.DOWN))
+    }
+}

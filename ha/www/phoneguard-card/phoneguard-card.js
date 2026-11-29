@@ -29,6 +29,10 @@ const PG_LOOK = {
   [
    "macdark",
    "Classic Mac dark"
+  ],
+  [
+   "calm",
+   "Calm cards"
   ]
  ],
  "font": [

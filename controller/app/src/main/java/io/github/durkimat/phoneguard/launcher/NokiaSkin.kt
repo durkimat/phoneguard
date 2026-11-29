@@ -23,6 +23,12 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
     private var model: LauncherModel? = null
     /** A touch that lifted at this height on the 640 high design grid (only reaches us where touch is allowed). */
     var onTap: ((Float, Float) -> Unit)? = null
+    /** Movement between screens, for a look that has it. */
+    protected open val motion: io.github.durkimat.phoneguard.calm.CalmMotion? get() = null
+    /** Told when drawing failed, for a look that can be stood down; without it a failure is the app's failure, as before. */
+    var onBroken: ((Throwable) -> Unit)? = null
+    /** A key was pressed: whatever is moving ends now. */
+    fun finishMotion() { motion?.finish() }
     private var info: HomeInfo? = null
     private var view: Canvas2? = null
 
@@ -116,6 +122,17 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
         override fun onDraw(c: Canvas) {
             val m = model ?: return
             val i = info ?: return
+            val mover = motion
+            if (mover == null) { drawFrame(c, m, i); return }
+            try {
+                val frame = android.graphics.Picture()
+                val recording = frame.beginRecording(width, height)
+                try { drawFrame(recording, m, i) } finally { frame.endRecording() }
+                if (mover.draw(c, frame, m, width, height, accent)) postInvalidateOnAnimation()
+            } catch (e: Throwable) { onBroken?.let { tell -> post { tell(e) } } ?: throw e }
+        }
+
+        private fun drawFrame(c: Canvas, m: LauncherModel, i: HomeInfo) {
             val u = width / 480f
             frameTravel = 0f
             trace(m)
@@ -127,12 +144,13 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 val id = (when (r) { DISPLAY -> style.fontDisplay; LABEL -> style.fontLabel; else -> style.fontText } ?: f).let { Fonts.byId(it).id }
                 choices[r] = Fonts.byId(id); faces[r] = typefaces.getOrPut(id) { load(id) }
             }
+            chrome.palette(m)?.let { (paper, text, mark) -> lcd = paper; ink = text; accent = m.accent ?: mark; fill.color = ink; stroke.color = ink; night = android.graphics.Color.luminance(paper) < 0.5f }
             c.drawColor(lcd)
             chrome.background(this, c, t, m, u)
             statusLine(c, i, u, m.screen != Screen.HOME)
             chrome.beginContent(this, c, u)
             when (m.screen) {
-                Screen.HOME -> { home(c, i, u); i.dataView?.let { dataWidget(c, it, i.time, u) }; homeLower(c, m, i, u) }
+                Screen.HOME -> { chrome.homeBack(this, c, m, i, u); home(c, i, u); i.dataView?.let { dataWidget(c, it, i.time, u) }; homeLower(c, m, i, u) }
                 Screen.WEATHER -> weatherScreen(c, m, u)
                 Screen.BATTERY -> batteryScreen(c, m, u)
                 Screen.TIMER -> timerScreen(c, m, u)
@@ -176,6 +194,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
         }
 
         private fun focusBox(c: Canvas, t: LauncherModel.HomeTarget, u: Float) {
+            if (chrome.focus(this, c, t.l, t.t, t.r, t.b, u)) return
             stroke.strokeWidth = 3f * u; stroke.color = ink
             c.drawRoundRect(RectF(t.l * u, t.t * u, t.r * u, t.b * u), 8f * u, 8f * u, stroke)
         }
@@ -263,6 +282,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             }
             // a small torch while the LED is on (drawn only because the screen is on and showing our screens)
             if (io.github.durkimat.phoneguard.keys.Torch.on) torch(c, stroke, u)
+            if (chrome.barRule()) return
             stroke.strokeWidth = 2 * u
             c.drawLine(0f, 46 * u, width.toFloat(), 46 * u, stroke)
         }
@@ -854,6 +874,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
 
         private fun menu(c: Canvas, m: LauncherModel, u: Float) {
             if (m.layout == Layout.GRID) { menuGrid(c, m, u); return }
+            if (m.screen == Screen.MENU) info?.let { i -> if (chrome.mainMenu(this, c, m, i, u) { postInvalidateDelayed(16) }) { softKeys(c, m.softKeys.first, m.softKeys.second, u); return } }
             // title bar
             titleBar(c, m.title, u)
             val rowH = 62f
@@ -871,9 +892,10 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 val sub = m.rowSubs.getOrNull(idx).orEmpty()
                 val ny = if (sub.isEmpty()) top + 42f else top + 31f; val ns = if (sub.isEmpty()) 32f else 29f
                 val label = cutRow(prefix + row, room, ns)
+                val boxed = chrome.rowBack(this, c, top, rowH, idx == m.selected, u)
                 if (idx == m.selected) {
                     val sel = chrome.selection(this)
-                    fill.color = sel?.first ?: ink; c.drawRect(0f, top * u, width.toFloat(), (top + rowH - 4) * u, fill); fill.color = ink
+                    if (!boxed) { fill.color = sel?.first ?: ink; c.drawRect(0f, top * u, width.toFloat(), (top + rowH - 4) * u, fill); fill.color = ink }
                     // a playlist's marker (downloaded, downloading, pinned) stays fixed at the left while only the name scrolls
                     val mark = if (m.screen == Screen.PLAYLISTS) listOf(PlaylistOffline.DOWNLOADED, PlaylistOffline.DOWNLOADING, PlaylistOffline.PINNED).firstOrNull { row.startsWith(it) } else null
                     if (mark == null) marquee(c, prefix + row, tx, ny, ns, room, u, bold = true, color = sel?.second ?: lcd)
@@ -1524,8 +1546,12 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 fill.color = lcd; c.drawRect(24 * u, (y0 - 4) * u, 456 * u, (y1 + 4) * u, fill); fill.color = ink
                 stroke.strokeWidth = 4 * u; c.drawRect(28 * u, y0 * u, 452 * u, y1 * u, stroke)
             }
-            fill.color = ink; c.drawRect(28 * u, y0 * u, 452 * u, (y0 + 48) * u, fill)
-            text(c, ellipsize(title, 400f, 30f), 240f, y0 + 35f, 30f, u, bold = true, align = Paint.Align.CENTER, color = lcd)
+            val strip = chrome.selection(this)
+            fill.color = strip?.first ?: ink
+            val round = chrome.corner
+            if (round > 0) c.drawRoundRect(RectF(36 * u, (y0 + 6) * u, 444 * u, (y0 + 48) * u), round * u, round * u, fill) else c.drawRect(28 * u, y0 * u, 452 * u, (y0 + 48) * u, fill)
+            fill.color = ink
+            text(c, ellipsize(title, 390f, 30f), 240f, y0 + 36f, 30f, u, bold = true, align = Paint.Align.CENTER, color = strip?.second ?: lcd)
         }
 
         /** A message (read it, then OK) or a question (the safe answer first, and chosen). */
@@ -1540,7 +1566,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 val top = y0 + 48f + 20f + body.size * 38f + 8f + n * 52f
                 val on = n == chosen
                 val sel = if (on) chrome.selection(this) else null
-                if (on) { fill.color = sel?.first ?: ink; c.drawRect(42 * u, top * u, 438 * u, (top + 50) * u, fill); fill.color = ink }
+                if (on) { fill.color = sel?.first ?: ink; c.drawRoundRect(RectF(42 * u, top * u, 438 * u, (top + 50) * u), chrome.corner * u, chrome.corner * u, fill); fill.color = ink }
                 text(c, a, 58f, top + 35f, 28f, u, bold = on, color = if (on) sel?.second ?: lcd else ink)
             }
         }
@@ -1584,6 +1610,11 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
 class NokiaSkin : PaintedSkin(NokiaChrome, "nokia-list")
 
 class MacSkin : PaintedSkin(MacChrome(), "classic-mac")
+
+/** Calm cards. [look] gives the prepared wallpaper. */
+class CalmSkin(look: (LauncherModel) -> io.github.durkimat.phoneguard.calm.CalmLook?) : PaintedSkin(io.github.durkimat.phoneguard.calm.CalmChrome(look), "calm-cards") {
+    override val motion = io.github.durkimat.phoneguard.calm.CalmMotion()
+}
 
 /** One line of the Now strip: its text, size and weight. */
 private class NowLine(val s: String, val size: Float, val bold: Boolean, val fixed: String = "")

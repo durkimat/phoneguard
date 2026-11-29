@@ -55,6 +55,8 @@ data class ModeDef(
     val nowStrip: Boolean = true,
     /** Whether alarms and the timer may ring in this mode (the parent page turns this off in School/work). Absent = on. */
     val alarms: Boolean = true,
+    /** The parent asks for a plain wallpaper (calm cards) in this mode, whatever picture the phone has chosen. */
+    val plainWall: Boolean = false,
 )
 
 /** How long a locked phone waits before its radios rest, when the parent has not chosen. */
@@ -183,6 +185,7 @@ data class Config(
                     dataWidget = m.optBoolean("dataWidget", !m.optBoolean("kiosk", false)), // absent: off where the phone is locked to its apps (School/work), on elsewhere
                     nowStrip = m.optBoolean("nowStrip", !m.optBoolean("kiosk", false)),
                     alarms = m.optBoolean("alarms", true),
+                    plainWall = m.optBoolean("plainWall", false),
                 )
             }
             val segs = o.optJSONArray("segments")?.let { a ->

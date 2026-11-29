@@ -119,6 +119,12 @@ const fresh = () => ({ ch: S.defaultChild("Her"), rt: newRuntime() });
   assert.ok(!("dataWidget" in S.buildConfig(ch, T0).modes.day)); H.updateChild(ch, { modes: { ...ch.modes, school: { ...ch.modes.school, data_widget: false } } }, T0);
   const cfg = S.buildConfig(ch, T0); assert.equal(cfg.modes.school.dataWidget, false); assert.ok(!("dataWidget" in cfg.modes.day));
   throwsMsg(() => H.updateChild(ch, { modes: { ...ch.modes, day: { ...ch.modes.day, data_widget: "yes" } } }, T0), /data_widget must be true or false/); ok("the mobile-data widget can be switched off per mode; only 'off' is sent to the phone"); }
+{ const ch = S.defaultChild("P", "Europe/London");
+  assert.ok(!("plainWall" in S.buildConfig(ch, T0).modes.school));
+  H.updateChild(ch, { modes: { ...ch.modes, school: { ...ch.modes.school, plain_wall: true } }, look: { theme: "calm" } }, T0);
+  const cfg = S.buildConfig(ch, T0); assert.equal(cfg.modes.school.plainWall, true); assert.ok(!("plainWall" in cfg.modes.day)); assert.equal(cfg.look.theme, "calm");
+  throwsMsg(() => H.updateChild(ch, { modes: { ...ch.modes, day: { ...ch.modes.day, plain_wall: "yes" } } }, T0), /plain_wall must be true or false/);
+  ok("calm cards can be set by the parent, and a plain wallpaper asked for in a mode"); }
 
 
 { const { ch, rt } = fresh(); const AUR = "com.aurora.store";

@@ -24,6 +24,7 @@ class JourneyTest {
 
     private fun phone(s: Setup): LauncherModel = LauncherModel(items, contactsApp = "com.android.contacts", messagesApp = "com.android.messaging", dialerApp = "com.android.dialer").also {
         it.menuStyle = s.menuStyle; it.theme = s.theme
+        if (s.theme == "calm") it.style = Style(calmMenu = s.menuStyle) // calm cards has its own three menus
         it.edition = s.edition
         it.androidSettings = true
         it.waEnabled = s.whatsApp; it.waLinked = s.whatsApp && s.linked
@@ -56,7 +57,8 @@ class JourneyTest {
         it.spDevices = listOf(io.github.durkimat.phoneguard.music.SpDevice("d1", "Kitchen", "Speaker", false, 50))
     }
 
-    private val setups = listOf(Setup("list", false), Setup("grid", false), Setup("list", true), Setup("grid", true), Setup("list", false, "mac"), Setup("grid", true, "macdark"), Setup("list", true, linked = false), Setup("list", true, edition = "open"), Setup("grid", false, edition = "family"))
+    private val setups = listOf(Setup("list", false), Setup("grid", false), Setup("list", true), Setup("grid", true), Setup("list", false, "mac"), Setup("grid", true, "macdark"), Setup("list", true, linked = false), Setup("list", true, edition = "open"), Setup("grid", false, edition = "family"),
+        Setup("cards", true, "calm"), Setup("preview", false, "calm"), Setup("cross", true, "calm"))
 
     /** One key press: a [Key], and the digit when it is [Key.DIGIT]. */
     private data class Press(val key: Key, val digit: Int = -1) { override fun toString() = if (key == Key.DIGIT) "D$digit" else key.name }

@@ -28,8 +28,12 @@ import java.util.concurrent.Executors
  */
 class GalleryActivity : AppCompatActivity() {
     companion object {
+        private const val EXTRA_PICK = "pick_wallpaper"
         private const val EXTRA_PATH = "path"; private const val EXTRA_KIND = "kind"; private const val EXTRA_WHO = "who"
         private const val EXTRA_CAPTION = "caption"; private const val EXTRA_SECONDS = "seconds"; private const val EXTRA_ANIMATED = "animated"
+
+        /** The grid, to choose a picture for the wallpaper. */
+        fun pickWallpaper(c: android.content.Context): android.content.Intent = android.content.Intent(c, GalleryActivity::class.java).putExtra(EXTRA_PICK, true)
 
         /** The full view of one message's media: the same viewer, on its own. */
         fun messageMedia(c: android.content.Context, a: io.github.durkimat.phoneguard.launcher.Action.WaViewMedia): android.content.Intent =
@@ -57,6 +61,7 @@ class GalleryActivity : AppCompatActivity() {
         if (file == null && !io.github.durkimat.phoneguard.launcher.LauncherData.cameraAllowed(this)) { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         val look = io.github.durkimat.phoneguard.launcher.Look.current(this)
+        model.picking = intent.getBooleanExtra(EXTRA_PICK, false)
         view = GalleryView(this, model, look.theme, look.font)
         view.thumb = { cache.get(tileKey(it, model.colour)) }
         video = VideoView(this).apply { visibility = android.view.View.GONE }
@@ -189,6 +194,7 @@ class GalleryActivity : AppCompatActivity() {
             GAction.None -> {}
             GAction.Redraw, GAction.ShowItem -> refresh()
             is GAction.Play -> play(a.item)
+            is GAction.Pick -> { startActivity(io.github.durkimat.phoneguard.calm.WallCropActivity.intent(this, a.item.uri)); finish() }
             GAction.Exit -> finish()
             GAction.Home -> goHome()
         }
