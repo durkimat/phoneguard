@@ -311,8 +311,8 @@ class HomeBadgeTest {
         assertEquals(Action.MusicNext, m.onKey(Key.RIGHT)); assertEquals(Action.MusicNext, m.onKey(Key.DIGIT, 6))
         assertEquals(Action.MusicPrevious, m.onKey(Key.LEFT)); assertEquals(Action.MusicPrevious, m.onKey(Key.DIGIT, 4))
         assertEquals(Action.MusicVolume(true), m.onKey(Key.UP)); assertEquals(Action.MusicVolume(false), m.onKey(Key.DIGIT, 8))
-        assertEquals(Action.SleepStep, m.onKey(Key.DIGIT, 0)); assertEquals(Action.SpectrumToggle, m.onKey(Key.DIGIT, 7))
-        assertEquals(Action.SpShuffle, m.onKey(Key.STAR)); assertEquals(Action.SpRepeat, m.onKey(Key.DIGIT, 1))
+        assertEquals(Action.SleepStep, m.onKey(Key.DIGIT, 0)); assertEquals(Action.SpectrumToggle, m.onKey(Key.DIGIT, 7)); assertEquals(Action.SpectrumToggle, m.onKey(Key.STAR)) // * as on the radio
+        assertEquals(Action.SpShuffle, m.onKey(Key.DIGIT, 3)); assertEquals(Action.SpRepeat, m.onKey(Key.DIGIT, 1))
         // the left key opens the menu: Spotify's own functions and Change source (sleep and the bar are in the Music menu only)
         m.onKey(Key.SOFT_LEFT); assertEquals(Screen.SPOTIFYMENU, m.screen)
         assertEquals(listOf("Playlists", "Search", "Play on...", "Change source", "What the marks mean", "Sign out of Spotify", "Keys help"), m.rows)

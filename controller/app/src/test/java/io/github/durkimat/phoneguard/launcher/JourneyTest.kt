@@ -252,6 +252,7 @@ class JourneyTest {
         for (s in setups) {
             val m = phone(s)
             m.press(Press(Key.OK))
+            if (m.layout == Layout.CROSS) continue // the cross menu has no Settings entry: its parts are listed under Phone (CalmTest)
             val settingsRow = m.items.indexOfFirst { it.pkg == SETTINGS_PKG }
             repeat(settingsRow) { m.press(Press(Key.DOWN)) }; m.press(Press(Key.OK))
             if (m.screen != Screen.SETTINGS) { // grid menus step with Left/Right and Down moves a row of tiles

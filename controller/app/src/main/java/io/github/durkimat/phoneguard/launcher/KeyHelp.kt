@@ -14,9 +14,9 @@ object KeyHelp {
         val own: List<String> = when (screen) {
             Screen.HOME -> listOf("Hold right key: Music", "Numbers, * #: dial", "Green key: phone", "Up, Down: choose a", "  symbol on screen")
             Screen.MUSIC -> if (radio) listOf("OK: play or pause", "Hold OK: stop", "Left, Right: station", "Up, Down: volume", "1 to 9: preset") +
-                (if (anyStation) listOf("Hold 1 to 9: save it") else emptyList()) + listOf("*: bars", "0: sleep timer", "#: change source")
+                (if (anyStation) listOf("Hold 1 to 9: save it") else emptyList()) + listOf("*: analyser bars", "0: sleep timer", "#: change source")
             else listOf("OK: play or pause", "Hold OK: stop", "Left, Right: skip", "Hold: wind back or on", "4, 6: the same", "Up, Down: volume",
-                "*: shuffle", "1: repeat", "7: bars", "0: sleep timer", "#: change source")
+                "*: analyser bars", "3: shuffle", "1: repeat", "0: sleep timer", "#: change source")
             Screen.DIAL -> listOf("OK: choose", "Green key: call", "*: * then +", "#: #")
             Screen.PLAYLISTS -> listOf("OK: play", "#: download, or remove", "*: pin or unpin")
             Screen.RADIORES -> listOf("OK: play", "*: favourite")

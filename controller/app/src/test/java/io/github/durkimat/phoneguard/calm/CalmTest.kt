@@ -37,25 +37,62 @@ class CalmTest {
         m.onKey(Key.LEFT); assertEquals(Screen.HOME, m.screen)
     }
 
-    @Test fun theCrossMenuChangesHeadingSidewaysAndWrapsWithinOne() {
+    private fun under(m: LauncherModel, heading: String) = m.crossGroups.first { it.name == heading }.entries.map { m.rows[it] }
+
+    @Test fun theCrossMenuListsWhatIsInsideTheMenusUnderItsHeadings() {
         val m = menu("cross"); assertEquals(Layout.CROSS, m.layout)
         assertEquals(listOf("Talk", "Media", "Day", "Phone"), m.crossGroups.map { it.name })
-        assertEquals(m.items.indices.toSet(), m.crossGroups.flatMap { it.entries }.toSet()) // every entry is somewhere
+        assertEquals(listOf("Dial a number", "Call log", "Texts", "Write message"), under(m, "Talk"))
+        assertEquals(listOf("Internet Radio", "Spotify", "Camera"), under(m, "Media"))
+        assertEquals(listOf("Calendar", "Alarms", "Timer", "Stopwatch"), under(m, "Day"))
+        assertEquals(listOf("Sound", "Look", "Connections", "This phone"), under(m, "Phone"))
+        assertEquals(m.rows.indices.toList(), m.crossGroups.flatMap { it.entries }) // every row is under one heading, in order
+    }
+
+    @Test fun extrasAreListedAndNotJustTheWordExtras() {
+        val items = listOf(MenuItem(EXTRAS_PKG, "Extras"))
+        val m = LauncherModel(items); m.extrasMenu = listOf(MenuItem(GAMES_PKG, "Classic Games"), MenuItem(CALC_PKG, "Calculator"), MenuItem(GALLERY_PKG, "Gallery"), MenuItem("a.maps", "Maps"))
+        m.theme = "calm"; m.style = Style(calmMenu = "cross"); m.onKey(Key.OK)
+        assertEquals(listOf("Gallery"), under(m, "Media")); assertEquals(listOf("Classic Games", "Calculator", "Maps"), under(m, "Extras"))
+        assertFalse("Extras" in m.rows)
+    }
+
+    @Test fun theCrossMenuMovesWithinAHeadingAndBackReturnsToTheSameEntry() {
+        val m = menu("cross")
         val talk = m.crossGroups[0].entries
-        m.onKey(Key.DOWN); assertEquals(talk[1], m.selected); m.onKey(Key.DOWN); assertEquals(talk[0], m.selected)
-        m.onKey(Key.RIGHT); assertEquals(m.crossGroups[1].entries[0], m.selected)
+        repeat(talk.size) { m.onKey(Key.DOWN) }; assertEquals(talk[0], m.selected) // wraps within the heading
+        m.onKey(Key.UP); assertEquals(talk.last(), m.selected)
         repeat(9) { m.onKey(Key.RIGHT) }; assertTrue(m.selected in m.crossGroups.last().entries)
+        m.onKey(Key.DOWN); assertEquals("Look", m.rows[m.selected]); val at = m.selected
+        m.onKey(Key.OK); assertEquals(Screen.LOOK, m.screen); assertEquals(Layout.LIST, m.layout); assertTrue(m.menuStyled) // the menu behind keeps the style
+        m.onKey(Key.LEFT); assertEquals(Screen.MENU, m.screen); assertEquals(at, m.selected)
         repeat(9) { m.onKey(Key.LEFT) }; assertEquals(talk[0], m.selected); assertEquals(Screen.MENU, m.screen)
+    }
+
+    @Test fun theMenusBehindTheMainMenuKeepTheChosenStyleAndASimpleListIsPlain() {
+        for ((style, layout, styled) in listOf(Triple("cards", Layout.CARDS, true), Triple("preview", Layout.LIST, true), Triple("list", Layout.LIST, false))) {
+            val m = menu(style); assertEquals(style, layout, m.layout); assertEquals(style, styled, m.menuStyled)
+            m.onKey(Key.DIGIT, 6); assertEquals(Screen.SETTINGS, m.screen); assertEquals(style, layout, m.layout); assertEquals(style, styled, m.menuStyled)
+            if (layout == Layout.CARDS) { m.onKey(Key.RIGHT); assertEquals(1, m.selected); m.onKey(Key.OK); assertEquals(Screen.LOOK, m.screen); m.onKey(Key.SOFT_RIGHT); assertEquals(Screen.SETTINGS, m.screen) }
+            else { m.onKey(Key.DOWN); m.onKey(Key.RIGHT); assertEquals(Screen.LOOK, m.screen); m.onKey(Key.LEFT); assertEquals(Screen.SETTINGS, m.screen) }
+        }
+        val m = menu("cards"); m.theme = "green"; m.onKey(Key.DIGIT, 6); assertEquals(Layout.LIST, m.layout); assertFalse(m.menuStyled) // other themes are as they were
+    }
+
+    @Test fun theLeftArrowLeavesAnEmptyDialPadButNeverLosesANumber() {
+        val m = menu("preview"); m.onKey(Key.OK); assertEquals(Screen.DIAL, m.screen)
+        m.onKey(Key.LEFT); assertEquals(Screen.MENU, m.screen)
+        m.onKey(Key.OK); m.onKey(Key.DIGIT, 7); m.onKey(Key.LEFT); assertEquals(Screen.DIAL, m.screen); assertEquals("7", m.dialNumber)
     }
 
     @Test fun calmCardsHasItsOwnSettingsAndTheOthersKeepTheirs() {
         val m = LauncherModel(listOf(MenuItem(SETTINGS_PKG, "Settings")))
         m.theme = "calm"; m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.DIGIT, 2); assertEquals(Screen.LOOK, m.screen)
-        m.onKey(Key.DIGIT, 4); assertEquals(listOf("Wallpaper: Dusk", "Highlight: Main colour", "Transition: Slide", "Motion: Full"), m.rows)
+        m.onKey(Key.DIGIT, 4); assertEquals(listOf("Wallpaper: Dusk", "Highlight: Main colour", "Transition: Slide", "Motion: Full", "Cover art: Card"), m.rows)
         m.onKey(Key.OK); assertTrue(m.rows.last() == "One of your photos...")
         assertEquals(Action.PickWallpaper, m.onKey(Key.DIGIT, m.rows.size))
         assertEquals(Screen.APPEARANCE, m.screen)
-        m.onKey(Key.SOFT_RIGHT); m.onKey(Key.DIGIT, 3); assertEquals(listOf("Peek cards *", "List and preview", "Cross menu"), m.rows)
+        m.onKey(Key.SOFT_RIGHT); m.onKey(Key.DIGIT, 3); assertEquals(listOf("Peek cards *", "List and preview", "Cross menu", "Simple list"), m.rows)
         assertEquals(Action.SaveOption("calm_menu", "cross"), m.onKey(Key.DIGIT, 3))
         assertFalse(CalmChoices.keys.any { it in Choices.keys }) // not offered to a parent
     }

@@ -26,11 +26,12 @@ data class Style(
     val calmMenu: String = "cards",
     val calmTrans: String = "slide",
     val calmMotion: String = "full",
+    val calmCover: String = "card",
 ) {
     operator fun get(key: String): String? = when (key) {
         "windows" -> windows; "colour" -> colour; "wall" -> wall; "shadow" -> shadow; "bars" -> bars
         "font_display" -> fontDisplay; "font_text" -> fontText; "font_label" -> fontLabel
-        "calm_wall" -> calmWall; "calm_accent" -> calmAccent; "calm_menu" -> calmMenu; "calm_trans" -> calmTrans; "calm_motion" -> calmMotion
+        "calm_wall" -> calmWall; "calm_accent" -> calmAccent; "calm_menu" -> calmMenu; "calm_trans" -> calmTrans; "calm_motion" -> calmMotion; "calm_cover" -> calmCover
         else -> null
     }
 
@@ -39,7 +40,7 @@ data class Style(
         "shadow" -> copy(shadow = id ?: shadow); "bars" -> copy(bars = id ?: bars)
         "font_display" -> copy(fontDisplay = id); "font_text" -> copy(fontText = id); "font_label" -> copy(fontLabel = id)
         "calm_wall" -> copy(calmWall = id ?: calmWall); "calm_accent" -> copy(calmAccent = id ?: calmAccent); "calm_menu" -> copy(calmMenu = id ?: calmMenu)
-        "calm_trans" -> copy(calmTrans = id ?: calmTrans); "calm_motion" -> copy(calmMotion = id ?: calmMotion)
+        "calm_trans" -> copy(calmTrans = id ?: calmTrans); "calm_motion" -> copy(calmMotion = id ?: calmMotion); "calm_cover" -> copy(calmCover = id ?: calmCover)
         else -> this
     }
 }
@@ -83,17 +84,19 @@ object Choices {
 
 /** The settings that belong to calm cards. Kept apart from [Choices]: these are not offered to the parent. */
 object CalmChoices {
-    val keys = listOf("calm_wall", "calm_accent", "calm_menu", "calm_trans", "calm_motion")
-    private val titles = mapOf("calm_wall" to "Wallpaper", "calm_accent" to "Highlight", "calm_menu" to "Menu style", "calm_trans" to "Transition", "calm_motion" to "Motion")
+    val keys = listOf("calm_wall", "calm_accent", "calm_menu", "calm_trans", "calm_motion", "calm_cover")
+    private val titles = mapOf("calm_wall" to "Wallpaper", "calm_accent" to "Highlight", "calm_menu" to "Menu style", "calm_trans" to "Transition", "calm_motion" to "Motion", "calm_cover" to "Cover art")
     fun title(key: String): String? = titles[key]
     val wall = listOf(Opt("dusk", "Dusk"), Opt("shore", "Pale shore"), Opt("hills", "Green hills"), Opt("night", "Night sky"), Opt("slate", "Plain slate"), Opt("photo", "My photo"))
     /** A plain wallpaper, which a parent may insist on in a mode. */
     const val PLAIN = "slate"
     val accent = listOf(Opt("first", "Main colour"), Opt("second", "Second colour"), Opt("third", "Third colour"))
-    val menu = listOf(Opt("cards", "Peek cards"), Opt("preview", "List and preview"), Opt("cross", "Cross menu"))
+    val menu = listOf(Opt("cards", "Peek cards"), Opt("preview", "List and preview"), Opt("cross", "Cross menu"), Opt("list", "Simple list"))
     val trans = listOf(Opt("slide", "Slide"), Opt("blocks", "Block fade"))
     val motion = listOf(Opt("full", "Full"), Opt("reduced", "Reduced"), Opt("off", "Off"))
+    val cover = listOf(Opt("card", "Card"), Opt("full", "Large"))
     fun of(key: String): List<Opt> = when (key) {
+        "calm_cover" -> cover
         "calm_wall" -> wall; "calm_accent" -> accent; "calm_menu" -> menu; "calm_trans" -> trans; "calm_motion" -> motion
         else -> emptyList()
     }

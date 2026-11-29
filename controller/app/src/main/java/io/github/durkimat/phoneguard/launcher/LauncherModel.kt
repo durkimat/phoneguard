@@ -129,6 +129,16 @@ const val NOW_SLIDE_MS = 300L
 const val KEYHELP_LINES = 12
 /** The row that opens the photo chooser, among the wallpapers. */
 const val PICK_PHOTO = "pick"
+/** The picture for a menu row, by how the row begins. The first that fits is used. */
+private val ROW_ICONS = listOf(
+    "Sound test" to "sound", "Sound" to "sound", "Look" to "look", "Connections" to "connections", "This phone" to "phone", "Running Apps" to "apps",
+    "Theme" to "look", "Font" to "text", "Menu style" to "apps", "Appearance" to "gallery", "Ringer mode" to "notes", "Calls" to "calls", "Messages" to "messages",
+    "Media volume" to "music", "Call volume" to "calls", "Battery" to "battery", "Screen lock" to "lock", "Time zone" to "globe", "Language" to "chat",
+    "Typing" to "text", "Phone options" to "phone", "Phone type" to "phone", "Android settings" to "settings", "About phone" to "about",
+    "Wi-Fi" to "connections", "Bluetooth" to "bluetooth", "Mobile data" to "data", "Texts" to "messages", "Write message" to "write", "WhatsApp" to "chat",
+    "Notices" to "notes", "Email" to "mail", "Call log" to "calls", "Contacts" to "contacts", "Keys help" to "about", "Alarms" to "alarm", "Timer" to "alarm",
+    "Stopwatch" to "alarm", "Set time" to "globe", "Internet Radio" to "radio", "Spotify" to "music", "Sleep timer" to "alarm", "Bar shows" to "music",
+)
 const val GRID_COLS = 3
 /** Rows of tiles on screen at once; more rows scroll vertically. */
 const val GRID_ROWS = 3
@@ -836,7 +846,7 @@ class LauncherModel(
 
     /** The lines of whichever list is showing. */
     val rows: List<String> get() = when (screen) {
-        Screen.MENU -> items.map { it.label }
+        Screen.MENU -> if (crossMenu) crossLeaves.map { it.entry.label } else items.map { it.label }
         Screen.APPS -> apps.map { it.label }
         Screen.GAMES -> listOf("Snake", "Pairs", "Blaster", "Seeds")
         Screen.SNAKE, Screen.PAIRS, Screen.SHOOTER, Screen.SEEDS, Screen.GAMEHELP, Screen.WEATHER, Screen.BATTERY, Screen.ABOUT, Screen.NOTE, Screen.MUSIC -> emptyList()
@@ -978,7 +988,12 @@ class LauncherModel(
         Screen.SNAKE, Screen.PAIRS, Screen.SHOOTER, Screen.SEEDS, Screen.MUSIC, Screen.CALMONTH, Screen.WHEREMAP, Screen.TIMER, Screen.FORM -> ArrowRole.OWN
         Screen.WRITE -> ArrowRole.OWN
         Screen.HOME -> if (homeFocus >= 0) ArrowRole.OWN else ArrowRole.NONE // between the symbols once one is chosen; nothing on a plain Home
-        Screen.CALL, Screen.RING, Screen.DIAL, Screen.CALC, Screen.STOPWATCH, Screen.WAPAIR -> ArrowRole.NONE
+        Screen.CALL, Screen.RING -> ArrowRole.NONE
+        // Left goes back wherever nothing typed would be lost; once there is a number or a sum, a sideways press does nothing
+        Screen.DIAL -> if (dialNumber.isEmpty()) ArrowRole.BACK_ONLY else ArrowRole.NONE
+        Screen.WAPAIR -> if (waPairNumber.isEmpty() || waCode != null) ArrowRole.BACK_ONLY else ArrowRole.NONE
+        Screen.CALC -> if (calc.isEmpty) ArrowRole.BACK_ONLY else ArrowRole.NONE
+        Screen.STOPWATCH -> ArrowRole.BACK_ONLY // it keeps running
         Screen.NOTE, Screen.WEATHER, Screen.BATTERY, Screen.ABOUT, Screen.THREAD, Screen.EVENT, Screen.MAILMSG, Screen.GAMEHELP, Screen.DATAAPPS, Screen.SPMARKS, Screen.KEYHELP -> ArrowRole.BACK_ONLY
         // here "open" would place a call or switch the phone off: never by a sideways slip
         Screen.CALLLOG, Screen.CONTACT, Screen.POWERMENU, Screen.WAREMOVE -> ArrowRole.BACK_ONLY
@@ -994,6 +1009,10 @@ class LauncherModel(
     private val numbered = setOf(Screen.EXTRAS, Screen.PHONEMENU, Screen.POWERMENU, Screen.CLOCK, Screen.ALARMS, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.TYPING, Screen.INBOX, Screen.WHATSAPP, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.CHAT, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.CALLMENU, Screen.APPS, Screen.GAMES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.RUNNING, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.POWERMENU, Screen.EXTRAS, Screen.PHONEMENU, Screen.SPMARKS)
 
     private fun dispatch(key: Key, digit: Int, nowMs: Long): Action {
+        // peek cards, in the main menu and the menus behind it: the arrows move from card to card, stopping at each end
+        if (layout == Layout.CARDS && (key == Key.UP || key == Key.DOWN || key == Key.LEFT || key == Key.RIGHT)) {
+            selected = (selected + if (key == Key.UP || key == Key.LEFT) -1 else 1).coerceIn(0, (rows.size - 1).coerceAtLeast(0)); return Action.Redraw
+        }
         if (key == Key.DIGIT && screen in numbered && !inConfirm() && digit in 1..minOf(9, rows.size)) { selected = digit - 1; return route(Key.OK, -1, nowMs) }
         return route(key, digit, nowMs)
     }
@@ -1714,41 +1733,44 @@ class LauncherModel(
     }
 
     private fun settings(key: Key, digit: Int): Action = move(key, groupRows(screen).size) ?: when (key) {
-        Key.OK, Key.SOFT_LEFT -> {
-            var out: Action = Action.Redraw
-            when (groupRows(screen).getOrNull(selected)) {
-                "Look" -> enter(Screen.LOOK)
-                "Sound" -> enter(Screen.SOUNDSET)
-                "Battery" -> { enter(Screen.BATTERY); out = Action.Redraw }
-                "About phone" -> { enter(Screen.ABOUT); scroll = 0; showAbout(); out = Action.AboutLoad }
-                "Typing" -> enter(Screen.TYPING, if (predictiveOn) 0 else 1)
-                "Calls" -> { pushForm(callsForm()); out = Action.Redraw }
-                "Messages" -> { pushForm(messagesForm()); out = Action.Redraw }
-                "Media volume" -> { pushForm(singleVolumeForm("Media volume", 2)); out = Action.Redraw }
-                "Call volume" -> { pushForm(singleVolumeForm("Call volume", 3)); out = Action.Redraw }
-                "This phone" -> enter(Screen.THISPHONE)
-                "Running Apps" -> out = open(extraItems.firstOrNull { it.pkg == RUNNING_PKG })
-                "Theme" -> enter(Screen.THEME, Themes.all.indexOfFirst { it.id == theme }.coerceAtLeast(0))
-                "Font" -> enter(Screen.FONT, Fonts.all.indexOfFirst { it.id == font }.coerceAtLeast(0))
-                "Menu style" -> if (calm) { choiceKey = "calm_menu"; enter(Screen.CHOICE, choiceOpts.indexOfFirst { it.id == choiceCurrent }.coerceAtLeast(0)) } else enter(Screen.MENUSTYLE, MenuStyles.all.indexOfFirst { it.id == menuStyle }.coerceAtLeast(0))
-                "Appearance" -> enter(Screen.APPEARANCE)
-                "Ringer mode" -> { pushForm(ringerForm()); out = Action.Redraw }
-                "Sound test" -> enter(Screen.SOUNDTEST)
-                "WhatsApp" -> enter(Screen.WASET)
-                "Android settings" -> out = Action.Launch("com.android.settings")
-                "Connections" -> enter(Screen.CONNECTIONS)
-                "Time zone" -> enter(Screen.TIMEZONE, Regional.zones.indexOfFirst { it.id == tzId }.coerceAtLeast(0))
-                "Screen lock" -> out = openLock()
-                "Language" -> enter(Screen.LANGUAGE, Regional.languages.indexOfFirst { it.id.equals(langTag, true) || it.id.startsWith(langTag.substringBefore('-') + "-", true) }.coerceAtLeast(0))
-                "Phone options" -> enter(Screen.OPENOPTS)
-                "Phone type" -> { confirmErase = false; enter(Screen.PHONETYPE) }
-            }
-            out
-        }
+        Key.OK, Key.SOFT_LEFT -> openSetting(groupRows(screen).getOrNull(selected))
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
         else -> Action.None
+    }
+
+    /** Opens the entry of a settings page that is called [name]. */
+    private fun openSetting(name: String?): Action {
+        var out: Action = Action.Redraw
+        when (name) {
+            "Look" -> enter(Screen.LOOK)
+            "Sound" -> enter(Screen.SOUNDSET)
+            "Battery" -> { enter(Screen.BATTERY); out = Action.Redraw }
+            "About phone" -> { enter(Screen.ABOUT); scroll = 0; showAbout(); out = Action.AboutLoad }
+            "Typing" -> enter(Screen.TYPING, if (predictiveOn) 0 else 1)
+            "Calls" -> { pushForm(callsForm()); out = Action.Redraw }
+            "Messages" -> { pushForm(messagesForm()); out = Action.Redraw }
+            "Media volume" -> { pushForm(singleVolumeForm("Media volume", 2)); out = Action.Redraw }
+            "Call volume" -> { pushForm(singleVolumeForm("Call volume", 3)); out = Action.Redraw }
+            "This phone" -> enter(Screen.THISPHONE)
+            "Running Apps" -> out = open(extraItems.firstOrNull { it.pkg == RUNNING_PKG })
+            "Theme" -> enter(Screen.THEME, Themes.all.indexOfFirst { it.id == theme }.coerceAtLeast(0))
+            "Font" -> enter(Screen.FONT, Fonts.all.indexOfFirst { it.id == font }.coerceAtLeast(0))
+            "Menu style" -> if (calm) { choiceKey = "calm_menu"; enter(Screen.CHOICE, choiceOpts.indexOfFirst { it.id == choiceCurrent }.coerceAtLeast(0)) } else enter(Screen.MENUSTYLE, MenuStyles.all.indexOfFirst { it.id == menuStyle }.coerceAtLeast(0))
+            "Appearance" -> enter(Screen.APPEARANCE)
+            "Ringer mode" -> { pushForm(ringerForm()); out = Action.Redraw }
+            "Sound test" -> enter(Screen.SOUNDTEST)
+            "WhatsApp" -> enter(Screen.WASET)
+            "Android settings" -> out = Action.Launch("com.android.settings")
+            "Connections" -> enter(Screen.CONNECTIONS)
+            "Time zone" -> enter(Screen.TIMEZONE, Regional.zones.indexOfFirst { it.id == tzId }.coerceAtLeast(0))
+            "Screen lock" -> out = openLock()
+            "Language" -> enter(Screen.LANGUAGE, Regional.languages.indexOfFirst { it.id.equals(langTag, true) || it.id.startsWith(langTag.substringBefore('-') + "-", true) }.coerceAtLeast(0))
+            "Phone options" -> enter(Screen.OPENOPTS)
+            "Phone type" -> { confirmErase = false; enter(Screen.PHONETYPE) }
+        }
+        return out
     }
 
     private fun menuStyles(key: Key, digit: Int): Action = move(key, MenuStyles.all.size) ?: when (key) {
@@ -1989,7 +2011,8 @@ class LauncherModel(
 
     /** How the current screen is laid out. On a grid the D-pad moves in four directions, so Left and Right stop being soft-key aliases. */
     val layout: Layout get() = when {
-        screen == Screen.MENU && calm && items.isNotEmpty() -> when (style.calmMenu) { "cards" -> Layout.CARDS; "cross" -> Layout.CROSS; else -> Layout.LIST }
+        calm && screen == Screen.MENU && style.calmMenu == "cross" && items.isNotEmpty() -> Layout.CROSS
+        calm && screen in menuScreens && style.calmMenu == "cards" -> Layout.CARDS
         screen == Screen.MENU && !calm && menuStyle == "grid" && items.isNotEmpty() -> Layout.GRID
         screen in customScreens -> Layout.CUSTOM
         else -> Layout.LIST
@@ -2228,8 +2251,8 @@ class LauncherModel(
             key == Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             key == Key.POUND -> openSourcePicker() // change source
             d == 0 -> Action.SleepStep
-            (d == 7 && !radio) || (key == Key.STAR && radio) -> Action.SpectrumToggle
-            key == Key.STAR && spSignedIn && !radio -> Action.SpShuffle
+            key == Key.STAR || (d == 7 && !radio) -> Action.SpectrumToggle // * on both; 7 still works on Spotify
+            d == 3 && spSignedIn && !radio -> Action.SpShuffle
             d == 1 && spSignedIn && !radio -> Action.SpRepeat
             key == Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
@@ -2495,10 +2518,13 @@ class LauncherModel(
     /** "Change source": the Music menu. Back returns the way it came (or drops back to it when it is already on the way here). */
     private fun openSourcePicker(): Action { goTo(Screen.MUSICMENU); return Action.Redraw }
 
+    private fun openProvider(name: String): Action =
+        if (name == "Spotify") { provider = Provider.SPOTIFY; if ((provStatus[Provider.SPOTIFY] ?: 0) == 0 && spSignedIn) { goTo(Screen.PLAYLISTS); spStatus = "Loading..."; Action.SpLoad("playlists") } else { goTo(Screen.MUSIC); Action.Redraw } }
+        else { provider = Provider.RADIO; goTo(if ((provStatus[Provider.RADIO] ?: 0) == 0 && radioNames.isNotEmpty()) Screen.RADIO else Screen.MUSIC); Action.Redraw }
+
     private fun musicMenuKey(key: Key): Action = move(key, musicMenuRows.size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> when (val r = musicMenuRows.getOrNull(selected)) {
-            "Internet Radio" -> { provider = Provider.RADIO; goTo(if ((provStatus[Provider.RADIO] ?: 0) == 0 && radioNames.isNotEmpty()) Screen.RADIO else Screen.MUSIC); Action.Redraw }
-            "Spotify" -> { provider = Provider.SPOTIFY; if ((provStatus[Provider.SPOTIFY] ?: 0) == 0 && spSignedIn) { goTo(Screen.PLAYLISTS); spStatus = "Loading..."; Action.SpLoad("playlists") } else { goTo(Screen.MUSIC); Action.Redraw } }
+            "Internet Radio", "Spotify" -> openProvider(r)
             else -> commonMusicRow(r)
         }
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
@@ -2559,16 +2585,18 @@ class LauncherModel(
         if (timeSettable) add("Set time") // hidden, not greyed, where the clock comes from the network
     }
 
+    private fun openClockEntry(name: String?): Action = when (name) {
+        "Alarms" -> { enter(Screen.ALARMS); if (!alarmsAllowed) notify("Alarms are off in this mode"); Action.Redraw }
+        "Timer" -> { enter(Screen.TIMER); Action.Redraw }
+        "Stopwatch" -> { enter(Screen.STOPWATCH); Action.Redraw }
+        "Set time", "Set time: from network" -> if (timeSettable) { pushForm(setTimeForm()); Action.Redraw } else { notify("Time is set from the network"); Action.Redraw }
+        else -> Action.None
+    }
+
     private fun clockKey(key: Key): Action {
         val r = clockRows
         return move(key, r.size) ?: when (key) {
-            Key.OK, Key.SOFT_LEFT -> when (r.getOrNull(selected)) {
-                "Alarms" -> { enter(Screen.ALARMS); if (!alarmsAllowed) notify("Alarms are off in this mode"); Action.Redraw }
-                "Timer" -> { enter(Screen.TIMER); Action.Redraw }
-                "Stopwatch" -> { enter(Screen.STOPWATCH); Action.Redraw }
-                "Set time", "Set time: from network" -> if (timeSettable) { pushForm(setTimeForm()); Action.Redraw } else { notify("Time is set from the network"); Action.Redraw }
-                else -> Action.None
-            }
+            Key.OK, Key.SOFT_LEFT -> openClockEntry(r.getOrNull(selected))
             Key.SOFT_RIGHT -> { leave(); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
@@ -3169,35 +3197,81 @@ class LauncherModel(
 
     private fun menu(key: Key, digit: Int): Action = when (layout) {
         Layout.GRID -> menuGrid(key, digit)
-        Layout.CARDS -> menuCards(key, digit)
         Layout.CROSS -> menuCross(key, digit)
         else -> menuList(key, digit)
     }
 
     /** Calm cards: whether this theme is showing. */
     val calm: Boolean get() = Themes.byId(theme).skin == "calm"
-    /** The cross menu's headings and the entries under each, from the main menu as it is now. */
-    val crossGroups: List<io.github.durkimat.phoneguard.calm.CrossGroup> get() = io.github.durkimat.phoneguard.calm.CrossGroups.of(items.map { iconFor(it) })
+    /** The main menu and the menus behind it: calm cards draws all of these in the chosen menu style. */
+    private val menuScreens get() = setOf(Screen.MENU, Screen.SETTINGS, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.CONNECTIONS, Screen.EXTRAS, Screen.MESSAGES, Screen.PHONEMENU, Screen.CLOCK, Screen.GAMES, Screen.MUSICMENU)
+    /** Whether this screen is drawn in one of calm cards' menu styles, and not as a plain list. */
+    val menuStyled: Boolean get() = calm && screen in menuScreens && style.calmMenu != "list" && menuEntries.isNotEmpty()
+    private val crossMenu get() = calm && style.calmMenu == "cross"
 
-    /** Peek cards: one card at a time with its neighbours showing. Left and Right (or Up and Down) move, stopping at each end. */
-    private fun menuCards(key: Key, digit: Int): Action = when (key) {
-        Key.LEFT, Key.UP -> { selected = (selected - 1).coerceAtLeast(0); Action.Redraw }
-        Key.RIGHT, Key.DOWN -> { selected = (selected + 1).coerceAtMost((items.size - 1).coerceAtLeast(0)); Action.Redraw }
-        else -> menuList(key, digit)
+    /** One place in a styled menu. */
+    data class MenuEntry(val label: String, val icon: String)
+    /** What a styled menu shows on this screen, in the order of [rows]. */
+    val menuEntries: List<MenuEntry> get() = when {
+        screen != Screen.MENU -> rows.map { MenuEntry(it, rowIcon(it)) }
+        crossMenu -> crossLeaves.map { it.entry }
+        else -> items.map { MenuEntry(it.label, iconFor(it)) }
     }
 
-    /** The cross menu: Left and Right change heading, Up and Down move within it. */
-    private fun menuCross(key: Key, digit: Int): Action = when (key) {
-        Key.LEFT, Key.RIGHT, Key.UP, Key.DOWN -> {
-            val groups = crossGroups
-            val g = groups.indexOfFirst { selected in it.entries }.coerceAtLeast(0)
-            if (key == Key.LEFT || key == Key.RIGHT) {
-                val to = (g + if (key == Key.LEFT) -1 else 1).coerceIn(0, (groups.size - 1).coerceAtLeast(0))
-                if (to != g) selected = groups[to].entries.first()
-            } else groups.getOrNull(g)?.entries?.let { e -> selected = e[(e.indexOf(selected) + (if (key == Key.UP) -1 else 1) + e.size) % e.size] }
-            Action.Redraw
+    /** The picture for a row of one of the menus behind the main menu, by what it says. */
+    private fun rowIcon(row: String): String {
+        if (screen == Screen.EXTRAS) extrasMenu.firstOrNull { it.label == row }?.let { return if (it.pkg == GALLERY_PKG) "gallery" else iconFor(it) }
+        return ROW_ICONS.firstOrNull { row.startsWith(it.first) }?.second ?: when (screen) { Screen.GAMES -> "games"; else -> "app" }
+    }
+
+    private class Leaf(val heading: Int, val entry: MenuEntry, val open: () -> Action)
+
+    /** Every place the cross menu offers: the main menu's entries, with those that are only menus replaced by what is in them. */
+    private val crossLeaves: List<Leaf> get() {
+        val out = ArrayList<Leaf>()
+        fun add(heading: Int, label: String, icon: String, open: () -> Action) { if (out.none { it.heading == heading && it.entry.label == label }) out.add(Leaf(heading, MenuEntry(label, icon), open)) }
+        val g = io.github.durkimat.phoneguard.calm.CrossGroups
+        fun place(item: MenuItem) {
+            val icon = iconFor(item)
+            when {
+                item.pkg == dialerApp -> { add(g.TALK, "Dial a number", "calls") { openPhoneMenu() }; add(g.TALK, "Call log", "calls") { openCallLog(Screen.MENU) } }
+                item.pkg == messagesApp -> messageIds.forEachIndexed { n, id ->
+                    val label = messagesRows[n]
+                    add(g.TALK, label, ROW_ICONS.firstOrNull { label.startsWith(it.first) }?.second ?: "messages") { messageEntry(messageIds.indexOf(id)) }
+                }
+                item.pkg == contactsApp || item.pkg == CALLLOG_PKG || item.pkg == NOTES_PKG || item.pkg == MAIL_PKG -> add(g.TALK, item.label, icon) { open(item) }
+                item.pkg == MUSIC_PKG -> musicMenuRows.filter { it == "Internet Radio" || it == "Spotify" }.forEach { name -> add(g.MEDIA, name, if (name == "Spotify") "music" else "radio") { openProvider(name) } }
+                item.pkg == CAMERA_PKG || item.pkg in CAMERA_APPS -> add(g.MEDIA, item.label, "camera") { open(item) }
+                item.pkg == GALLERY_PKG -> add(g.MEDIA, item.label, "gallery") { open(item) }
+                item.pkg == CLOCK_PKG -> clockRows.forEach { name -> add(g.DAY, name, if (name.startsWith("Set time")) "globe" else "alarm") { openClockEntry(name) } }
+                item.pkg == CALENDAR_PKG || item.pkg == WEATHER_PKG -> add(g.DAY, item.label, icon) { open(item) }
+                item.pkg == EXTRAS_PKG -> extrasMenu.forEach { place(it) }
+                item.pkg == SETTINGS_PKG -> groupRows(Screen.SETTINGS).forEach { name -> add(g.PHONE, name, ROW_ICONS.firstOrNull { name.startsWith(it.first) }?.second ?: "settings") { openSetting(name) } }
+                item.pkg == RUNNING_PKG -> add(g.PHONE, item.label, "apps") { open(item) }
+                else -> add(g.EXTRAS, item.label, icon) { open(item) }
+            }
         }
-        else -> menuList(key, digit)
+        items.forEach { place(it) }
+        return out.sortedBy { it.heading } // stable: within a heading they keep the menus' own order
+    }
+
+    /** The cross menu's headings and which entries sit under each. */
+    val crossGroups: List<io.github.durkimat.phoneguard.calm.CrossGroup> get() = io.github.durkimat.phoneguard.calm.CrossGroups.of(crossLeaves.map { it.heading })
+
+    /** The cross menu: Left and Right change heading, Up and Down move within it (the list scrolls), numbers count within it. */
+    private fun menuCross(key: Key, digit: Int): Action {
+        val leaves = crossLeaves; val groups = io.github.durkimat.phoneguard.calm.CrossGroups.of(leaves.map { it.heading })
+        if (leaves.isEmpty()) return menuList(key, digit)
+        selected = selected.coerceIn(0, leaves.size - 1)
+        val g = groups.indexOfFirst { selected in it.entries }.coerceAtLeast(0)
+        val here = groups[g].entries
+        return when (key) {
+            Key.LEFT, Key.RIGHT -> { val to = (g + if (key == Key.LEFT) -1 else 1).coerceIn(0, groups.size - 1); if (to != g) selected = groups[to].entries.first(); Action.Redraw }
+            Key.UP, Key.DOWN -> { selected = here[(here.indexOf(selected) + (if (key == Key.UP) -1 else 1) + here.size) % here.size]; Action.Redraw }
+            Key.OK, Key.SOFT_LEFT -> leaves[selected].open()
+            Key.DIGIT -> here.getOrNull((if (digit == 0) 10 else digit) - 1)?.let { selected = it; leaves[it].open() } ?: Action.None
+            else -> menuList(key, digit)
+        }
     }
 
     /** The grid: the D-pad moves in four directions; OK and the left key open the entry, the right key and End go home. */
