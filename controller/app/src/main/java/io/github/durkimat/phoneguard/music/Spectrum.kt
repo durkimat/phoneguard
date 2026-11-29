@@ -19,6 +19,9 @@ object Spectrum {
     /** Bar heights and held peaks, 0..1. Read by the drawing code. */
     val level = FloatArray(BARS)
     val peak = FloatArray(BARS)
+    /** Debug builds only: made-up levels that stay put, because the emulator plays nothing. */
+    private var demo = false
+    fun showDemo() { if (!io.github.durkimat.phoneguard.BuildConfig.DEBUG) return; demo = true; for (i in 0 until BARS) { level[i] = .25f + .6f * Math.abs(Math.sin(i * .9)).toFloat(); peak[i] = (level[i] + .15f).coerceAtMost(1f) } }
     private val peakAge = LongArray(BARS)
 
     private val main = Handler(Looper.getMainLooper())
@@ -42,6 +45,7 @@ object Spectrum {
     }
 
     fun use(c: Context) {
+        if (demo) return
         val now = System.currentTimeMillis()
         lastUse = now; ctx = c.applicationContext
         if (now - volumeAt > 400) { volumeAt = now; volumeDb = streamGainDb(c) }
@@ -86,7 +90,7 @@ object Spectrum {
         main.removeCallbacks(watch)
         try { vis?.enabled = false; vis?.release() } catch (_: Throwable) { }
         vis = null
-        for (i in 0 until BARS) { level[i] = 0f; peak[i] = 0f }
+        if (!demo) for (i in 0 until BARS) { level[i] = 0f; peak[i] = 0f }
     }
 
     // Fixed scale, so a quiet song looks quiet and a loud one fills the bars (following the loudest band made everything look like rock)

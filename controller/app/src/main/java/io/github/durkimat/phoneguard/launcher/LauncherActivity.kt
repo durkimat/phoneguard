@@ -497,7 +497,7 @@ class LauncherActivity : Activity() {
         }
         if (i.getStringExtra("pg_home_demo") != null) { i.removeExtra("pg_home_demo"); demoHome = true }
         i.getStringExtra("pg_art_demo")?.let { kind ->
-            i.removeExtra("pg_art_demo")
+            i.removeExtra("pg_art_demo"); io.github.durkimat.phoneguard.music.Spectrum.showDemo()
             val logo = kind == "logo"
             val b = android.graphics.Bitmap.createBitmap(300, if (logo) 140 else 300, android.graphics.Bitmap.Config.ARGB_8888)
             val cv = android.graphics.Canvas(b); val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)

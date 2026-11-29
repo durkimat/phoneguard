@@ -66,3 +66,16 @@ checked on screen with made-up ones.
 
 ## J36 checklist (not yet tried on the phone)
 See the release note for 0.6.0; record results in `docs/owner-test-list.md` or here.
+
+## After the owner's first test on the J36 (2026-11-29, released as 0.6.2)
+- Transitions move only the content: the status line, the two key labels and the wallpaper stay still (owner agreed).
+- Home's boxes: one width (12 to 468) and one gap (`calm/HomeCards.kt`); the selection outline is the box. In every theme the clock's selection box
+  is as wide as the others and takes in the alarm line and date.
+- Menu styles apply to the main menu **and the menus behind it** (Settings and its pages, Extras, Messages, Phone options, Clock, Games, Music).
+  Lists of things (contacts, messages, stations, forms, option menus) stay lists. A fourth style, **Simple list**.
+- The cross menu lists the places themselves under Talk, Media, Day, Extras and Phone, as the prototype did (0.6.0 wrongly listed only the main menu's
+  own entries).
+- The analyser lies over the foot of the picture, partly see-through (0.6.0 hid the picture while it was on). **Cover art: Card or Large** (Appearance);
+  large fills the space behind the lower panel. Station logos are always shown as a card. The analyser and panel over Spotify's covers are against
+  Spotify's design guidance; the owner has accepted that for this personal project.
+

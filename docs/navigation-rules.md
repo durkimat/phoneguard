@@ -14,7 +14,10 @@ In every theme: **the D-pad moves, OK selects, and the two keys under the screen
 | A page to read (a note, a thread, weather, battery, About, an email, an event, game help) | nothing | goes back |
 | Where "open" would call or do something that cannot be undone: call log, a contact's numbers, the power menu, WhatsApp removal, and any "are you sure?" | nothing | goes back |
 | Screens that move sideways: the menu grid, Home once a symbol is chosen, writing, games, Now playing, forms (changing a value), the month calendar, the map, the timer, picture grids and viewers, the camera | moves | moves |
-| Plain Home, the call screen, a ringing alarm, the dial pad, calculator, stopwatch, WhatsApp pairing | nothing | nothing |
+| Plain Home, the call screen, a ringing alarm | nothing | nothing |
+| The dial pad, WhatsApp pairing and calculator | nothing | goes back **while nothing is typed**; once there is a number or a sum, nothing |
+| The stopwatch | nothing | goes back (it keeps running) |
+| Calm cards in peek cards: the main menu and the menus behind it | moves to the next card | moves to the one before (back is the right key) |
 
 - Home no longer copies the two keys under the screen onto D-pad Left and Right.
 - In the Alarms list, **#** switches an alarm on or off (it was Left and Right).
@@ -22,6 +25,9 @@ In every theme: **the D-pad moves, OK selects, and the two keys under the screen
 
 ### Keys help
 Shortcut hints are not shown on the screens, in any theme. **Hold 0** shows what the keys do on the screen in front of you (a short press of 0 is still 0, acted on as the key comes up). It is off where 0 is typed or timing matters: writing, forms, the dial pad, WhatsApp pairing, calls, a ringing alarm, games (each has its own how-to-play page first), first-run set-up and the power menu. The Spotify, radio, calendar and dial pad Options menus also have a **Keys help** row. The camera keeps its own Help key. Two hints stay on screen because help cannot be opened there: "* silences the ring" on an incoming call, and "hold OK and speak" on the voice button. The words are in `launcher/KeyHelp.kt` (22 characters a line).
+
+### Now playing
+`*` shows or hides the analyser on **both** radio and Spotify. On Spotify, 3 is shuffle and 1 repeat (7 still shows the analyser).
 
 ## For developers
 - Move forward with `goTo(screen)`, go back with `leave()`. Do not assign `screen` directly (only phone-state overlays do: live call, ringing, power menu, first-run, a debug demo).
