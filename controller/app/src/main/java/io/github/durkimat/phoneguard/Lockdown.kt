@@ -146,6 +146,14 @@ object LocationLock {
         } catch (e: Exception) { Log.log(c, "location lock: ${e.javaClass.simpleName} ${e.message}") }
     }
 
+    /** A mode that asks for position reports needs the switch on, however it came to be off. */
+    fun require(c: Context) {
+        try {
+            val lm = c.getSystemService(android.location.LocationManager::class.java)
+            if (!lm.isLocationEnabled) { Dpm.dpm(c).setLocationEnabled(Dpm.admin(c), true); Log.log(c, "location switched on: this mode reports position") }
+        } catch (e: Exception) { Log.log(c, "location on: ${e.javaClass.simpleName} ${e.message}") }
+    }
+
     /** Android's Wi-Fi scan only works with the location switch on. While the Wi-Fi screen is open the switch is lent on, then put back by [giveBack]. */
     fun borrow(c: Context) {
         try {

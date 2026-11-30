@@ -75,7 +75,7 @@ object Controller {
         Enforcer.protectProcesses(app); lap("protect")
         Enforcer.setGray(app, eff.gray); lap("gray")
         NoPopups.baseline(app); LockdownEnforcer.apply(app, eff.lockdown, Enforcer.launcherPackages(app)); lap("lockdown")
-        LocationLock.set(app, off = eff.location == "off"); lap("loclock")
+        LocationLock.set(app, off = eff.location == "off"); if (eff.location != "off") LocationLock.require(app); lap("loclock")
         LocationReporter.apply(app, eff.location, eff.locEvery); lap("locrep")
         // notifications: on or off for this mode, and the apps HA hides; run the current ones through the rules again when that changed
         val hide = cfg?.notesHide ?: emptySet()

@@ -12,6 +12,7 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import io.github.durkimat.phoneguard.core.Engine
+import io.github.durkimat.phoneguard.core.LocationPlan
 import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.Executors
@@ -36,29 +37,44 @@ object LocationReporter {
     private fun alarm(c: Context) = PendingIntent.getBroadcast(c, 3, Intent(c, AlarmReceiver::class.java).putExtra("kind", "loc"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     private fun provider(mode: String) = if (mode == "gps") LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER
 
-    /** Called whenever the mode's settings are evaluated: set the schedule up, change it, or switch it off. */
+    private fun boot(c: Context) = try { android.provider.Settings.Global.getInt(c.contentResolver, android.provider.Settings.Global.BOOT_COUNT, 0) } catch (_: Exception) { 0 }
+
+    /** The next wake-up, [inMs] from now, noted so that a chain of them that has stopped can be seen. */
+    private fun wake(c: Context, inMs: Long) {
+        val at = System.currentTimeMillis() + inMs
+        sp(c).edit().putLong("due", at).apply()
+        c.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(c))
+    }
+
+    /**
+     * Called whenever the mode's settings are evaluated (at least every half hour, and after a restart or an update): set the
+     * schedule up, change it, switch it off, or put it back if it has stopped (see [LocationPlan]).
+     */
+    @Synchronized
     fun apply(c: Context, mode: String, everyMin: Int) {
-        val key = "$mode/$everyMin"
         val p = sp(c)
-        if (p.getString("sched", null) == key) return
-        p.edit().putString("sched", key).apply()
+        val boot = boot(c)
+        val saved = LocationPlan.Saved(p.getString("sched", null), p.getInt("boot", 0), p.getLong("due", 0))
+        if (!LocationPlan.mustSetUp(saved, mode, everyMin, boot, System.currentTimeMillis(), live != null)) return
+        val key = LocationPlan.key(mode, everyMin)
+        p.edit().putString("sched", key).putInt("boot", boot).apply()
         c.getSystemService(AlarmManager::class.java).cancel(alarm(c))
         stopLive(c)
         when {
             mode == "off" -> {}
             everyMin == 0 -> startLive(c, mode)
-            else -> c.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 5_000, alarm(c))
+            else -> wake(c, 5_000)
         }
-        Log.log(c, "location reports: $key")
+        Log.log(c, "location reports: $key" + if (saved.key == key) " (put back)" else "")
     }
 
-    /** The wake-up: one fix, then the next wake-up, then a sync to send it. */
+    /** The wake-up: the next wake-up first (so that nothing that goes wrong here ends the chain), then one fix, then a sync to send it. */
     fun onAlarm(c: Context, pending: BroadcastReceiver.PendingResult?) {
         val eff = Engine.effective(Store.config(c), Store.boost(c), Clock.now())
         if (eff.location == "off" || eff.locEvery == 0) { pending?.finish(); return }
-        val next = { c.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + eff.locEvery * 60_000L, alarm(c)) }
+        wake(c, eff.locEvery * 60_000L)
         io.github.durkimat.phoneguard.net.RadioManager.begin(c, "location") // network position needs the radios; they rest again when this and the sync after it are done
-        val done = { next(); Link.runAsync(c, "location", pending); io.github.durkimat.phoneguard.net.RadioManager.end(c, "location") }
+        val done = { send(c, "location", pending); io.github.durkimat.phoneguard.net.RadioManager.end(c, "location") }
         try {
             val lm = c.getSystemService(LocationManager::class.java)
             val prov = provider(eff.location)
@@ -67,8 +83,14 @@ object LocationReporter {
             var finished = false
             val finish = { synchronized(this) { if (!finished) { finished = true; done() } } }
             main.postDelayed({ cancel.cancel(); finish() }, if (prov == LocationManager.GPS_PROVIDER) 60_000L else 20_000L)
-            lm.getCurrentLocation(prov, cancel, pool) { loc -> if (loc != null) record(c, loc, eff.location); finish() }
+            lm.getCurrentLocation(prov, cancel, pool) { loc -> if (loc != null) record(c, loc, eff.location) else Log.log(c, "location: no fix from $prov"); finish() }
         } catch (e: Exception) { Log.log(c, "location failed: ${e.javaClass.simpleName} ${e.message}"); done() }
+    }
+
+    /** Sends what is waiting, to whichever the phone is connected to: the companion, or Home Assistant. */
+    private fun send(c: Context, why: String, pending: BroadcastReceiver.PendingResult? = null) {
+        if (io.github.durkimat.phoneguard.companion.WorkerLink.isPaired(c)) io.github.durkimat.phoneguard.companion.WorkerLink.runAsync(c, why, pending)
+        else Link.runAsync(c, why, pending)
     }
 
     private fun startLive(c: Context, mode: String) {
@@ -77,7 +99,9 @@ object LocationReporter {
             val l = LocationListener { loc ->
                 val now = System.currentTimeMillis()
                 if (now - lastLiveSave >= 5_000) { lastLiveSave = now; record(c, loc, mode) }
-                if (now - lastLiveSync >= 30_000) { lastLiveSync = now; Link.runAsync(c, "location live") }
+                // the companion is sent live positions once a minute, which keeps well within its free allowance
+                val gap = if (io.github.durkimat.phoneguard.companion.WorkerLink.isPaired(c)) 60_000L else 30_000L
+                if (now - lastLiveSync >= gap) { lastLiveSync = now; send(c, "location live") }
             }
             lm.requestLocationUpdates(provider(mode), 1_000L, 0f, l, Looper.getMainLooper())
             live = l

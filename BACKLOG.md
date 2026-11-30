@@ -1622,3 +1622,12 @@ as a way back in.
 Support a Jellyfin media server as a source, with **casting to devices**. To look at: Jellyfin's API and sign-in, what the keypad screens need, playback on the phone
 and control of other sessions ("play on"), whether casting means Jellyfin's own session control or also Chromecast/DLNA, use away from home, and the artwork it supplies.
 
+
+## BUG (owner, J36, 2026-11-30): location reports stopped about two weeks earlier, phone on forced Day, every 15 minutes: fixed in 0.6.5
+- Cause: `LocationReporter.apply` returned early whenever the saved "mode/interval" matched, taking that to mean its timer still existed. A restart clears timers
+  (and any restart of the app ends a live listener), so reports stopped until the mode or interval changed; a forced mode never changes. Present since the reporter
+  was built (2026-11-08). No earlier fix had been tried. Reproduced on 0.6.4 in the emulator (one-minute reports stopped for good at a restart).
+- Also: the reporter asked only the Home Assistant link to upload, so on a companion phone fixes waited for the next routine check-in; and a mode asking for
+  reports did not switch Android's location on if it had been off before.
+- Fix: `core/LocationPlan.kt` (restart count, overdue timer, live listener), the next wake-up is set first, uploads go to the companion, the switch is required.
+- Not checked: on the J36; the upload to a companion (the emulator is not paired to one).
