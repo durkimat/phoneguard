@@ -110,7 +110,7 @@ unused is drawn at about 3:1 and a switched-off one has a solid slash with a gap
 comparison: the Nokia look and a Platinum Mac window are unchanged.
 
 ### Top bar symbols (2026-11-27)
-Every symbol fits heights 10 to 36 and **looks** balanced in them, not only measures so. The bar carries what the phone is connected to, the torch,
+Every symbol fits heights 10 to 36 and **looks** balanced in them, not only measures so. The **location pin** (2026-11-30, `locationSymbol`) sits at 288, one step after the torch, while the position is followed (Track now, Live) or Navigate is open. The bar carries what the phone is connected to, the torch,
 the clock and the battery. Alarms and the running timer are not in it: they show under the home clock.
 
 ## Pop-ups (owner agreed; every theme)

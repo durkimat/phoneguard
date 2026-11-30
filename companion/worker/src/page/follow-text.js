@@ -3,7 +3,7 @@ import { ago } from "./location-text.js";
 
 export const FOLLOW_APP = "0.6.11";   // the first phone app that can be tracked
 export const CHOICES = [5, 15, 30, 60], DEFAULT_MIN = 15, STALE_MS = 60_000;
-export const CHOOSING_NOTE = "Starts when the phone next checks in: about a minute if it is being used, otherwise it can be 15 minutes, and much longer if it is asleep (most of all with Location off). The request lapses after an hour. It uses more of the phone's battery, and GPS can still be wrong.";
+export const CHOOSING_NOTE = "Starts when the phone next checks in: about a minute if it is being used, otherwise it can be 15 minutes, and much longer if it is asleep (most of all with Location off). The request lapses after an hour. The phone shows a location symbol while it runs. It uses more battery, and GPS can still be wrong.";
 
 const newer = (a, b) => { const p = (v) => String(v ?? "").split(".").map((x) => parseInt(x, 10) || 0), x = p(a), y = p(b); for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0); return 0; };
 export const canFollow = (version) => Boolean(version) && newer(version, FOLLOW_APP) >= 0;

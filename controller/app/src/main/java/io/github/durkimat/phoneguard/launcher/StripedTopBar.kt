@@ -12,6 +12,7 @@ data class BarState(
     val time: String?, val batteryPct: Int, val charging: Boolean,
     /** The left and right of the highlight box in the bar, if one is shown: the stripes clear it. */
     val chosen: Pair<Float, Float>? = null,
+    val location: Boolean = false,
 )
 
 /**
@@ -104,6 +105,7 @@ internal class StripedTopBar(
             }, stroke)
         }
         if (s.torch) torch(c, stroke, u)
+        if (s.location) { fill.color = ink; locationSymbol(c, fill, u) }
         fill.color = ink; stroke.color = ink
         battery(c, s.batteryPct, s.charging, u)
         val time = s.time ?: return null
@@ -143,3 +145,25 @@ internal fun torch(c: Canvas, stroke: Paint, u: Float) {
 }
 
 internal const val TORCH_X = 238f
+
+/**
+ * The location symbol of every look's top bar: a map pin with a hole in it, filling heights 10 to 36 like the other symbols, one step (50) after the
+ * torch and clear of the widest clock. Shown while the position is followed continuously ([io.github.durkimat.phoneguard.LocationMark]) or while
+ * Navigate is on screen. The hole is left open, so whatever lies behind the bar shows through it.
+ */
+internal fun locationSymbol(c: Canvas, fill: Paint, u: Float) {
+    val x = LOCATION_X
+    val pin = Path().apply {
+        fillType = Path.FillType.EVEN_ODD
+        moveTo(x * u, 36f * u)
+        cubicTo((x - 3f) * u, 31f * u, (x - 10f) * u, 25f * u, (x - 10f) * u, 20f * u)
+        arcTo(RectF((x - 10f) * u, 10f * u, (x + 10f) * u, 30f * u), 180f, 180f, false)
+        cubicTo((x + 10f) * u, 25f * u, (x + 3f) * u, 31f * u, x * u, 36f * u)
+        close()
+        addCircle(x * u, 19.8f * u, 4f * u, Path.Direction.CW)
+    }
+    val had = fill.isAntiAlias
+    fill.isAntiAlias = true; c.drawPath(pin, fill); fill.isAntiAlias = had
+}
+
+internal const val LOCATION_X = 288f

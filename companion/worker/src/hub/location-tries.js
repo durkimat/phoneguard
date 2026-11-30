@@ -14,7 +14,7 @@ export function clean(x) {
   if (!x || typeof x !== "object" || !num(x.t) || x.t <= 0 || !RESULTS.includes(x.r)) return null;
   const out = { t: Math.trunc(x.t), r: x.r, mode: x.mode === "network" ? "network" : "gps" };
   if (WHY.includes(x.why)) out.why = x.why;
-  for (const k of ["secs", "acc", "seen", "used"]) if (num(x[k]) && x[k] >= 0) out[k] = Math.round(x[k]);
+  for (const k of ["secs", "acc", "seen", "used", "sig", "top"]) if (num(x[k]) && x[k] >= 0) out[k] = Math.round(x[k]);
   if (typeof x.prov === "string") out.prov = x.prov.slice(0, 12);
   if (num(x.taken) && x.taken > 0) out.taken = Math.trunc(x.taken);
   const src = cleanSources(x.src); if (src) out.src = src;

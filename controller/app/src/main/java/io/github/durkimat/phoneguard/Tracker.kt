@@ -39,8 +39,7 @@ object Tracker {
     @Volatile private var lastKept = 0L
     @Volatile private var lastGps = 0L
     @Volatile private var lastNote = 0L
-    @Volatile private var seen = -1
-    @Volatile private var used = -1
+    @Volatile private var sky: LocationPick.Sky? = null // since the last note
 
     private fun sp(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("follow", Context.MODE_PRIVATE)
 
@@ -121,16 +120,17 @@ object Tracker {
     @SuppressLint("MissingPermission")
     private fun start(c: Context, run: FollowPlan.Run) {
         runningId = run.id; runningMins = run.mins
+        LocationMark.tracking = true
         hold(c, run); setEnd(c, run)
         RadioManager.evaluate(c, "track now")
         val now = System.currentTimeMillis()
-        lastKept = 0; lastGps = 0; lastNote = now; seen = -1; used = -1
+        lastKept = 0; lastGps = 0; lastNote = now; sky = null
         try {
             val lm = c.getSystemService(LocationManager::class.java)
             // the switch may be off (a mode with location off); Controller leaves it on while a run is active, this covers the start itself
             LocationLock.require(c)
             satellites = object : GnssStatus.Callback() {
-                override fun onSatelliteStatusChanged(status: GnssStatus) { seen = status.satelliteCount; used = (0 until status.satelliteCount).count { status.usedInFix(it) } }
+                override fun onSatelliteStatusChanged(status: GnssStatus) { sky = LocationReporter.look(sky ?: LocationPick.Sky(), status) }
             }.also { try { lm.registerGnssStatusCallback(it, main) } catch (_: Exception) { } }
             listeners = LocationReporter.listen(c, LocationPick.GPS) { fix -> onFix(c, fix) }
         } catch (e: Exception) { Log.log(c, "track now: could not listen: ${e.javaClass.simpleName} ${e.message}") }
@@ -175,7 +175,7 @@ object Tracker {
         val src = LocationReporter.sourcesNow(c)
         val why = LocationPick.reason(LocationReporter.permitted(c, LocationPick.GPS), on, src.keys().asSequence().associateWith { src.getString(it) })
         val o = JSONObject().put("t", now).put("mode", "gps").put("r", "none").put("why", why).put("secs", (now - lastKept.coerceAtLeast(load(c).run?.startedAt ?: now)) / 1000).put("src", src)
-        if (seen >= 0) o.put("seen", seen).put("used", used)
+        sky?.let { LocationReporter.addSky(o, it) }; sky = null
         LocationReporter.recordTry(c, o)
     }
 
@@ -188,6 +188,7 @@ object Tracker {
         c.getSystemService(AlarmManager::class.java).cancel(endAlarm(c))
         try { awake?.let { if (it.isHeld) it.release() } } catch (_: Exception) { }
         runningId = ""; runningMins = 0
+        LocationMark.tracking = false
     }
 
     private fun finish(c: Context) {

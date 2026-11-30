@@ -73,4 +73,10 @@ const plan = { direct: [{ duration: 1242, legs: [{ mode: "WALK", distance: 1422,
   assert.equal((await handleTile(treq("/api/geo/tile/15/16345/10892"), stub(), async () => new Response("x", { status: 500 }), cache)).status, 503);
   ok("map pictures: signed, zoom 11 to 18 only, kept in our cache, refusals passed through, 503 when OpenStreetMap is down"); }
 
+// every map service is told who is asking, as their rules require: name, version and the project's page, and nothing about the family
+{ const fs = await import("node:fs"), { UA } = await import("../src/outside.js"), { COMPANION_VERSION } = await import("../src/version.js");
+  assert.equal(UA["user-agent"], `PhoneGuardCompanion/${COMPANION_VERSION} (+https://github.com/durkimat/phoneguard)`);
+  for (const f of ["geo.js", "poi.js"]) { const src = fs.readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8"); assert.match(src, /import \{ UA \} from "\.\/outside\.js";/, f); assert.doesNotMatch(src, /"user-agent"/, f);
+    assert.ok([...src.matchAll(/headers: (UA\b|\{ \.\.\.UA\b)/g)].length >= 2, f); }
+  console.log("  ok  map services are told who is asking"); }
 console.log(`\n${n} checks passed`);

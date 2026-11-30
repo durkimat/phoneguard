@@ -113,6 +113,7 @@ class LauncherActivity : Activity() {
             contentResolver.registerContentObserver(android.provider.CalendarContract.CONTENT_URI, true, calObs)
         } catch (e: Exception) { Log.log(this, "launcher observers: ${e.javaClass.simpleName}") }
         io.github.durkimat.phoneguard.keys.Torch.onChange(torchChanged)
+        io.github.durkimat.phoneguard.LocationMark.onChange(torchChanged) // another top bar symbol: the same redraw
         io.github.durkimat.phoneguard.notes.Notes.onChange(notesChanged)
         model.predictiveOn = prefs().getBoolean("predictive", true)
         model.speakerShown = prefs().getBoolean("speaker", true)
@@ -419,7 +420,7 @@ class LauncherActivity : Activity() {
     }
     private val notesChanged: () -> Unit = { invalidate(D.INFO) }
 
-    override fun onDestroy() { try { contentResolver.unregisterContentObserver(sms); contentResolver.unregisterContentObserver(callLog); contentResolver.unregisterContentObserver(contactsObs); contentResolver.unregisterContentObserver(calObs) } catch (_: Exception) { }; loader.shutdown(); io.github.durkimat.phoneguard.music.Radio.offChange(radioChanged); WhatsApp.offChange(waChanged); io.github.durkimat.phoneguard.keys.Torch.offChange(torchChanged); io.github.durkimat.phoneguard.notes.Notes.offChange(notesChanged); super.onDestroy() }
+    override fun onDestroy() { try { contentResolver.unregisterContentObserver(sms); contentResolver.unregisterContentObserver(callLog); contentResolver.unregisterContentObserver(contactsObs); contentResolver.unregisterContentObserver(calObs) } catch (_: Exception) { }; loader.shutdown(); io.github.durkimat.phoneguard.music.Radio.offChange(radioChanged); WhatsApp.offChange(waChanged); io.github.durkimat.phoneguard.keys.Torch.offChange(torchChanged); io.github.durkimat.phoneguard.LocationMark.offChange(torchChanged); io.github.durkimat.phoneguard.notes.Notes.offChange(notesChanged); super.onDestroy() }
 
     private val gameStep = object : Runnable {
         override fun run() {
@@ -522,7 +523,7 @@ class LauncherActivity : Activity() {
     /** The "Navigate" map is open: follow the child's position and heading, and keep the screen on. Both stop when the map is left. Safe to call on every redraw. */
     private fun trackWhere() {
         val on = model.screen == Screen.WHEREMAP
-        if (on != mapWasOn) { mapWasOn = on; if (on) io.github.durkimat.phoneguard.where.TileMap.begin() else io.github.durkimat.phoneguard.where.TileMap.release() }
+        if (on != mapWasOn) { mapWasOn = on; if (on) io.github.durkimat.phoneguard.where.TileMap.begin(this) else io.github.durkimat.phoneguard.where.TileMap.release() }
         if (on && model.whereDemo) { window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); demoDot?.let { model.setWhereFix(it.first, it.second, it.third) }; wantTiles(); return }
         if (on) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

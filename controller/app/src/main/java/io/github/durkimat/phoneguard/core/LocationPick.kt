@@ -29,6 +29,12 @@ object LocationPick {
     /** The newest position Android had kept, for when the search found nothing: it is sent marked as old. */
     fun newestOld(fixes: List<Fix>): Fix? = fixes.maxWithOrNull(compareBy<Fix> { it.takenAt }.thenByDescending { it.acc })
 
+    /** What the satellites were doing: [listed] in Android's list (which can include ones with no signal), [heard] with a signal, the [strongest] signal in dB-Hz, and [used] for a position. */
+    data class Sky(val listed: Int = 0, val heard: Int = 0, val strongest: Int = 0, val used: Int = 0) {
+        /** The best of this and another look: the most seen at any moment of a search. */
+        fun with(cn0: List<Float>, usedNow: Int): Sky = Sky(maxOf(listed, cn0.size), maxOf(heard, cn0.count { it > 0f }), maxOf(strongest, Math.round(cn0.maxOrNull() ?: 0f)), maxOf(used, usedNow))
+    }
+
     /** Why a search found nothing new, from what was possible. [states] is each source asked, "on", "off" or "absent". */
     fun reason(permitted: Boolean, switchedOn: Boolean, states: Map<String, String>): String = when {
         !permitted -> "permission"

@@ -234,10 +234,12 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
 
         private fun statusLine(c: Canvas, i: HomeInfo, u: Float, clock: Boolean) {
             val m = model
+            // the position being followed (Track now, Live), or Navigate open, where it is being used by the person holding the phone
+            val locating = io.github.durkimat.phoneguard.LocationMark.on || m?.screen?.name?.startsWith("WHERE") == true
             if (m != null && m.stripedTopBar) {
                 stripedBar.draw(this, c, BarState(i.signalBars, i.data, i.wifi, i.bt, io.github.durkimat.phoneguard.keys.Torch.on,
                     i.time.takeIf { clock }, i.batteryPct, i.charging,
-                    m.homeFocusTarget()?.takeIf { it.b <= BAR_BOX_BOTTOM }?.let { it.l to it.r }), m.font, u)
+                    m.homeFocusTarget()?.takeIf { it.b <= BAR_BOX_BOTTOM }?.let { it.l to it.r }, locating), m.font, u)
                 return
             }
             if (i.signalBars < 0) text(c, "No SIM", 14f, 32f, 24f, u)
@@ -294,6 +296,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             }
             // a small torch while the LED is on (drawn only because the screen is on and showing our screens)
             if (io.github.durkimat.phoneguard.keys.Torch.on) torch(c, stroke, u)
+            if (locating) { fill.color = ink; locationSymbol(c, fill, u) }
             if (chrome.barRule()) return
             stroke.strokeWidth = 2 * u
             c.drawLine(0f, 46 * u, width.toFloat(), 46 * u, stroke)

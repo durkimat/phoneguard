@@ -14,7 +14,10 @@ export function reason(x) {
   if (x.why === "permission") return "Phone Guard is not allowed to use location on the phone.";
   if (x.why === "no_source") return x.mode === "network" ? "The phone has no working way to find an approximate position (low accuracy does not use GPS)." : "The phone has no source of location switched on.";
   if (x.why === "error") return "The search failed on the phone.";
-  const sats = x.seen === undefined ? "" : x.seen === 0 ? " GPS saw no satellites." : ` GPS saw ${x.seen} satellite${x.seen === 1 ? "" : "s"} and could use ${x.used ?? 0}.`;
+  const many = (n) => `${n} satellite${n === 1 ? "" : "s"}`;
+  // an app from 0.6.12 says how many had a signal; an older one only how many Android listed, which can include ones with no signal at all
+  const sats = x.sig !== undefined ? (x.sig === 0 ? " GPS had no signal from any satellite." : ` GPS had a signal from ${many(x.sig)} (strongest ${x.top ?? 0} dB-Hz; roughly, 35 or more is strong and under 25 weak) and could use ${x.used ?? 0}.`)
+    : x.seen === undefined ? "" : x.seen === 0 ? " GPS listed no satellites." : ` GPS listed ${many(x.seen)}, some of which may have had no signal, and could use ${x.used ?? 0}.`;
   return `No new position in ${x.secs ?? "the allowed"} seconds.${sats}`;
 }
 

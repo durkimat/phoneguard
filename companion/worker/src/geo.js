@@ -1,5 +1,6 @@
 // "Navigate": place search and journeys for the phone. The Worker asks two free public services on the phone's behalf (Transitous for
 // places, buses, trains and walking routes; postcodes.io for UK postcodes) and hands back a small, tidy answer. Nothing is stored.
+import { UA } from "./outside.js";
 import { hex } from "./crypto.js";
 import { matchCategory, searchCategory } from "./poi.js";
 
@@ -8,7 +9,6 @@ export const TILE_CAP = 4000;                  // map pictures per phone per day
 export const WHAT = ["search", "route", "tile"];
 const MAX_BODY = 2000;
 const TRANSITOUS = "https://api.transitous.org/api";
-const UA = { "user-agent": "phoneguard-companion (family parental-control helper)" };
 const WALK_FIRST_MINUTES = 45, WALK_FIRST_METRES = 3219;   // 2 miles; beyond either, public transport leads
 
 const OUTCODE = /^[A-Z]{1,2}[0-9][A-Z0-9]?$/;
@@ -118,7 +118,9 @@ export async function handleTile(req, stub, f = fetch, cache = globalThis.caches
     const r = await f(url, { headers: UA, signal: AbortSignal.timeout(15_000) });
     if (!r.ok) return err("unavailable", 503);
     const bytes = await r.arrayBuffer();
-    const keep = new Response(bytes, { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
+    // OpenStreetMap's rule: as long as it says, and never less than a week (the phone keeps its own copy for a week too)
+    const said = Number(/max-age=(\d+)/.exec(r.headers?.get?.("cache-control") ?? "")?.[1] ?? 0);
+    const keep = new Response(bytes, { headers: { "content-type": "image/png", "cache-control": `public, max-age=${Math.max(604800, said)}` } });
     await cache?.put(key, keep).catch(() => {});
     return out(new Response(bytes));
   } catch { return err("unavailable", 503); }

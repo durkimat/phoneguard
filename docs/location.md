@@ -25,9 +25,10 @@ because an old position can be kept after newer ones were sent.
 6. Updates and restarts set the timer up again (`core/LocationPlan.kt`).
 
 ## Track now (app 0.6.11, companion 0.12.0)
-Agreed 2026-11-30: a parent asks for 5 to 60 minutes (extend or stop; three hours at most in all). It works with the mode's Location off. The phone shows
-**nothing** about it (the owner's choice for a family's own use: the UK Children's Code, standard 11, asks for an obvious sign where it applies, so look
-again before offering this to others). No extra check-ins: the request goes with the next one and lapses after an hour. The phone starts the clock when
+Agreed 2026-11-30: a parent asks for 5 to 60 minutes (extend or stop; three hours at most in all). It works with the mode's Location off. At first the phone showed
+nothing; from app 0.6.12 (owner, 2026-11-30) a location symbol is in the top bar of Phone Guard's screens while it runs, as it is for Live reports and
+while Navigate is open. It is not drawn over other apps or on a mode's ordinary Android home. (The UK Children's Code, standard 11, asks for an obvious
+sign where it applies: look again before offering this to others.) No extra check-ins: the request goes with the next one and lapses after an hour. The phone starts the clock when
 it hears, stops by itself on time, and carries on after a restart.
 
 - Rules: `core/FollowPlan.kt` and `hub/follow.js`; the phone's side `Tracker.kt`; the words `page/follow-text.js`.
@@ -45,6 +46,14 @@ it hears, stops by itself on time, and carries on after a restart.
 referrer policy that withholds it). The page's own policy stays `no-referrer`; tile pictures alone use `referrerPolicy: "origin"`, which sends the
 companion's address and nothing else (the owner agreed). Read a service's usage rules before sending a new page to it; tests that block tiles cannot
 show a refusal, so check the request headers.
+
+## Map services the companion asks for a phone
+OpenStreetMap map pictures, Overpass and Nominatim place searches, Transitous journeys and postcodes.io all get `User-Agent:
+PhoneGuardCompanion/<version> (+https://github.com/durkimat/phoneguard)` (`src/outside.js`; the owner agreed on 2026-11-30). Rules read that day:
+OpenStreetMap's tile policy wants a contactable name and pictures kept at least a week (the phone now keeps its own copies for a week,
+`core/TileKeep.kt`; Cloudflare's page does not say whether its cache works on a workers.dev address); Nominatim wants an identifying name and at most
+one request a second, with results cached; Transitous wants name, version and a contact, is for non-commercial open-source use only, and asks to be
+told before more than 720 journey plans a day.
 
 ## Testing it
 Pair an emulator with a local companion (a temporary debug-only build: plain HTTP to 10.0.2.2 and a command that calls `WorkerLink.start`; do not commit).

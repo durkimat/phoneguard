@@ -114,6 +114,11 @@ object LocationReporter {
         }
     }
 
+    internal fun look(sky: LocationPick.Sky, status: GnssStatus): LocationPick.Sky =
+        sky.with((0 until status.satelliteCount).map { status.getCn0DbHz(it) }, (0 until status.satelliteCount).count { status.usedInFix(it) })
+
+    internal fun addSky(note: JSONObject, sky: LocationPick.Sky) { note.put("seen", sky.listed).put("sig", sky.heard).put("top", sky.strongest).put("used", sky.used) }
+
     /** What each source asked in [mode] is: "on", "off" or "absent". */
     private fun sources(lm: LocationManager, mode: String): Map<String, String> = LocationPick.sources(mode).associateWith { name ->
         try {
@@ -155,7 +160,7 @@ object LocationReporter {
         val started = System.currentTimeMillis()
         val got = ArrayList<LocationPick.Fix>() // touched only on the pool's one thread
         var states: Map<String, String> = emptyMap()
-        var seen = -1; var used = -1
+        var sky: LocationPick.Sky? = null
         var over = false
         val listeners = ArrayList<LocationListener>()
         var satellites: GnssStatus.Callback? = null
@@ -182,7 +187,7 @@ object LocationReporter {
                     note.put("r", if (fresh != null) "fresh" else if (old != null) "old" else "none")
                     if (fresh == null) note.put("why", why)
                     if (best != null) note.put("prov", best.provider).put("acc", Math.round(best.acc)).put("taken", best.takenAt)
-                    if (seen >= 0) note.put("seen", seen).put("used", used)
+                    sky?.let { addSky(note, it) }
                     note.put("src", JSONObject().also { o -> sources(lm, LocationPick.GPS).forEach { (k, v) -> o.put(k, v) } })
                     if (best != null) record(c, best, mode)
                     recordTry(c, note)
@@ -190,7 +195,7 @@ object LocationReporter {
                         fresh != null -> "new position from ${fresh.provider}, within ${Math.round(fresh.acc)} m"
                         old != null -> "nothing new ($why); sending the last known position, ${(System.currentTimeMillis() - old.takenAt) / 60_000} min old"
                         else -> "no position ($why)"
-                    } + if (seen >= 0) ", satellites seen $seen used $used" else "")
+                    } + (sky?.let { ", satellites listed ${it.listed}, with a signal ${it.heard} (strongest ${it.strongest} dB-Hz), used ${it.used}" } ?: ""))
                 } catch (e: Exception) { Log.log(c, "location: finishing failed ${e.javaClass.simpleName} ${e.message}") }
                 finally { done() }
             }
@@ -201,13 +206,10 @@ object LocationReporter {
                 states = sources(lm, mode)
                 if (!permitted(c, mode) || !lm.isLocationEnabled || states.values.none { it == "on" }) { finish(null); return@execute }
                 if (mode == LocationPick.GPS && states[LocationPick.GPS] == "on") {
-                    seen = 0; used = 0
+                    sky = LocationPick.Sky()
                     satellites = object : GnssStatus.Callback() {
-                        override fun onSatelliteStatusChanged(status: GnssStatus) {
-                            seen = maxOf(seen, status.satelliteCount)
-                            used = maxOf(used, (0 until status.satelliteCount).count { status.usedInFix(it) })
-                        }
-                    }.also { try { lm.registerGnssStatusCallback(pool, it) } catch (_: Exception) { seen = -1; used = -1 } }
+                        override fun onSatelliteStatusChanged(status: GnssStatus) { sky = look(sky ?: LocationPick.Sky(), status) }
+                    }.also { try { lm.registerGnssStatusCallback(pool, it) } catch (_: Exception) { sky = null } }
                 }
                 for (name in states.filterValues { it == "on" }.keys) {
                     val listener = LocationListener { loc ->
@@ -253,6 +255,7 @@ object LocationReporter {
             val lm = c.getSystemService(LocationManager::class.java)
             lastLiveSave = System.currentTimeMillis(); lastLiveGps = 0; lastLiveNote = 0
             live = listen(c, mode) { onLive(c, mode, it) }
+            LocationMark.live = live.isNotEmpty()
             // live reports say when nothing is arriving, too
             val tick = object : Runnable {
                 override fun run() {
@@ -289,6 +292,7 @@ object LocationReporter {
         liveTick?.let { main.removeCallbacks(it) }; liveTick = null
         live.forEach { try { c.getSystemService(LocationManager::class.java).removeUpdates(it) } catch (_: Exception) { } }
         live = emptyList()
+        LocationMark.live = false
     }
 
     /**

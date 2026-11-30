@@ -75,7 +75,7 @@ ok("the short type: cuisine plus kind where it helps, tidy names for the common 
 // ---- the one network function
 { const calls = [], seq = (...rs) => async (u, o) => { calls.push({ u, o }); const r = rs.shift(); if (r instanceof Error) throw r; return r; };
   let r = await overpass(seq(json({}, 500), json({ elements: [1] })), "Q"); assert.deepEqual(r, { elements: [1] }); assert.equal(calls.length, 2); assert.equal(calls[0].u, OVERPASS[0]); assert.equal(calls[1].u, OVERPASS[1]);
-  assert.equal(calls[0].o.method, "POST"); assert.equal(calls[0].o.body, "data=Q"); assert.match(calls[0].o.headers["user-agent"], /phoneguard/);
+  assert.equal(calls[0].o.method, "POST"); assert.equal(calls[0].o.body, "data=Q"); assert.match(calls[0].o.headers["user-agent"], /^PhoneGuardCompanion\/\d+\.\d+\.\d+ \(\+https:\/\/github\.com\/durkimat\/phoneguard\)$/);
   calls.length = 0; await assert.rejects(overpass(seq(json({}, 400), json({})), "Q")); assert.equal(calls.length, 1);
   calls.length = 0; r = await overpass(seq(json({}, 429), json({ ok: 1 })), "Q"); assert.equal(calls.length, 2);
   calls.length = 0; await assert.rejects(overpass(seq(new Error("net"), new Error("net")), "Q")); assert.equal(calls.length, 2);
@@ -120,7 +120,7 @@ const NOM = [
   assert.deepEqual(slept, [800, 1800]); ok("Nominatim requests are spaced at least a second apart, even when they arrive together; a quiet spell costs nothing"); }
 { clearPoiCache(); const calls = []; const clock = { now: () => 5000, sleep: async () => {} };
   const f = async (u, o) => { calls.push({ u, o }); return json(NOM); };
-  const els = await nominatim(f, CAFE, 51.75, -0.33, 1000, clock); assert.equal(els.length, 2); assert.equal(calls.length, 1); assert.match(calls[0].u, /^https:\/\/nominatim\.openstreetmap\.org\/search\?/); assert.match(calls[0].o.headers["user-agent"], /phoneguard/);
+  const els = await nominatim(f, CAFE, 51.75, -0.33, 1000, clock); assert.equal(els.length, 2); assert.equal(calls.length, 1); assert.match(calls[0].u, /^https:\/\/nominatim\.openstreetmap\.org\/search\?/); assert.match(calls[0].o.headers["user-agent"], /^PhoneGuardCompanion\/\d+\.\d+\.\d+ \(\+https:\/\/github\.com\/durkimat\/phoneguard\)$/);
   await assert.rejects(nominatim(async () => json({}, 429), CAFE, 51.75, -0.33, 1000, clock), /429/); await assert.rejects(nominatim(async () => { throw new Error("net"); }, CAFE, 51.75, -0.33, 1000, clock));
   ok("one Nominatim request with our User-Agent; a refusal or network error is an error"); }
 

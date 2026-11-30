@@ -2,12 +2,12 @@
 // is looked up around the phone on OpenStreetMap: Nominatim first (one request, tags included, at most one a second), Overpass only as a
 // fallback when Nominatim fails. Only words from the table ever reach a query, never what was typed.
 // The network calls are nominatim() and overpass(); everything else is pure, so the tests fake `lookup` (or `f`).
+import { UA } from "./outside.js";
 import { km } from "./geo.js";
 
 export const NOMINATIM = "https://nominatim.openstreetmap.org/search";
 export const NOMINATIM_GAP_MS = 1000;   // the usage policy: at most one request a second
 export const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
-const UA = { "user-agent": "phoneguard-companion (family parental-control helper)" };
 export const RADIUS_M = 1000, WIDE_M = 2000, WIDEN_BELOW = 5, MAX_PLACES = 15, CACHE_MS = 5 * 60_000, CACHE_MAX = 50;
 
 const tag = (k, v) => `["${k}"="${v}"]`;

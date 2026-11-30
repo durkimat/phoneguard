@@ -43,4 +43,10 @@ class LocationPickTest {
         assertEquals("no_source", LocationPick.reason(true, true, mapOf("network" to "absent", "fused" to "absent")))
         assertEquals("timeout", LocationPick.reason(true, true, mapOf("gps" to "on", "network" to "absent")))
     }
+
+    /** The owner saw "34 satellites, could use 0": a listed satellite need not have any signal. */
+    @Test fun listedSatellitesAreToldApartFromOnesWithASignal() {
+        val sky = LocationPick.Sky().with(listOf(0f, 0f, 21.4f, 18f, 0f), 0).with(listOf(0f, 24.6f, 0f), 0)
+        assertEquals(LocationPick.Sky(listed = 5, heard = 2, strongest = 25, used = 0), sky)
+    }
 }
