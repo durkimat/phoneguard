@@ -2664,7 +2664,7 @@ class LauncherModel(
     var toneStyle = "classic"
     var onToneStyle: (String) -> Unit = {}
 
-    /** What the Sound screens show: the ringer (0 normal, 1 vibrate, 2 silent), why it cannot be changed (the mode's words, or null), and the four volumes as current and maximum step. */
+    /** What the Sound screens show: the ringer (0 ring, 2 vibrate, 3 silent), why it cannot be changed (the mode's words, or null), and the four volumes as current and maximum step. */
     class SoundInfo(val ringer: Int, val lockedBy: String?, val vols: List<Vol>, val vibrate: List<Boolean> = listOf(true, true))
     /** One volume bar: the step it is on (0..[steps]) and how many of its [cells] are filled; one key press is one step. */
     class Vol(val pos: Int, val steps: Int, val bars: Int, val cells: Int)
@@ -2678,10 +2678,10 @@ class LauncherModel(
     var onVolume: (Int, Int) -> Unit = { _, _ -> }
 
     private fun ringerForm(): Form {
-        val names = listOf("Ring and vibrate", "Ring only", "Vibrate only", "Silent")
+        val choices = listOf(0 to "Ring", 2 to "Vibrate", 3 to "Silent") // what vibrates with Ring or Vibrate: the Vibrate settings under Calls and Messages
         return Form("Ringer mode", "Done", {
             val si = soundInfo()
-            names.mapIndexed { i, n ->
+            choices.map { (i, n) ->
                 FormRow(n, { if (si.ringer == i) "(x)" else "( )" }, onStep = { _, _ -> pick(i) }, okStep = true)
             } + FormRow(if (si.lockedBy != null) "Set by the mode" else "Alarms ring in Silent.", run = { if (si.lockedBy != null) notify(si.lockedBy) ; Action.Redraw })
         }) { leave(); Action.Redraw }

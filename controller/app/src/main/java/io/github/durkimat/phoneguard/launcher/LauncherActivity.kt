@@ -38,6 +38,7 @@ class LauncherActivity : Activity() {
         const val EXTRA_VOICE = "voice_cmd"
         /** Set while the Music screen is in front and the music plays on another Spotify device: the volume keys then change that device (returns its new level and short name). */
         @Volatile var remoteVolume: ((Boolean) -> Pair<Int, String>?)? = null
+        @Volatile var remoteVolumePeek: (() -> Pair<Int, String>?)? = null
         @Volatile var inFront = false
         @Volatile private var current: LauncherActivity? = null
         /** True when one of our own text-entry screens is showing, so a spoken dictation goes there (our screens are drawn by hand and have no accessibility text field). */
@@ -173,6 +174,7 @@ class LauncherActivity : Activity() {
         if (model.lockSet && !model.lockParentReady) lockPush() // back from confirming the PIN: the token may be active now
         try { getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(netWatch) } catch (_: Exception) { }
         remoteVolume = { up -> remoteVolumeStep(up) }
+        remoteVolumePeek = { remoteVolumeNow() }
         // The launcher keeps its place while it is hidden, so Back retraces the way (docs/navigation-rules.md). Home is asked for
         // by name (the Home and hang-up keys, see onNewIntent). Two documented exceptions go Home here: the mode changed while we
         // were hidden (the screen we were on may not be allowed now), and the left key pressed in another app (it means "our menu").
@@ -214,6 +216,7 @@ class LauncherActivity : Activity() {
         if (model.voiceState == 1) { voiceCancelled = true; voiceCap?.cancel(); model.voiceState = 0 }
         try { getSystemService(android.net.ConnectivityManager::class.java).unregisterNetworkCallback(netWatch) } catch (_: Exception) { }
         remoteVolume = null
+        remoteVolumePeek = null
         if (model.screen in netScreens) Thread { io.github.durkimat.phoneguard.LocationLock.giveBack(this) }.start() // leaving the app: the lent location switch goes back
         ui.removeCallbacks(tick)
         try { unregisterReceiver(changes) } catch (_: Exception) { }
@@ -579,10 +582,10 @@ class LauncherActivity : Activity() {
             val access = nm.isNotificationPolicyAccessGranted
             if (access && nm.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL) nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
             io.github.durkimat.phoneguard.alarm.SoundLevels.setChoice(this, i)
-            am.ringerMode = when (i) { 0, 1 -> android.media.AudioManager.RINGER_MODE_NORMAL; 2 -> android.media.AudioManager.RINGER_MODE_VIBRATE; else -> if (access) android.media.AudioManager.RINGER_MODE_SILENT else android.media.AudioManager.RINGER_MODE_VIBRATE }
+            am.ringerMode = when (i) { 0 -> android.media.AudioManager.RINGER_MODE_NORMAL; 2 -> android.media.AudioManager.RINGER_MODE_VIBRATE; else -> if (access) android.media.AudioManager.RINGER_MODE_SILENT else android.media.AudioManager.RINGER_MODE_VIBRATE }
             if (i == 3 && !access) model.notify("Silent needs Do Not Disturb access: vibrate set")
-            if (i <= 1) io.github.durkimat.phoneguard.alarm.SoundLevels.pin(this)
-            Log.log(this, "sound: ringer set to ${listOf("ring and vibrate", "ring only", "vibrate only", "silent")[i]} on the phone")
+            if (i == 0) io.github.durkimat.phoneguard.alarm.SoundLevels.pin(this)
+            Log.log(this, "sound: ringer set to ${io.github.durkimat.phoneguard.core.RingLadder.word(i) ?: "RING"} on the phone")
         } catch (e: Exception) { Log.log(this, "sound: ringer ${e.javaClass.simpleName}"); model.notify("This phone would not change that") }
         refresh()
     }
@@ -1257,9 +1260,16 @@ class LauncherActivity : Activity() {
         ui.post { model.calEvents = ev; refresh() }
     }
 
-    private fun remoteVolumeStep(up: Boolean): Pair<Int, String>? {
+    /** The other device the side keys are changing (Now playing is open and the music is elsewhere): its volume and short name. */
+    private fun remoteVolumeNow(): Pair<Int, String>? {
         val m = model.music
         if (model.screen != Screen.MUSIC || !sp.signedIn(this) || !m.active || m.thisPhone) return null
+        return m.volumePct to m.device.uppercase().take(8)
+    }
+
+    private fun remoteVolumeStep(up: Boolean): Pair<Int, String>? {
+        if (remoteVolumeNow() == null) return null
+        val m = model.music
         val pct = (m.volumePct + (if (up) 10 else -10)).coerceIn(0, 100)
         model.music = m.copy(volumePct = pct)
         Thread { sp.volume(this, pct); spPolledAt = 0 }.start()

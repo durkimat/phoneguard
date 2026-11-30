@@ -126,9 +126,18 @@ on Now playing and during a call, the Sound settings (ringtone, messages, media,
 (`F2Service.showStreamVolume` or `showVolume`). Changes the phone makes by itself (a sleep timer's fade, an alarm growing louder) show nothing.
 
 **The ringer with the side keys** (`core/RingLadder.kt`, agreed 2026-11-30): down steps through the ringer levels to one, then Vibrate, then Silent; up comes
-back through Vibrate to level one with the ring setting from before. The Messages level is never changed. A mode that fixes the phone on vibrate or silent
-wins. While a call is ringing the keys change only the level. Silent is the phone's Silent ringer (Android turns on priority Do Not Disturb, which lets
-alarms and media through), not Do Not Disturb "total silence"; without Do Not Disturb access the keys stop at Vibrate.
+back through Vibrate to level one. The Messages level is never changed. A mode that fixes the phone on vibrate or silent wins. While a call is ringing the
+keys change only the level. Silent is the phone's Silent ringer (Android turns on priority Do Not Disturb, which lets alarms and media through), not Do Not
+Disturb "total silence"; without Do Not Disturb access the keys stop at Vibrate.
+
+**What vibrates** is two ticks, one for calls and one for messages, in Sound > Calls and Messages and in the mixer. They count with Ring and with Vibrate;
+in Silent nothing buzzes. The Ringer is only Ring, Vibrate or Silent (an old "ring only" setting became Ring with both ticks off).
+
+**The volume mixer** (`core/Mixer.kt`, `keys/VolumeMixer.kt`, agreed 2026-11-30): the bar raised by a **side key** says "All volumes" and stays 2.5 s; D-pad
+down then opens Ringer, Messages, Media and Calls. Up and down choose, left, right and the side keys change, OK ticks Vibrate, Back or the right key
+("Close") shuts it, as do 5 s without a key, a ringing call or alarm, and the screen going off; any other key shuts it and goes to the screen below.
+**Bars raised from our own screens never offer it**, because D-pad down already does something there (the volume on Now playing and in a call, the next
+row in Sound). "All volumes" is an agreed exception to keeping key hints off screens.
 
 The two full-page questions (first-run "Open phone", and erasing to change phone type) keep their pages and follow the same order. Stickers keep their full-screen picker and preview.
 

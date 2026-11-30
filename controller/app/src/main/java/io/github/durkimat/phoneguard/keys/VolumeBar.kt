@@ -16,6 +16,7 @@ import io.github.durkimat.phoneguard.Clock
 import io.github.durkimat.phoneguard.Log
 import io.github.durkimat.phoneguard.Store
 import io.github.durkimat.phoneguard.core.Engine
+import io.github.durkimat.phoneguard.core.Mixer
 import io.github.durkimat.phoneguard.core.RingLadder
 import io.github.durkimat.phoneguard.incall.CallState
 import io.github.durkimat.phoneguard.launcher.Fonts
@@ -32,10 +33,17 @@ class VolumeBar(private val svc: AccessibilityService) {
     private val wm = svc.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val am = svc.getSystemService(AudioManager::class.java)
     private var view: Bar? = null
-    private val hide = Runnable { view?.let { try { wm.removeView(it) } catch (_: Exception) { } }; view = null }
+    private val hide = Runnable { hideBar() }
+    /** True while the bar the side keys raised is up: D-pad down then opens the mixer on [offeredRow]. */
+    var offering = false
+        private set
+    var offeredRow = Mixer.RINGER
+        private set
+
+    fun hideBar() { ui.removeCallbacks(hide); view?.let { try { wm.removeView(it) } catch (_: Exception) { } }; view = null; offering = false }
 
     /** What the keys change right now: the call, the music being played on this phone, or else the ringer. */
-    private fun ringing() = io.github.durkimat.phoneguard.incall.CallState.info?.phase == io.github.durkimat.phoneguard.launcher.CallPhase.RINGING || try { svc.getSystemService(android.telephony.TelephonyManager::class.java).callState == android.telephony.TelephonyManager.CALL_STATE_RINGING } catch (_: Exception) { false }
+    fun ringing() = io.github.durkimat.phoneguard.incall.CallState.info?.phase == io.github.durkimat.phoneguard.launcher.CallPhase.RINGING || try { svc.getSystemService(android.telephony.TelephonyManager::class.java).callState == android.telephony.TelephonyManager.CALL_STATE_RINGING } catch (_: Exception) { false }
 
     fun stream(): Pair<Int, String> = when {
         ringing() -> AudioManager.STREAM_RING to "RING" // an incoming call is ringing: the keys set the ringer (the first press also quiets it, as the system does)
@@ -46,6 +54,7 @@ class VolumeBar(private val svc: AccessibilityService) {
 
     // A volume changed from a screen of ours shows the same bar (the rule: every change a person makes shows it).
     /** Where a stream of the phone's is now. */
+    // These never offer the mixer: on those screens D-pad down already does something (it is the volume on Now playing and in a call).
     fun showStream(stream: Int, label: String) = show(stream, label)
     /** A level of our own, or another device's: [cur] out of [max]. */
     fun showLevel(cur: Int, max: Int, label: String, silent: Boolean) = show(cur, max, label, silent)
@@ -60,7 +69,7 @@ class VolumeBar(private val svc: AccessibilityService) {
         // an alarm or timer is ringing: any volume key snoozes it (a timer stops), whatever else the keys do
         if (io.github.durkimat.phoneguard.alarm.RingState.sounding) { io.github.durkimat.phoneguard.alarm.RingService.snooze(svc); return }
         // the Music screen is open and the music is on another Spotify device (the Echo): the keys change that device
-        io.github.durkimat.phoneguard.launcher.LauncherActivity.remoteVolume?.invoke(up)?.let { (pct, name) -> show(pct, 100, name, false); return }
+        io.github.durkimat.phoneguard.launcher.LauncherActivity.remoteVolume?.invoke(up)?.let { (pct, name) -> show(pct, 100, name, false, Mixer.MEDIA); return }
         val queued = System.nanoTime()
         worker.execute {
             try { work(up) } catch (e: Exception) { Log.log(svc, "volume: ${e.javaClass.simpleName}") }
@@ -71,7 +80,8 @@ class VolumeBar(private val svc: AccessibilityService) {
 
     private fun work(up: Boolean) {
         val (s, label) = stream()
-        if (s == AudioManager.STREAM_RING && !ringing()) { stepRinger(up, label); return }
+        if (s == AudioManager.STREAM_RING && !ringing()) { val r = stepRinger(up); show(r.cur, r.max, r.word ?: label, r.word != null, Mixer.RINGER); return }
+        val row = when (s) { AudioManager.STREAM_MUSIC -> Mixer.MEDIA; AudioManager.STREAM_VOICE_CALL -> Mixer.CALLS; else -> null } // none while a call rings
         if (s == AudioManager.STREAM_RING && am.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
             // a call is ringing: the keys change the ringer's own level (SoundLevels) live and CallRinger follows it; they never change the ringer's mode
             val lv = io.github.durkimat.phoneguard.alarm.SoundLevels
@@ -91,43 +101,124 @@ class VolumeBar(private val svc: AccessibilityService) {
                 am.setStreamVolume(s, io.github.durkimat.phoneguard.core.VolumeLevel.step(am.getStreamVolume(s), max, up).coerceAtLeast(if (s == AudioManager.STREAM_VOICE_CALL) 1 else 0), 0)
             }
         } catch (e: Exception) { Log.log(svc, "volume: ${e.javaClass.simpleName}") }
-        show(s, label)
+        show(s, label, row)
         // a short beep at the new level tells the person where it is left; with music playing the music says it
         if (s == AudioManager.STREAM_VOICE_CALL) beep(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION, 1.0)
+    }
+
+    private class Shown(val cur: Int, val max: Int, val word: String?)
+
+    /** The ringer's level as it stands: our own tune has our own level, the phone's own tune uses the system's. */
+    private fun ringLevel(): Mixer.Level {
+        val lv = io.github.durkimat.phoneguard.alarm.SoundLevels
+        val tones = io.github.durkimat.phoneguard.alarm.ToneStore
+        if (tones.pick(svc, tones.RING) != tones.STOCK) return Mixer.Level(lv.pos(svc, lv.RING), lv.MAX)
+        return streamLevel(AudioManager.STREAM_RING)
+    }
+
+    private fun streamLevel(s: Int): Mixer.Level {
+        val max = am.getStreamMaxVolume(s).coerceAtLeast(1)
+        return Mixer.Level(io.github.durkimat.phoneguard.core.VolumeLevel.position(am.getStreamVolume(s), max), minOf(max, 10))
+    }
+
+    private fun ringerNow(): Int {
+        val nm = svc.getSystemService(android.app.NotificationManager::class.java)
+        return if (nm.currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_NONE) RingLadder.SILENT else io.github.durkimat.phoneguard.alarm.SoundLevels.effective(svc)
+    }
+
+    /** The words for a mode that fixes the phone on vibrate or silent ("School/work mode: vibrate"), or null when the person may choose. */
+    private fun fixedWords(): String? {
+        val cfg = Store.config(svc)
+        val eff = Engine.effective(cfg, Store.boost(svc), Clock.now())
+        return if (eff.sound == "normal") null else Engine.modeDef(cfg, eff.modeId).name + " mode: " + (if (eff.sound == "silent") "silent" else "vibrate")
     }
 
     /**
      * The ringer with nothing ringing: the levels, then Vibrate, then Silent ([RingLadder]). A mode that fixes the phone on vibrate or silent
      * keeps it: the keys then only show where it is.
      */
-    private fun stepRinger(up: Boolean, label: String) {
+    private fun stepRinger(up: Boolean): Shown {
         val lv = io.github.durkimat.phoneguard.alarm.SoundLevels
         val tones = io.github.durkimat.phoneguard.alarm.ToneStore
         val nm = svc.getSystemService(android.app.NotificationManager::class.java)
-        val ours = tones.pick(svc, tones.RING) != tones.STOCK // our own tune has our own level; the phone's own tune uses the system's
-        val streamMax = am.getStreamMaxVolume(AudioManager.STREAM_RING).coerceAtLeast(1)
-        val max = if (ours) lv.MAX else minOf(streamMax, 10)
-        val level = if (ours) lv.pos(svc, lv.RING) else io.github.durkimat.phoneguard.core.VolumeLevel.position(am.getStreamVolume(AudioManager.STREAM_RING), streamMax)
-        val ringer = if (nm.currentInterruptionFilter == android.app.NotificationManager.INTERRUPTION_FILTER_NONE) RingLadder.SILENT else lv.effective(svc)
-        val fixed = Engine.effective(Store.config(svc), Store.boost(svc), Clock.now()).sound != "normal"
-        if (fixed) { Log.log(svc, "volume: the mode fixes the ringer (${RingLadder.word(ringer)})"); show(0, max, RingLadder.word(ringer) ?: label, true); return }
-        val now = RingLadder.State(ringer, level)
-        val next = RingLadder.press(now, up, lv.ringKind(svc), max, nm.isNotificationPolicyAccessGranted)
+        val ours = tones.pick(svc, tones.RING) != tones.STOCK
+        val level = ringLevel()
+        val max = level.max
+        val ringer = ringerNow()
+        if (fixedWords() != null) { Log.log(svc, "volume: the mode fixes the ringer (${RingLadder.word(ringer)})"); return Shown(0, max, RingLadder.word(ringer)) }
+        val now = RingLadder.State(ringer, level.cur)
+        val next = RingLadder.press(now, up, max, nm.isNotificationPolicyAccessGranted)
         Log.log(svc, "volume: ringer ${now.ringer} level ${now.level} -> ${next.ringer} level ${next.level}")
         if (next.ringer != now.ringer) setRinger(next.ringer)
         val word = RingLadder.word(next.ringer)
         if (word != null) {
             tones.stopSample(); ui.removeCallbacks(beepRun)
             if (next.ringer == RingLadder.VIBRATE && now.ringer != next.ringer) buzz()
-            show(0, max, word, true); return
+            return Shown(0, max, word)
         }
         if (ours) {
             lv.setPos(svc, lv.RING, next.level); lv.pin(svc)
             Thread { tones.levelChanged(svc, tones.RING) }.start()
-        } else am.setStreamVolume(AudioManager.STREAM_RING, Math.round(next.level * streamMax / max.toFloat()), 0)
-        // eleven positions of our own on ten blocks, so one press moves the bar by exactly one block
-        show(next.level, max, label, false)
+        } else {
+            val streamMax = am.getStreamMaxVolume(AudioManager.STREAM_RING).coerceAtLeast(1)
+            am.setStreamVolume(AudioManager.STREAM_RING, Math.round(next.level * streamMax / max.toFloat()), 0)
+        }
         beep(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE, if (ours) lv.gainAt(next.level) * tones.RING_AMP / 0.6 else 1.0)
+        // eleven positions of our own on ten blocks, so one press moves the bar by exactly one block
+        return Shown(next.level, max, null)
+    }
+
+    // ---- what the mixer asks for (see VolumeMixer): the audio work runs on the same worker thread, the answer comes back on the main thread ----
+
+    private fun snapshot(remote: Pair<Int, String>?): Mixer.Now {
+        val lv = io.github.durkimat.phoneguard.alarm.SoundLevels
+        return Mixer.Now(ringerNow(), fixedWords(), ringLevel(), Mixer.Level(lv.pos(svc, lv.MSG), lv.MAX),
+            remote?.let { Mixer.Level((it.first + 5) / 10, 10) } ?: streamLevel(AudioManager.STREAM_MUSIC), streamLevel(AudioManager.STREAM_VOICE_CALL),
+            lv.vibrates(svc, lv.RING), lv.vibrates(svc, lv.MSG), remote?.second)
+    }
+
+    /** Another device's volume is read and changed on the main thread (the launcher holds it); the rest on the worker. */
+    private fun answer(done: (Mixer.Now) -> Unit, work: () -> Unit) {
+        val remote = io.github.durkimat.phoneguard.launcher.LauncherActivity.remoteVolumePeek?.invoke()
+        worker.execute {
+            try { work(); val n = snapshot(remote); ui.post { done(n) } } catch (e: Exception) { Log.log(svc, "volume mixer: ${e.javaClass.simpleName}") }
+        }
+    }
+
+    fun read(done: (Mixer.Now) -> Unit) = answer(done) { }
+
+    fun setTick(row: Int, on: Boolean, done: (Mixer.Now) -> Unit) = answer(done) {
+        val lv = io.github.durkimat.phoneguard.alarm.SoundLevels
+        lv.setVibrates(svc, if (row == Mixer.RINGER) lv.RING else lv.MSG, on)
+        if (on && ringerNow() != RingLadder.SILENT) buzz()
+    }
+
+    fun change(row: Int, up: Boolean, done: (Mixer.Now) -> Unit) {
+        if (row == Mixer.MEDIA && io.github.durkimat.phoneguard.launcher.LauncherActivity.remoteVolume?.invoke(up) != null) { read(done); return }
+        answer(done) {
+            when (row) {
+                Mixer.RINGER -> stepRinger(up)
+                Mixer.MESSAGES -> stepMessages(up)
+                else -> {
+                    val s = if (row == Mixer.MEDIA) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL
+                    val max = am.getStreamMaxVolume(s).coerceAtLeast(1)
+                    am.setStreamVolume(s, io.github.durkimat.phoneguard.core.VolumeLevel.step(am.getStreamVolume(s), max, up).coerceAtLeast(if (row == Mixer.CALLS) 1 else 0), 0)
+                    if (row == Mixer.CALLS) beep(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION, 1.0)
+                    else if (!am.isMusicActive) beep(android.media.AudioAttributes.USAGE_MEDIA, 1.0)
+                }
+            }
+        }
+    }
+
+    /** The Messages level, as Sound > Messages sets it: a level can only be applied to a tune of ours, so the phone's own is replaced the first time. */
+    private fun stepMessages(up: Boolean) {
+        val lv = io.github.durkimat.phoneguard.alarm.SoundLevels
+        val tones = io.github.durkimat.phoneguard.alarm.ToneStore
+        if (tones.pick(svc, lv.MSG) == tones.STOCK) tones.set(svc, lv.MSG, "pair")
+        val p = (lv.pos(svc, lv.MSG) + if (up) 1 else -1).coerceIn(0, lv.MAX)
+        lv.setPos(svc, lv.MSG, p); lv.pin(svc)
+        Thread { tones.levelChanged(svc, lv.MSG) }.start()
+        beep(android.media.AudioAttributes.USAGE_NOTIFICATION, lv.gainAt(p) * tones.MSG_AMP / 0.6)
     }
 
     private fun setRinger(i: Int) {
@@ -153,24 +244,40 @@ class VolumeBar(private val svc: AccessibilityService) {
         ui.postDelayed(beepRun, 120)
     }
 
-    private fun show(stream: Int, label: String) {
+    private fun show(stream: Int, label: String, row: Int? = null) {
         val cur = am.getStreamVolume(stream); val max = am.getStreamMaxVolume(stream).coerceAtLeast(1)
         val cells = minOf(max, 10)
-        show(Math.round(cur * cells / max.toFloat()), cells, label, stream == AudioManager.STREAM_RING && am.ringerMode != AudioManager.RINGER_MODE_NORMAL)
+        show(Math.round(cur * cells / max.toFloat()), cells, label, stream == AudioManager.STREAM_RING && am.ringerMode != AudioManager.RINGER_MODE_NORMAL, row)
     }
 
-    private fun show(cur: Int, max: Int, label: String, silent: Boolean) { ui.post { showNow(cur, max, label, silent) } }
+    /** [row]: the mixer row this bar is about, when the side keys raised it and the mixer may be opened from it. */
+    private fun show(cur: Int, max: Int, label: String, silent: Boolean, row: Int? = null) { ui.post { showNow(cur, max, label, silent, row) } }
 
-    private fun showNow(cur: Int, max: Int, label: String, silent: Boolean) {
+    private fun showNow(cur: Int, max: Int, label: String, silent: Boolean, row: Int?) {
+        val scale = svc.resources.displayMetrics.widthPixels / 480f
+        val tall = ((if (row != null) 96 else 64) * scale).roundToInt()
+        view?.let { b -> (b.layoutParams as? WindowManager.LayoutParams)?.let { lp -> if (lp.height != tall) { lp.height = tall; try { wm.updateViewLayout(b, lp) } catch (_: Exception) { } } } }
         val v = view ?: Bar(svc).also { b ->
-            val scale = svc.resources.displayMetrics.widthPixels / 480f
-            val lp = WindowManager.LayoutParams((330 * scale).roundToInt(), (64 * scale).roundToInt(), WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            val lp = WindowManager.LayoutParams((330 * scale).roundToInt(), tall, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)
             lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; lp.y = (46 * scale).roundToInt()
             try { wm.addView(b, lp); view = b } catch (e: Exception) { Log.log(svc, "volume bar: ${e.javaClass.simpleName}") }
         }
-        v.set(cur, max, label, silent)
-        ui.removeCallbacks(hide); ui.postDelayed(hide, 1600)
+        v.set(cur, max, label, silent, row != null)
+        offering = row != null && view != null; if (row != null) offeredRow = row
+        ui.removeCallbacks(hide); ui.postDelayed(hide, if (row != null) 2500 else 1600) // longer when it offers the mixer, to give time to press down
+    }
+
+    companion object {
+        /** The font the launcher draws this look in, and how much that font's text is scaled: a theme's own (calm cards' Inter) unless another was chosen. */
+        fun face(c: Context, look: io.github.durkimat.phoneguard.launcher.Look): Pair<Typeface, Float> {
+            val own = look.colours().font
+            val f = Fonts.byId(if (own != null && look.font == Fonts.DEFAULT) own else look.font)
+            val face = try {
+                f.asset?.let { Typeface.createFromAsset(c.assets, "fonts/$it") } ?: if (f.id == "sans") Typeface.SANS_SERIF else Typeface.MONOSPACE
+            } catch (_: Exception) { Typeface.MONOSPACE }
+            return face to f.text
+        }
     }
 
     /** The panel: speaker, ten blocks, and the stream's name, drawn from the launcher's own theme and font. */
@@ -178,19 +285,20 @@ class VolumeBar(private val svc: AccessibilityService) {
         private var cur = 0; private var max = 1; private var label = ""; private var silent = false
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        fun set(cur: Int, max: Int, label: String, silent: Boolean) { this.cur = cur; this.max = max; this.label = label; this.silent = silent; invalidate() }
+        private var more = false
+        fun set(cur: Int, max: Int, label: String, silent: Boolean, more: Boolean) { this.cur = cur; this.max = max; this.label = label; this.silent = silent; this.more = more; invalidate() }
 
         override fun onDraw(cv: Canvas) {
             val look = io.github.durkimat.phoneguard.launcher.Look.current(c)
             val t = look.colours()
-            val font = Fonts.byId(look.font).id
+            val (face, big) = face(c, look)
             val u = width / 330f
             p.isAntiAlias = false
             p.color = t.ink; cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)           // the frame
             p.color = t.lcd; cv.drawRect(4 * u, 4 * u, width - 4 * u, height - 4 * u, p)         // the screen
             p.color = t.ink
             // speaker, drawn in pixels: a box and a cone, with a cross when sound is off
-            val sx = 16 * u; val cy = height / 2f
+            val sx = 16 * u; val cy = 32 * u
             cv.drawRect(sx, cy - 6 * u, sx + 8 * u, cy + 6 * u, p)
             val cone = android.graphics.Path().apply { moveTo(sx + 8 * u, cy - 6 * u); lineTo(sx + 20 * u, cy - 14 * u); lineTo(sx + 20 * u, cy + 14 * u); lineTo(sx + 8 * u, cy + 6 * u); close() }
             cv.drawPath(cone, p)
@@ -205,12 +313,15 @@ class VolumeBar(private val svc: AccessibilityService) {
                 else { p.style = Paint.Style.STROKE; p.strokeWidth = 2 * u; cv.drawRect(l + u, top + u, l + bw - u, top + bh - u, p); p.style = Paint.Style.FILL }
             }
             // the stream's name, small, in the chosen font
-            p.typeface = try {
-                when (font) { "sans" -> Typeface.SANS_SERIF; "vt323" -> Typeface.createFromAsset(c.assets, "fonts/VT323-Regular.ttf"); "pixelify" -> Typeface.createFromAsset(c.assets, "fonts/PixelifySans.ttf"); else -> Typeface.MONOSPACE }
-            } catch (_: Exception) { Typeface.MONOSPACE }
-            p.isAntiAlias = true; p.textSize = 22 * u * (if (font == "vt323") 1.3f else 1f); p.textAlign = Paint.Align.RIGHT
+            p.typeface = face
+            p.isAntiAlias = true; p.textSize = 22 * u * big; p.textAlign = Paint.Align.RIGHT
             val room = width - 14 * u - (x0 + 150 * u + 6 * u); val wide = p.measureText(label); if (wide > room) p.textSize *= room / wide // "VIBRATE" in a wide font
             cv.drawText(label, width - 14 * u, cy + 8 * u, p)
+            if (more) { // the way into the mixer
+                p.isAntiAlias = false; cv.drawRect(4 * u, 60 * u, width - 4 * u, 63 * u, p)
+                p.isAntiAlias = true; p.textAlign = Paint.Align.CENTER; p.textSize = 18 * u * big
+                cv.drawText("\u25BC All volumes", width / 2f, 85 * u, p)
+            }
         }
     }
 }

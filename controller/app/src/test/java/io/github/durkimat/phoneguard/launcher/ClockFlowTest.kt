@@ -161,14 +161,14 @@ class TonesFlowTest {
         assertEquals("Media volume", m.title); assertEquals(2 to 4, seen.last()) // media: one press, one step
     }
 
-    @Test fun ringerScreenOffersRingAndVibrateChoices() {
+    @Test fun ringerScreenOffersRingVibrateAndSilent() {
         val m = phone(); var got = -1
         m.soundInfo = { LauncherModel.SoundInfo(0, null, List(4) { LauncherModel.Vol(3, 7, 3, 7) }) }
         m.onRinger = { got = it }
         m.key(Key.OK); m.key(Key.UP); m.key(Key.OK); m.key(Key.OK)                    // Settings > Sound
         m.key(Key.OK)                                                                   // Ringer mode
-        assertEquals(listOf("Ring and vibrate", "Ring only", "Vibrate only", "Silent"), m.rows.take(4).map { it.substringBefore(":").trim().removeSuffix("(x)").removeSuffix("( )").trim() })
+        assertEquals(listOf("Ring", "Vibrate", "Silent"), m.rows.take(3).map { it.substringBefore(":").trim().removeSuffix("(x)").removeSuffix("( )").trim() })
         assertTrue(m.rows[0].contains("(x)"))
-        repeat(2) { m.key(Key.DOWN) }; m.key(Key.OK); assertEquals(2, got)
+        m.key(Key.DOWN); m.key(Key.OK); assertEquals(2, got)
     }
 }

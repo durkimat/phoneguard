@@ -2,6 +2,7 @@ package io.github.durkimat.phoneguard.alarm
 
 import android.content.Context
 import android.media.AudioManager
+import io.github.durkimat.phoneguard.core.RingLadder
 
 /**
  * Our own Ringtone and Messages levels. Android ties the ring and notification streams together (one index for both), and its lowest steps
@@ -24,26 +25,27 @@ object SoundLevels {
     fun gainAt(p: Int): Double = GAIN[p.coerceIn(0, MAX)]
 
     /**
-     * The ringer choice, ours alone (the phone's own "vibrate when ringing" is never read): 0 ring and vibrate, 1 ring only, 2 vibrate only, 3 silent.
-     * The phone's ringer mode follows it (normal for 0 and 1), and when something else moved the ringer mode (a school mode, say) that wins.
+     * The ringer choice, ours alone (the phone's own "vibrate when ringing" is never read): 0 ring, 2 vibrate, 3 silent ([RingLadder]).
+     * The phone's ringer mode follows it, and when something else moved the ringer mode (a school mode, say) that wins.
      */
-    fun choice(c: Context): Int = sp(c).getInt("ringer", -1)
-    fun setChoice(c: Context, i: Int) {
-        val kind = if (i in 0..1) i else ringKind(c) // read before the choice moves off a ringing one
-        sp(c).edit().putInt("ringer", i.coerceIn(0, 3)).putInt("ring_kind", kind).apply()
-    }
-    /** The last ringing choice (ring and vibrate, or ring only): what comes back after Vibrate or Silent. */
-    fun ringKind(c: Context): Int = choice(c).takeIf { it in 0..1 } ?: sp(c).getInt("ring_kind", 0).coerceIn(0, 1)
+    fun choice(c: Context): Int = prefs(c).getInt("ringer", -1)
+    fun setChoice(c: Context, i: Int) { prefs(c).edit().putInt("ringer", i.coerceIn(0, 3)).apply() }
     fun effective(c: Context): Int {
+        prefs(c) // an old "ring only" is turned into the two ticks before anything reads them
         val mode = try { c.getSystemService(AudioManager::class.java).ringerMode } catch (_: Exception) { AudioManager.RINGER_MODE_NORMAL }
-        return when (mode) { AudioManager.RINGER_MODE_VIBRATE -> 2; AudioManager.RINGER_MODE_SILENT -> 3; else -> ringKind(c) }
+        return when (mode) { AudioManager.RINGER_MODE_VIBRATE -> RingLadder.VIBRATE; AudioManager.RINGER_MODE_SILENT -> RingLadder.SILENT; else -> RingLadder.RING }
     }
-    fun sounds(c: Context) = effective(c) <= 1
-    /** Whether the phone buzzes for this kind (RING calls, MSG texts and WhatsApp): the Ringer mode must allow it (ring and vibrate, or vibrate only) AND the kind's own Vibrate setting is on. */
-    fun buzzes(c: Context, slot: String = RING) = effective(c).let { it == 0 || it == 2 } && vibrates(c, slot)
+    fun sounds(c: Context) = effective(c) == RingLadder.RING
+    /** Whether the phone buzzes for this kind (RING calls, MSG texts and WhatsApp): its own Vibrate tick, with Ring or Vibrate. In Silent nothing buzzes. */
+    fun buzzes(c: Context, slot: String = RING) = effective(c) != RingLadder.SILENT && vibrates(c, slot)
+
+    /** The settings, with the retired "ring only" choice (1) moved to what it meant: Ring, with neither kind vibrating. */
+    private fun prefs(c: Context): android.content.SharedPreferences = sp(c).also {
+        if (it.getInt("ringer", -1) == 1) it.edit().putInt("ringer", RingLadder.RING).putBoolean("vib_$RING", false).putBoolean("vib_$MSG", false).apply()
+    }
     /** The Vibrate setting of Sound > Calls (RING) and Sound > Messages (MSG): on unless switched off. */
-    fun vibrates(c: Context, slot: String): Boolean = sp(c).getBoolean("vib_$slot", true)
-    fun setVibrates(c: Context, slot: String, on: Boolean) { sp(c).edit().putBoolean("vib_$slot", on).apply() }
+    fun vibrates(c: Context, slot: String): Boolean = prefs(c).getBoolean("vib_$slot", true)
+    fun setVibrates(c: Context, slot: String, on: Boolean) { prefs(c).edit().putBoolean("vib_$slot", on).apply() }
 
     /** Holds the ring and notification streams at full while the ringer is normal, so only our gain sets the loudness. */
     fun pin(c: Context) {
