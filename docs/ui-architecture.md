@@ -125,5 +125,10 @@ the clock and the battery. Alarms and the running timer are not in it: they show
 on Now playing and during a call, the Sound settings (ringtone, messages, media, call) and an alarm's volume. A new volume control must do the same
 (`F2Service.showStreamVolume` or `showVolume`). Changes the phone makes by itself (a sleep timer's fade, an alarm growing louder) show nothing.
 
+**The ringer with the side keys** (`core/RingLadder.kt`, agreed 2026-11-30): down steps through the ringer levels to one, then Vibrate, then Silent; up comes
+back through Vibrate to level one with the ring setting from before. The Messages level is never changed. A mode that fixes the phone on vibrate or silent
+wins. While a call is ringing the keys change only the level. Silent is the phone's Silent ringer (Android turns on priority Do Not Disturb, which lets
+alarms and media through), not Do Not Disturb "total silence"; without Do Not Disturb access the keys stop at Vibrate.
+
 The two full-page questions (first-run "Open phone", and erasing to change phone type) keep their pages and follow the same order. Stickers keep their full-screen picker and preview.
 

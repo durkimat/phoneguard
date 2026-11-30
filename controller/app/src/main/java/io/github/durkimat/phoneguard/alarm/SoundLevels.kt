@@ -28,10 +28,15 @@ object SoundLevels {
      * The phone's ringer mode follows it (normal for 0 and 1), and when something else moved the ringer mode (a school mode, say) that wins.
      */
     fun choice(c: Context): Int = sp(c).getInt("ringer", -1)
-    fun setChoice(c: Context, i: Int) { sp(c).edit().putInt("ringer", i.coerceIn(0, 3)).apply() }
+    fun setChoice(c: Context, i: Int) {
+        val kind = if (i in 0..1) i else ringKind(c) // read before the choice moves off a ringing one
+        sp(c).edit().putInt("ringer", i.coerceIn(0, 3)).putInt("ring_kind", kind).apply()
+    }
+    /** The last ringing choice (ring and vibrate, or ring only): what comes back after Vibrate or Silent. */
+    fun ringKind(c: Context): Int = choice(c).takeIf { it in 0..1 } ?: sp(c).getInt("ring_kind", 0).coerceIn(0, 1)
     fun effective(c: Context): Int {
         val mode = try { c.getSystemService(AudioManager::class.java).ringerMode } catch (_: Exception) { AudioManager.RINGER_MODE_NORMAL }
-        return when (mode) { AudioManager.RINGER_MODE_VIBRATE -> 2; AudioManager.RINGER_MODE_SILENT -> 3; else -> choice(c).takeIf { it in 0..1 } ?: 0 }
+        return when (mode) { AudioManager.RINGER_MODE_VIBRATE -> 2; AudioManager.RINGER_MODE_SILENT -> 3; else -> ringKind(c) }
     }
     fun sounds(c: Context) = effective(c) <= 1
     /** Whether the phone buzzes for this kind (RING calls, MSG texts and WhatsApp): the Ringer mode must allow it (ring and vibrate, or vibrate only) AND the kind's own Vibrate setting is on. */
