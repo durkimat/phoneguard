@@ -25,8 +25,10 @@ export function track(rt, cfg, modeNow, nowMs, backAfterMs = 0) {
 }
 
 /**
- * What to tell the parent, or null. `kind` is "silent" when the phone has not checked in either (so nothing could have
- * arrived), else "missing": it is checking in, and no position is coming with it.
+ * What to tell the parent when no new position has come for too long, or null. `kind` is
+ * "silent": the phone has not checked in either, so nothing could have arrived;
+ * "failing": it is checking in and says it is looking, but no new position is found (`attempt` is its latest report);
+ * "missing": it is checking in and says nothing about looking: reporting has stopped (or the app is too old to say).
  */
 export function warning(rt, cfg, modeNow, nowMs) {
   const want = expected(cfg, modeNow);
@@ -34,6 +36,8 @@ export function warning(rt, cfg, modeNow, nowMs) {
   const after = warnAfterMs(want.every);
   const lastFix = rt.fix?.[0] ?? null;
   if (nowMs - rt.loc_since < after || (lastFix !== null && nowMs - lastFix < after)) return null;
-  const seen = rt.last_seen ?? null;
-  return { kind: seen === null || nowMs - seen >= after ? "silent" : "missing", mode: want.mode, name: cfg.modes[want.mode].name || want.mode, accuracy: want.accuracy, every: want.every, last_fix: lastFix, last_seen: seen };
+  const seen = rt.last_seen ?? null, tried = rt.locTries?.at(-1) ?? null;
+  const looking = tried !== null && nowMs - tried.t < after;
+  const kind = seen === null || nowMs - seen >= after ? "silent" : looking ? "failing" : "missing";
+  return { kind, mode: want.mode, name: cfg.modes[want.mode].name || want.mode, accuracy: want.accuracy, every: want.every, last_fix: lastFix, last_seen: seen, ...(kind === "failing" ? { attempt: tried } : {}) };
 }

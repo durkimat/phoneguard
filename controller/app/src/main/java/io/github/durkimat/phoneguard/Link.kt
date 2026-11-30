@@ -189,10 +189,11 @@ object Link {
             .put("wa", JSONObject().put("linked", io.github.durkimat.phoneguard.whatsapp.WhatsApp.linked(c)).put("status", io.github.durkimat.phoneguard.whatsapp.WhatsApp.status).put("setup", io.github.durkimat.phoneguard.whatsapp.SetupRunner.report(c)))
         state.put("updates", UpdateRunner.report(c))
         AppInstaller.status(c)?.let { state.put("update", it.toJson()) } // where an update of Phone Guard has got to
+        state.put("locSources", LocationReporter.sourcesNow(c)) // which ways of finding a position this phone has
         state.put("usageAllowed", Usage.allowed(c)).put("canOverlay", TouchBlocker.canDraw(c)).put("canSilence", SoundEnforcer.canSilence(c))
             .put("lockdown", JSONObject().put("launcher", eff.lockdown.launcher).put("touch", eff.lockdown.touch)
                 .put("shade", eff.lockdown.shade).put("kiosk", eff.lockdown.kiosk).put("touchBlocked", TouchBlocker.isOn()).put("locked", Kiosk.locked(c)))
-        val out = JSONObject().put("kind", "sync").put("cfgh", cfgh).put("state", state).put("apps", apps).put("power", PowerLog.pending(c)).put("reaped", IdleReaper.pending(c)).put("radios", io.github.durkimat.phoneguard.net.RadioDiary.pending(c)).put("appResults", AppInstaller.pending(c)).put("loc", LocationReporter.pending(c))
+        val out = JSONObject().put("kind", "sync").put("cfgh", cfgh).put("state", state).put("apps", apps).put("power", PowerLog.pending(c)).put("reaped", IdleReaper.pending(c)).put("radios", io.github.durkimat.phoneguard.net.RadioDiary.pending(c)).put("appResults", AppInstaller.pending(c)).put("loc", LocationReporter.pending(c)).put("locTry", LocationReporter.pendingTries(c))
         try {
             Usage.recent(c)?.let { usage ->
                 out.put("usage", usage)
@@ -235,13 +236,13 @@ object Link {
         pool.execute { done(try { sync(app, "check now") } catch (e: Exception) { "failed: ${e.message}" }) }
     }
 
-    fun runAsync(c: Context, reason: String, pending: BroadcastReceiver.PendingResult? = null) {
+    fun runAsync(c: Context, reason: String, pending: BroadcastReceiver.PendingResult? = null, done: () -> Unit = {}) {
         val app = c.applicationContext
-        io.github.durkimat.phoneguard.net.RadioManager.begin(app, "sync $reason") // radios resting while the phone is locked come up for this
+        io.github.durkimat.phoneguard.net.RadioManager.begin(app, "sync $reason", io.github.durkimat.phoneguard.core.CheckWindow.CHECK_IN_MS) // radios resting while the phone is locked come up for this
         pool.execute {
             try { io.github.durkimat.phoneguard.net.RadioManager.awaitNetwork(app, 20_000); sync(app, reason) }
             catch (e: Exception) { Log.log(app, "SYNC($reason) crashed: ${e.message}") }
-            finally { io.github.durkimat.phoneguard.net.RadioManager.end(app, "sync $reason"); pending?.finish() }
+            finally { io.github.durkimat.phoneguard.net.RadioManager.end(app, "sync $reason"); pending?.finish(); done() }
         }
     }
 

@@ -69,4 +69,12 @@ class RadioPolicyTest {
         assertEquals(30, mode(""","radiosAfterSec":0""").radiosAfterSec)
         assertEquals(0, mode(""","radiosAfterSec":300""").screenOffMin)
     }
+
+    /** Deep sleep does not look for Wi-Fi networks: a mode that has to send positions must not switch Wi-Fi off in the first place. */
+    @Test fun aModeThatReportsThePositionKeepsWifiOnWhileResting() {
+        assertEquals(RadioWanted(true, false, false), RadioPolicy.decide(i(loc = true)))
+        assertEquals(RadioWanted(true, false, false), RadioPolicy.decide(i(loc = true, intent = RadioIntent(wifi = false)))) // even if switched off by hand
+        assertEquals(RadioWanted(false, true, true), RadioPolicy.decide(i(loc = true, inUse = true, off = 0, intent = RadioIntent(wifi = false)))) // which comes back at unlock
+        assertEquals(RadioWanted(false, false, false), RadioPolicy.decide(i(loc = false))) // nothing to report: everything rests, as before
+    }
 }

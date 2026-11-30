@@ -50,8 +50,9 @@ const run = (rt, mode, from, to) => { for (let t = from; t <= to; t += 15 * MIN)
   ch.modes.day.location = "off"; ch.modes.day.where_to = false; assert.equal(Hub.view(ch, rt, {}, null, T + 30 * H).location_alert, null); assert.equal(rt.loc_since, undefined); ok("switching location off ends the wait");
   const now = Date.now(), base = { mode: "day", accuracy: "gps", every: 15, last_fix: now - 14 * 86400_000, last_seen: now - 5 * MIN };
   assert.match(locationWarning({ ...base, kind: "missing" }, "0.6.4", "Day"), /14 days ago.*still checking in \(5 min ago\).*Day mode asks for one every 15 minutes.*Update the phone app/);
-  assert.match(locationWarning({ ...base, kind: "missing" }, "0.6.5", "Day"), /restarting.*indoors/);
-  assert.doesNotMatch(locationWarning({ ...base, kind: "missing", accuracy: "network", every: 0, last_fix: null }, "0.10.0", "Day"), /Update|indoors/);
+  assert.match(locationWarning({ ...base, kind: "missing" }, "0.6.9", "Day"), /has not said it is looking\. Try restarting/);
+  assert.doesNotMatch(locationWarning({ ...base, kind: "missing", last_fix: null }, "0.10.0", "Day"), /Update/);
+  assert.match(locationWarning({ ...base, kind: "failing", attempt: { t: now - 4 * MIN, r: "none", why: "timeout", secs: 90, seen: 0, mode: "gps" } }, "0.6.9", "Day"), /looking \(last tried 4 min ago\).*No new position in 90 seconds.*no satellites/);
   assert.match(locationWarning({ ...base, kind: "silent", last_seen: now - 3 * H }), /last checked in 3 h ago.*switched off/);
   ok("the words say whether the phone is still checking in, and what to try"); }
 

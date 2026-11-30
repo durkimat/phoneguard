@@ -1,6 +1,8 @@
 // One phone's screen: what is happening now, the controls, the timetable, apps and modes, settings, Spotify, reports and phone management.
 // Every control calls one Worker endpoint and then redraws from the server's answer, so what is shown is always what the phone will be told.
 import { h, ago, hm, toMin, left, status, section, field, select, check, companionLine, phoneAppLine, locationWarning } from "/ui.js";
+import { describe, metres } from "/location-text.js";
+import { locationCard } from "/location-card.js";
 import { checkPattern } from "/timetable.js";
 import { LOOK } from "/look-options.js";
 import { makePkce, authorizeUrl, redirectUri } from "/spotify.js";
@@ -22,8 +24,8 @@ const MODE_ROWS = [
   ["Grey screen", "gray", "bool"], ["Home screen", "launcher", [["default", "Normal"], ["nokia", "Nokia screens"]]], ["Touchscreen works", "touch", "bool"], ["Pull-down shade works", "shade", "bool"],
   ["Sound", "sound", [["normal", "Normal"], ["vibrate", "Vibrate"], ["silent", "Silent"]]], ["WhatsApp checks", "wa", [["off", "Off"], ["open", "When opened"], ["30", "Every 30 min"], ["60", "Hourly"]]],
   ["WhatsApp app", "wa_app", [["auto", "Auto"], ["simple", "Our screens"], ["full", "Real app"]]], ["Internet radio", "radio", [["any", "Any station"], ["presets", "My list only"], ["off", "Off"]]],
-  ["Radios sleep when locked", "radios_sleep", "bool"], ["Radios go off after the phone is locked", "radios_after_sec", [[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]]], ["Mobile data left on the home screen", "data_widget", "bool"], ["Incoming calls allowed", "inbound", "bool"], ["Camera offered", "camera", "bool"], ["Plain wallpaper, whatever was chosen (calm cards)", "plain_wall", "bool"], ["Voice typing (microphone in text boxes)", "voice_typing", "bool"], ["Voice commands", "voice_cmds", "bool"], ["Navigate (maps and journeys; also keeps GPS on in this mode)", "where_to", "bool"], ["Alarms and timer allowed (they stay silent when off)", "alarms", "bool"],
-  ["Location", "location", [["off", "Off"], ["network", "Low accuracy"], ["gps", "GPS"]]], ["Location every", "loc_every", LOC_EVERY],
+  ["Radios sleep when locked", "radios_sleep", "bool"], ["Radios go off after the phone is locked", "radios_after_sec", [[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]]], ["Mobile data left on the home screen", "data_widget", "bool"], ["Incoming calls allowed", "inbound", "bool"], ["Camera offered", "camera", "bool"], ["Plain wallpaper, whatever was chosen (calm cards)", "plain_wall", "bool"], ["Voice typing (microphone in text boxes)", "voice_typing", "bool"], ["Voice commands", "voice_cmds", "bool"], ["Navigate (maps and journeys; keeps the phone's location on, without changing what is reported to you)", "where_to", "bool"], ["Alarms and timer allowed (they stay silent when off)", "alarms", "bool"],
+  ["Location", "location", [["off", "Off"], ["network", "Low accuracy (no GPS)"], ["gps", "GPS (best available)"]]], ["Location every", "loc_every", LOC_EVERY],
   ["Notifications", "notes", [["show", "Listed"], ["off", "Cleared"]]], ["Locked to allowed apps", "kiosk", "bool"],
   ["Close apps once the screen has been off", "screen_off_min", [[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"], [0, "Never"]]], ["Close idle apps after", "idle_min", [[0, "Never"], [5, "5 min"], [10, "10 min"], [30, "30 min"], [60, "1 hour"]]],
   ["Allow new apps automatically", "auto_new", "bool"],
@@ -56,11 +58,14 @@ export async function phoneScreen(ctx, did) {
   const tile = (label, value, sub, cls = "") => h("div", { class: "tile" }, h("div", { class: "mut" }, label), h("div", { class: "tv " + cls }, value), sub ? h("div", { class: "mut" }, sub) : null);
   const mapLink = (f) => h("a", { href: `https://www.openstreetmap.org/?mlat=${f[1]}&mlon=${f[2]}#map=16/${f[1]}/${f[2]}`, target: "_blank", rel: "noopener noreferrer" }, "Open the map");
   const late = v.location_alert ?? null;
+  const locNow = v.modes[v.mode_now]?.location, wantsLocation = locNow === "gps" || locNow === "network";
+  const locEvery = v.modes[v.mode_now]?.loc_every ?? 30;
+  const here = describe({ fix, tries: v.device.tries, lastSeen: v.device.last_seen, expected: wantsLocation, every: locEvery });
   const tiles = h("div", { class: "tiles" },
     tile("Now", mname(v.mode_now), v.override ? "forced, ignoring the timetable" : v.boost ? `boost for ${left(v.boost.until)} more` : "following the timetable", v.override ? "bad" : v.boost ? "ok" : ""),
     tile("Battery", st0.battery != null ? `${st0.battery}%` : "unknown", pw.plugged ? "charging" : pw.hours_left ? `about ${pw.hours_left} h left` : "", st0.battery != null && st0.battery <= 15 && !pw.plugged ? "bad" : ""),
     tile("Last seen", v.active_at && Date.now() - v.active_at < 150_000 ? "in use now" : ago(v.device.last_seen), v.device.version ? `Phone Guard ${v.device.version}${st0.owner === false ? ", not managed" : ""}` : ""),
-    h("div", { class: "tile" }, h("div", { class: "mut" }, "Location"), h("div", { class: "tv " + (late ? "bad" : "") }, fix ? ago(fix[0]) : late ? "None yet" : "Not shared"), h("div", { class: "mut" }, fix ? ["within ", Math.round(fix[3]), " m. ", mapLink(fix)] : late ? "Expected: see the warning above" : "Switch on in Mode settings, Location")),
+    h("div", { class: "tile" }, h("div", { class: "mut" }, "Location"), h("div", { class: "tv " + (here.level === "bad" || late ? "bad" : "") }, here.short), h("div", { class: "mut" }, fix ? ["within ", metres(fix[3]), fix[3] > 100 ? " (approximate). " : ". ", mapLink(fix)] : wantsLocation ? "See Today, below" : "Switch on in Mode settings, Location")),
     st0.data?.allowance > 0 ? tile("Mobile data", `${dataLeft(st0.data)} left`, `${dataGb(st0.data.used)} of ${dataGb(st0.data.allowance)} used`, st0.data.used >= st0.data.allowance * 0.9 ? "bad" : "") : null,
     v.quota && (v.quota.voice.used || v.quota.geo.used || v.quota.tile.used) ? tile("Voice and maps today", `${v.quota.voice.used} of ${v.quota.voice.cap} voice`, `${v.quota.geo.used} of ${v.quota.geo.cap} searches and journeys, ${v.quota.tile.used} of ${v.quota.tile.cap} map pictures. Resets at 00:00 UTC.`, ["voice", "geo", "tile"].some((k) => v.quota[k].used >= v.quota[k].cap * 0.9) ? "bad" : "") : null,
     tile("Screen time today", todaySec ? hmin(todaySec) : "none yet", "as reported by the phone"),
@@ -315,7 +320,8 @@ export async function phoneScreen(ctx, did) {
     h("div", { class: "row" }, h("button", { class: "small", on: { click: () => { try { localStorage.setItem("pgTodoHidden", "1"); } catch { /* private mode */ } todoCard.remove(); } } }, "Hide this"))) : null;
 
   // ---- tabs: day-to-day first, set-up things behind their own tabs -------------------------------------------------------------
-  const TABS = [["today", "Today", [todoCard, right, histSec, usage, battery]], ["timetable", "Timetable", [timetable, modes, restr]], ["apps", "Apps", [apps, storeSec, updSec, nokia]], ["services", "Services", [whatsapp, spotify, emailSec, calSec, radioSec, weather]], ["phone", "The phone", [look, lockSec, updates, manage]]];
+  const whereCard = wantsLocation || fix ? locationCard({ view: v, expected: wantsLocation, every: locEvery, name: v.name }) : null;
+  const TABS = [["today", "Today", [whereCard, todoCard, right, histSec, usage, battery]], ["timetable", "Timetable", [timetable, modes, restr]], ["apps", "Apps", [apps, storeSec, updSec, nokia]], ["services", "Services", [whatsapp, spotify, emailSec, calSec, radioSec, weather]], ["phone", "The phone", [look, lockSec, updates, manage]]];
   const body = h("div", { class: "cols" }), bar = h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) => h("button", { class: "tab", role: "tab", "data-tab": id, on: { click: () => tabShow(id) } }, label)));
   tabShow = (id) => { if (!TABS.some((t) => t[0] === id)) id = "today"; openTab = id; for (const b of bar.children) { const on = b.dataset.tab === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); } body.replaceChildren(...TABS.find((t) => t[0] === id)[2].filter(Boolean)); };
   tabShow(openTab);

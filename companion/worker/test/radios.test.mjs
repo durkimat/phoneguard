@@ -28,4 +28,6 @@ assert.equal(bad.off_h, 0);
 assert.equal(R.summarize([line(now - 10 * H, 1, 0, "resting")], now - 9 * H, now).off_h, 1);
 assert.equal(R.summarize([line(now - 20 * H, 1, 0, "resting")], now, now).off_h, 6);
 assert.equal(R.summarize([], null, now).lines, 0);
+// resting while positions are reported: Wi-Fi on is as it should be; Bluetooth or data on is not
+assert.equal(R.summarize([line(now - 2 * H, 1, 1, R.RESTING_WIFI)], now, now).faults, 0); assert.equal(R.summarize([line(now - 2 * H, 1, 1, R.RESTING_WIFI, 1)], now, now).faults, 1); console.log("  ok  Wi-Fi kept on for location is not a fault");
 console.log("radios: ok");

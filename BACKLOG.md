@@ -1631,3 +1631,11 @@ and control of other sessions ("play on"), whether casting means Jellyfin's own 
   reports did not switch Android's location on if it had been off before.
 - Fix: `core/LocationPlan.kt` (restart count, overdue timer, live listener), the next wake-up is set first, uploads go to the companion, the switch is required.
 - Not checked: on the J36; the upload to a companion (the emulator is not paired to one).
+
+## BUG (owner, J36, 2026-11-30): location still not arriving after 0.6.5; fixed in 0.6.9 with companion 0.10.0
+- 0.6.5 fixed a real restart fault but was not the whole cause, and was checked only on an unpaired emulator, where the main fault cannot happen.
+- Cause: the position timer and the companion check-in shared PendingIntent number 3 (since 2026-11-14), so each check-in replaced the next position report.
+- Also found: "Where to?" forced GPS over the parent's choice; failed searches told the parent nothing; an inexact timer waits through deep sleep; Wi-Fi
+  switched off by resting did not reconnect in deep sleep; the 90 s radio window did not cover a 90 s search and its sending. See docs/location.md.
+- Not yet known: whether the J36 has a working source of approximate position indoors; the battery cost of longer searches and of Wi-Fi left on.
+

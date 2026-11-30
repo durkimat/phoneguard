@@ -6,6 +6,14 @@ export const dist = (a, b) => { const r = Math.PI / 180, dLat = (b[1] - a[1]) * 
 // Seconds of display time per real minute: moving 0.5 s per min (a 20 minute walk takes 10 s), still 1 s per 45 min (six hours at school take 8 s).
 export const MOVE_SEC_PER_MIN = 0.5, STILL_SEC_PER_MIN = 1 / 45;
 
+// A position this uncertain (a circle bigger than 200 m) says roughly where the phone was, not where it went: it is shown on the map, but is not joined
+// into the route or counted as distance. A day with nothing better still plays, from what there is.
+export const ROUGH_M = 200;
+export function splitRough(points) {
+  const good = points.filter((p) => !(p[3] > ROUGH_M)), rough = points.filter((p) => p[3] > ROUGH_M);
+  return { route: good.length ? good : points, rough, onlyRough: !good.length && rough.length > 0 };
+}
+
 // A segment counts as movement only when the phone moved further than GPS wobble could explain.
 export function isMoving(a, b) { const d = dist(a, b), dt = Math.max(1, b[0] - a[0]) / 1000; return d > Math.max(40, (a[3] + b[3]) / 2) && d / dt > 0.3; }
 

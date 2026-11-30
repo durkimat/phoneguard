@@ -19,6 +19,7 @@ class RadioLogTest {
         assertEquals("kept on: charging", why(inputs(hold = true), held = "charging"))
         assertEquals("waiting to rest", why(inputs(off = 59_999)))
         assertEquals("resting", why(inputs(off = 60_000)))
+        assertEquals(RadioLog.RESTING_WIFI, why(inputs(off = 60_000).copy(locationReporting = true))) // the parent's page does not count this as a fault
     }
 
     @Test fun aLineIsKeptOnlyWhenSomethingChanged() {

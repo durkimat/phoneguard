@@ -414,7 +414,7 @@ object WorkerLink {
     fun checkNow(c: Context, done: (String) -> Unit) {
         val app = c.applicationContext
         pool.execute {
-            io.github.durkimat.phoneguard.net.RadioManager.begin(app, "check now")
+            io.github.durkimat.phoneguard.net.RadioManager.begin(app, "check now", io.github.durkimat.phoneguard.core.CheckWindow.CHECK_IN_MS)
             val r = try { io.github.durkimat.phoneguard.net.RadioManager.awaitNetwork(app, 20_000); sync(app, "check now") }
             catch (e: Exception) { "failed: ${e.message}" }
             finally { io.github.durkimat.phoneguard.net.RadioManager.end(app, "check now") }
@@ -422,10 +422,11 @@ object WorkerLink {
         }
     }
 
-    fun runAsync(c: Context, reason: String, pending: android.content.BroadcastReceiver.PendingResult? = null) {
+    /** [done] runs when the check-in is over, however it went. */
+    fun runAsync(c: Context, reason: String, pending: android.content.BroadcastReceiver.PendingResult? = null, done: () -> Unit = {}) {
         val app = c.applicationContext
-        if (!isPaired(app)) { pending?.finish(); return }
-        io.github.durkimat.phoneguard.net.RadioManager.begin(app, "companion $reason")
+        if (!isPaired(app)) { pending?.finish(); done(); return }
+        io.github.durkimat.phoneguard.net.RadioManager.begin(app, "companion $reason", io.github.durkimat.phoneguard.core.CheckWindow.CHECK_IN_MS)
         pool.execute {
             try {
                 val radio = io.github.durkimat.phoneguard.net.RadioManager
@@ -434,7 +435,7 @@ object WorkerLink {
                 sync(app, reason)
             }
             catch (e: Exception) { Log.log(app, "companion sync($reason) crashed: ${e.message}") }
-            finally { io.github.durkimat.phoneguard.net.RadioManager.end(app, "companion $reason"); pending?.finish() }
+            finally { io.github.durkimat.phoneguard.net.RadioManager.end(app, "companion $reason"); pending?.finish(); done() }
         }
     }
 

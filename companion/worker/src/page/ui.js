@@ -13,7 +13,8 @@ export const h = (tag, attrs = {}, ...kids) => {
   for (const c of kids.flat(Infinity)) if (c != null && c !== false) e.append(c);
   return e;
 };
-export const ago = (t) => { if (!t) return "never"; const s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? "just now" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 129600 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago"; };
+import { ago, reason } from "./location-text.js";
+export { ago };
 export const hm = (min) => String(Math.floor(min / 60)).padStart(2, "0") + ":" + String(min % 60).padStart(2, "0");
 export const toMin = (v) => { const [a, b] = v.split(":").map(Number); return a * 60 + b; };
 export const left = (until, now = Date.now()) => { const m = Math.max(0, Math.round((until - now) / 60000)); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
@@ -28,12 +29,14 @@ export const check = (on, onchange, attrs = {}) => h("input", { type: "checkbox"
 export const cmpVer = (a, b) => { const p = (v) => String(v ?? "0").replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0); const x = p(a), y = p(b); for (let i = 0; i < Math.max(x.length, y.length, 3); i++) { const d = (x[i] ?? 0) - (y[i] ?? 0); if (d) return d; } return 0; };
 
 // The words for a missing-location warning (hub/location-watch.js decides when there is one). [version] is the phone app's, if known.
+export const LOCATION_APP = "0.6.9";   // the first app that reports every search, and whose reporting does not stop after a check-in
 export function locationWarning(a, version = "", modeName = a.name ?? a.mode) {
   const last = a.last_fix ? `The last location arrived ${ago(a.last_fix)}` : "No location has ever arrived";
   if (a.kind === "silent") return `${last}, and the phone ${a.last_seen ? `last checked in ${ago(a.last_seen)}` : "has not checked in"}. It may be switched off, out of battery or without a connection.`;
   const asks = `${modeName} mode asks for one ${a.every ? `every ${a.every} minutes` : "all the time (live)"}`;
-  const todo = version && cmpVer(version, "0.6.5") < 0 ? "Update the phone app: before 0.6.5, location reports could stop for good after a restart."
-    : `Try restarting the phone.${a.accuracy === "gps" ? " GPS may also fail to find a position indoors." : ""}`;
+  if (a.kind === "failing") return `${last}. The phone is looking (last tried ${ago(a.attempt.t)}) but finding nothing new. ${reason(a.attempt)}`;
+  const todo = version && cmpVer(version, LOCATION_APP) < 0 ? `Update the phone app: before ${LOCATION_APP}, location reports could stop after a check-in, and restarting the phone does not fix it.`
+    : "The phone has not said it is looking. Try restarting it, or change \"Location every\" and change it back.";
   return `${last}, although the phone is still checking in (${ago(a.last_seen)}). ${asks}. ${todo}`;
 }
 

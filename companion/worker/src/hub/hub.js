@@ -4,6 +4,7 @@ import * as S from "./schedule.js";
 import * as PW from "./power.js";
 import * as RD from "./radios.js";
 import * as LW from "./location-watch.js";
+import * as LT from "./location-tries.js";
 import { validPkg, isNewer } from "./store.js";
 
 // The one app store a parent can install from here. The address and checksum are pinned in this file: a caller can never choose them.
@@ -43,7 +44,7 @@ export function cleanWaSetup(v, prev, nowMs) {
   return out;
 }
 
-export function newRuntime() { return { apps: [], state: {}, cfgh: "", usage: {}, power: [], reaped: [], radios: [], labels: {}, fix: null, boost: null, release: false, last_seen: null }; }
+export function newRuntime() { return { apps: [], state: {}, cfgh: "", usage: {}, power: [], reaped: [], radios: [], labels: {}, fix: null, locTries: [], boost: null, release: false, last_seen: null }; }
 
 // ---- editing a phone's settings ----------------------------------------------------------------------------
 
@@ -323,6 +324,7 @@ export function mergeSync(ch, rt, payload, nowMs) {
   rt.radios = RD.merge(rt.radios ?? [], payload.radios, nowMs);
   mergeAppResults(ch, payload.appResults);
   mergeFix(rt, payload.loc);
+  rt.locTries = LT.merge(rt.locTries, payload.locTry);
   if (payload.labels && typeof payload.labels === "object") for (const [k, v] of Object.entries(payload.labels)) if (typeof v === "string") (rt.labels ??= {})[k] = v.slice(0, 80);
   if (ch.known == null && rt.apps.length) ch.known = rt.apps.map((a) => a.pkg).sort();
   if (rt.apps.length) applyAppPolicy(ch, new Set(rt.apps.map((a) => a.pkg)));
@@ -365,7 +367,7 @@ export function view(ch, rt, options, latest, nowMs) {
     restrictions: ch.restrictions ?? null, whatsapp: S.whatsappWithDefaults(ch), wa_setup: ch.wa_setup ?? null, auto_update: ch.auto_update ?? null, radio_stations: ch.radio_stations ?? [], pinned: ch.pinned ?? [], look: ch.look ?? {}, alarm_volume: ch.alarm_volume ?? null, time_local: Boolean(ch.time_local),
     notes_hide: ch.notes_hide ?? [], keep_running: ch.keep_running ?? S.DEFAULT_KEEP_RUNNING, idle_dry_run: Boolean(ch.idle_dry_run), location: ch.location ?? null,
     options: { ...(options ?? {}) },
-    device: { last_seen: rt.last_seen, state: rt.state, cfgh: rt.cfgh, version: rt.state?.version ?? "", fix: rt.fix },
+    device: { last_seen: rt.last_seen, state: rt.state, cfgh: rt.cfgh, version: rt.state?.version ?? "", fix: rt.fix, tries: rt.locTries ?? [], sources: LT.cleanSources(rt.state?.locSources) },
     apps: rt.apps.map((a) => ({ ...a })), pending_apps: rt.apps.filter((a) => !known.has(a.pkg)).map((a) => ({ ...a })),
     usage: rt.usage ?? {}, labels: rt.labels ?? {},
     app_commands: (ch.commands ?? []).map((c) => ({ id: c.id, kind: c.kind, pkg: c.pkg, name: c.name, progress: updateProgress(c, rt.state) })), app_log: [...(ch.app_log ?? [])].reverse().slice(0, 8),

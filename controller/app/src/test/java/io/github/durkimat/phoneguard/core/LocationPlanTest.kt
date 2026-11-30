@@ -36,4 +36,11 @@ class LocationPlanTest {
         val live = LocationPlan.Saved("gps/0", 7, 0)
         assertTrue(set(live, every = 0, listening = false)); assertFalse(set(live, every = 0, listening = true))
     }
+
+    @Test fun anAppUpdateStartsReportingAgainAtOnce() {
+        val saved = running.copy(app = "0.6.8")
+        assertTrue(LocationPlan.mustSetUp(saved, "gps", 15, 7, now, false, "0.6.9"))
+        assertFalse(LocationPlan.mustSetUp(saved, "gps", 15, 7, now, false, "0.6.8"))
+        assertFalse(LocationPlan.mustSetUp(LocationPlan.Saved("off/15", 7, 0, "0.6.8"), "off", 15, 7, now, false, "0.6.9"))
+    }
 }

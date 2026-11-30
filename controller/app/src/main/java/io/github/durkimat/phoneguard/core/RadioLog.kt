@@ -22,6 +22,8 @@ data class RadioEntry(val t: Long, val locked: Boolean, val wifi: Boolean, val b
 object RadioLog {
     /** The reason when the radios ought to be off. The parent's page counts a radio that is on under this reason as a fault. */
     const val RESTING = "resting"
+    /** Resting in a mode that reports the position: Bluetooth and mobile data off, Wi-Fi left on so that a report can be sent (see [RadioPolicy]). */
+    const val RESTING_WIFI = "resting, Wi-Fi kept on for location"
     const val IN_USE = "in use"
     const val WAITING = "waiting to rest"
 
@@ -38,6 +40,7 @@ object RadioLog {
         i.windowOpen -> "woken for " + (job ?: "a check-in")
         i.hold -> "kept on: " + (heldBy ?: "something needs them")
         i.offForMs < i.graceMs -> WAITING
+        i.locationReporting -> RESTING_WIFI
         else -> RESTING
     }
 }

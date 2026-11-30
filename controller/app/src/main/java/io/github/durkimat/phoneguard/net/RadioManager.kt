@@ -17,6 +17,7 @@ import io.github.durkimat.phoneguard.AlarmReceiver
 import io.github.durkimat.phoneguard.Clock
 import io.github.durkimat.phoneguard.Log
 import io.github.durkimat.phoneguard.Store
+import io.github.durkimat.phoneguard.core.CheckWindow
 import io.github.durkimat.phoneguard.core.Engine
 import io.github.durkimat.phoneguard.core.RadioInputs
 import io.github.durkimat.phoneguard.core.RadioEntry
@@ -27,7 +28,6 @@ import io.github.durkimat.phoneguard.core.RadioWanted
 import io.github.durkimat.phoneguard.incall.CallState
 import io.github.durkimat.phoneguard.music.Radio
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Wi-Fi, Bluetooth and mobile data off while the phone is locked and unused, back on at unlock (as the child had them) and for short
@@ -35,12 +35,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * needs from the phone and applies the answer. See docs/radios-per-mode.md.
  */
 object RadioManager {
-    private const val WINDOW_MS = 90_000L
-    private const val TAIL_MS = 5_000L // a window stays open a moment after the last job ends
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "radio-manager") }
-    private val jobs = AtomicInteger(0)
-    @Volatile private var windowStart = 0L
-    @Volatile private var windowUntil = 0L
+    /** The check-in window: how long the radios stay up for the jobs running (guarded by itself). */
+    private val window = CheckWindow()
     @Volatile private var windowJob = ""
     @Volatile private var screenOffAt = 0L
     /** The last moment the phone was seen unlocked and in use; the rest period counts from the later of this and the screen going off, so a delayed screen-off broadcast cannot restart it. */
@@ -90,18 +87,15 @@ object RadioManager {
     /** Keep the radios on for this long because something needs them (a download, an update). */
     fun holdFor(c: Context, key: String, ms: Long) { holds[key] = System.currentTimeMillis() + ms; evaluate(c, "hold $key") }
 
-    /** A job that needs the network starts: open (or extend) a check-in window. Call [end] when it is done. */
-    fun begin(c: Context, why: String) {
-        val now = System.currentTimeMillis()
-        jobs.incrementAndGet()
-        if (now >= windowUntil) windowStart = now
-        windowUntil = maxOf(windowUntil, now + WINDOW_MS)
+    /** A job that needs the network starts and may take [forMs]: open (or extend) a check-in window. Call [end] when it is done. */
+    fun begin(c: Context, why: String, forMs: Long = CheckWindow.DEFAULT_MS) {
+        synchronized(window) { window.begin(System.currentTimeMillis(), forMs) }
         windowJob = why
         evaluate(c, "window: $why")
     }
 
     fun end(c: Context, why: String) {
-        if (jobs.decrementAndGet() <= 0) { jobs.set(0); windowUntil = minOf(windowUntil, System.currentTimeMillis() + TAIL_MS); evaluate(c, "window done: $why") }
+        if (synchronized(window) { window.end(System.currentTimeMillis()) }) evaluate(c, "window done: $why")
     }
 
     /**
@@ -164,7 +158,7 @@ object RadioManager {
         val off = if (inUse) 0L else if (since == 0L) grace else now - since
         val i = RadioInputs(
             sleepEnabled = eff.radiosSleep && !live, inUse = inUse, offForMs = off, graceMs = grace, hold = heldBy != null,
-            windowOpen = now < windowUntil, windowAgeMs = now - windowStart, wifiConnected = wifiConnected,
+            windowOpen = synchronized(window) { window.open(now) }, windowAgeMs = synchronized(window) { now - window.start }, wifiConnected = wifiConnected,
             locationReporting = eff.location != "off", dataSupported = dataSupported(c), intent = intent(c),
         )
         return Seen(i, eff.radiosSleep, live, heldBy)
@@ -226,7 +220,7 @@ object RadioManager {
     /** One alarm for whichever comes first: the end of the grace period, the Wi-Fi wait inside a window, or the end of the window. */
     private fun scheduleNext(c: Context, i: RadioInputs, now: Long) {
         var after: Long? = RadioPolicy.nextCheckMs(i)
-        if (i.windowOpen) after = minOf(after ?: Long.MAX_VALUE, windowUntil - now + 500)
+        if (i.windowOpen) after = minOf(after ?: Long.MAX_VALUE, synchronized(window) { window.until } - now + 500)
         val am = c.getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(c, 9, Intent(c, AlarmReceiver::class.java).putExtra("kind", "radio"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         if (after == null) { am.cancel(pi); return }

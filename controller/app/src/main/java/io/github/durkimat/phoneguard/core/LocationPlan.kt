@@ -6,14 +6,15 @@ package io.github.durkimat.phoneguard.core
  * listener. A mode that stays the same for weeks (a forced mode) gives no other occasion to put them back. Pure, so it is tested.
  */
 object LocationPlan {
-    data class Saved(val key: String?, val boot: Int, val dueAt: Long)
+    data class Saved(val key: String?, val boot: Int, val dueAt: Long, val app: String = "")
 
     fun key(mode: String, everyMin: Int) = "$mode/$everyMin"
 
     /** [boot] counts the phone's restarts; [listening] says whether this process is listening for live positions. */
-    fun mustSetUp(saved: Saved, mode: String, everyMin: Int, boot: Int, now: Long, listening: Boolean): Boolean {
+    fun mustSetUp(saved: Saved, mode: String, everyMin: Int, boot: Int, now: Long, listening: Boolean, app: String = saved.app): Boolean {
         if (saved.key != key(mode, everyMin)) return true
         if (mode == "off") return false
+        if (saved.app != app) return true // the app was updated: start reporting again at once, with whatever the new version does differently
         if (everyMin == 0) return !listening
         if (saved.boot != boot) return true
         // the next report is long overdue, or so far off that the clock must have been moved: the chain of timers has stopped

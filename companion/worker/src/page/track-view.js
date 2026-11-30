@@ -1,7 +1,8 @@
 // The location history screen: pick a day, play it back on a map. Quiet stretches are skipped quickly and journeys slow down so movements are easy to follow.
 import { h, status, select } from "/ui.js";
 import L from "/map.js";
-import { buildFrames, positionAt, stops, totalMetres, dayKey, dayRange, displayTimeOf } from "/track.js";
+import { buildFrames, positionAt, stops, totalMetres, dayKey, dayRange, displayTimeOf, splitRough } from "/track.js";
+import { metres } from "/location-text.js";
 import { zonedToUtc } from "/timetable.js";
 
 const fmtTime = (t, tz) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(new Date(t));
@@ -18,12 +19,16 @@ export async function trackScreen({ api, app, back }, did, name, tz) {
   const timeLbl = h("div", { class: "big", style: "font-size:20px" }), sumLbl = h("p", { class: "mut" });
   const speedSel = select([[0.5, "Slower"], [1, "Normal"], [2, "Faster"], [4, "Much faster"]], 1, (x) => { const keep = realNow(); speed = Number(x); frames = buildFrames(dayPts, speed); d = displayTimeOf(frames, keep); draw(); });
   const retSel = select([[0, "Off"], [1, "1 day"], [3, "3 days"], [7, "7 days"], [14, "14 days"]], all.retention_days, async (x) => { try { await api("/options", "POST", { history_days: Number(x) }); stSet("ok", Number(x) ? `Keeping ${x} days.` : "History off and cleared."); } catch (e) { stSet("bad", e.message); } });
-  let dot, trail, route, startM, endM;
+  let dot, trail, route, startM, endM, dotCircle, picked, onlyRough = false, roughMarks = [];
+  // choosing a position shows how sure the phone was about it
+  const pick = (p) => { picked?.remove(); picked = L.circle([p[1], p[2]], { radius: Math.max(1, p[3]), color: "#185fa5", weight: 1, fillOpacity: 0.15 }).addTo(map).bindTooltip(`${fmtTime(p[0], tz)} · within ${metres(p[3])}`, { permanent: true }); };
 
   const realNow = () => positionAt(frames, dayPts, d)?.t ?? dayPts[0]?.[0] ?? 0;
   function draw() {
     const pos = positionAt(frames, dayPts, d); if (!pos || !map) return;
     dot.setLatLng([pos.lat, pos.lon]);
+    const nearest = dayPts[Math.max(0, pos.seg < 0 ? 0 : pos.moving ? pos.seg : pos.seg + 1)] ?? dayPts[0];
+    dotCircle.setLatLng([pos.lat, pos.lon]); dotCircle.setRadius(Math.max(1, nearest[3]));
     const upto = dayPts.slice(0, (pos.seg < 0 ? 0 : pos.seg) + 1).map((p) => [p[1], p[2]]); upto.push([pos.lat, pos.lon]); trail.setLatLngs(upto);
     if (!map.getBounds().pad(-0.1).contains([pos.lat, pos.lon])) map.panTo([pos.lat, pos.lon], { animate: false });
     slider.value = frames.total ? Math.round((d / frames.total) * 1000) : 0;
@@ -34,16 +39,23 @@ export async function trackScreen({ api, app, back }, did, name, tz) {
   function pause() { playing = false; cancelAnimationFrame(raf); playBtn.textContent = d >= (frames?.total ?? 0) ? "Replay" : "Play"; }
 
   function load(key) {
-    pause(); day = key; const [a, b] = dayRange(key, tz, zonedToUtc); dayPts = pts.filter((p) => p[0] >= a && p[0] <= b); frames = buildFrames(dayPts, speed); d = 0;
+    pause(); day = key; const [a, b] = dayRange(key, tz, zonedToUtc), all_ = pts.filter((p) => p[0] >= a && p[0] <= b), split = splitRough(all_);
+    dayPts = split.route; onlyRough = split.onlyRough; frames = buildFrames(dayPts, speed); d = 0;
+    roughMarks.forEach((x) => x.remove()); roughMarks = []; picked?.remove(); picked = null;
     for (const c of chips.children) c.classList.toggle("pri", c.dataset.day === key);
     if (route) { [route, trail, startM, endM].forEach((x) => x.remove()); }
     const ll = dayPts.map((p) => [p[1], p[2]]);
-    route = L.polyline(ll, { color: "#888", weight: 3, opacity: 0.7 }).addTo(map); trail = L.polyline([], { color: "#185fa5", weight: 5 }).addTo(map);
+    route = L.polyline(onlyRough ? [] : ll, { color: "#888", weight: 3, opacity: 0.7 }).addTo(map); trail = L.polyline([], { color: "#185fa5", weight: 5 }).addTo(map);
+    if (!dotCircle) dotCircle = L.circle(ll[0], { radius: 1, color: "#185fa5", weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
+    roughMarks = split.rough.map((p) => L.circleMarker([p[1], p[2]], { radius: 6, color: "#8a6d00", weight: 2, fillColor: "#fff", fillOpacity: 0.6 }).addTo(map).on("click", () => pick(p)));
+    if (!onlyRough) route.on("click", (e) => pick(dayPts.reduce((best, p) => (map.distance(e.latlng, [p[1], p[2]]) < map.distance(e.latlng, [best[1], best[2]]) ? p : best))));
     startM = L.circleMarker(ll[0], { radius: 6, color: "#3b6d11", fillColor: "#3b6d11", fillOpacity: 1 }).addTo(map).bindTooltip("Start " + fmtTime(dayPts[0][0], tz));
     endM = L.circleMarker(ll[ll.length - 1], { radius: 6, color: "#a32d2d", fillColor: "#a32d2d", fillOpacity: 1 }).addTo(map).bindTooltip("End " + fmtTime(dayPts[dayPts.length - 1][0], tz));
     if (!dot) dot = L.circleMarker(ll[0], { radius: 9, color: "#fff", weight: 3, fillColor: "#185fa5", fillOpacity: 1 }).addTo(map); else dot.setLatLng(ll[0]);
-    map.fitBounds(L.latLngBounds(ll).pad(0.2), { maxZoom: 17 });
-    const st = stops(dayPts); sumLbl.textContent = `${dayPts.length} positions · about ${fmtDist(totalMetres(dayPts))} moved · ${st.length} stop${st.length === 1 ? "" : "s"}`;
+    map.fitBounds(L.latLngBounds([...ll, ...split.rough.map((p) => [p[1], p[2]])]).pad(0.2), { maxZoom: 17 });
+    const st = onlyRough ? [] : stops(dayPts);
+    sumLbl.textContent = onlyRough ? `${all_.length} positions, all rough (bigger than 200 m): no route or distance is worked out from them. Tap a circle to see how sure the phone was.`
+      : `${dayPts.length} positions · about ${fmtDist(totalMetres(dayPts))} moved · ${st.length} stop${st.length === 1 ? "" : "s"}${split.rough.length ? ` · ${split.rough.length} rough position${split.rough.length === 1 ? "" : "s"} shown as hollow dots, not part of the route (tap one)` : ""}. Tap the route to see how sure the phone was there.`;
     stopsBox.replaceChildren(...st.map((s) => h("button", { class: "small", style: "display:block;margin:4px 0;text-align:left", on: { click: () => { pause(); d = displayTimeOf(frames, s.from); draw(); map.setView([s.lat, s.lon], Math.max(map.getZoom(), 16)); } } }, `Stayed ${fmtTime(s.from, tz)} to ${fmtTime(s.to, tz)} (${fmtDur(s.to - s.from)})`)));
     pause(); playBtn.textContent = "Play"; draw();
   }

@@ -8,6 +8,13 @@ In a mode with **Radios sleep when locked** on, Wi-Fi, mobile data and Bluetooth
 obviously using them. They come up briefly when a location report is due, and come straight back when the phone is unlocked, **to whatever the child
 had them set to**. The point is School (phone hardly touched) and then idle hours in the other modes. A phone that is being used pays no penalty.
 
+**Changed 2026-11-30 (app 0.6.9): a mode that reports location keeps Wi-Fi on while resting.** Android does not look for networks in deep sleep, so Wi-Fi
+that had been switched off did not reconnect when switched on for a report: in an emulator forced into deep sleep, every send failed for the whole window,
+and with Wi-Fi left on every send worked. Bluetooth and mobile data still rest; a window still brings data up if Wi-Fi is not connected. The radio log
+says "resting, Wi-Fi kept on for location". Also from then: the check-in window lasts as long as each job needs (`core/CheckWindow.kt`: a position
+search plus 45 s, then 150 s for sending), not 90 s whatever the job, and position reports use an exact timer (an inexact one was held back 37 minutes in
+deep sleep). Not measured: the battery cost, and anything on the J36 or with a SIM.
+
 ## Parent setting (HA, per mode, Power and memory)
 One new setting: **Radios sleep when locked**: off or on. Nothing else.
 - The delay reuses the existing `screen_off_min` (the minutes after the screen goes off before the idle saver acts; default 5), so both savers act together.

@@ -37,7 +37,9 @@ object RadioPolicy {
 
     fun decide(i: RadioInputs): RadioWanted {
         var wifi = i.intent.wifi; var bt = i.intent.bt; var data = i.intent.data
-        if (sleeping(i)) { wifi = false; bt = false; data = false }
+        // A mode that reports the position keeps Wi-Fi on while resting: in deep sleep Android does not look for networks, so Wi-Fi switched off
+        // then and on again for a report never reconnected, and nothing could be sent (found 2026-11-30)
+        if (sleeping(i)) { wifi = i.locationReporting; bt = false; data = false }
         if (i.windowOpen && !i.inUse) {
             // a check-in needs a way out: Wi-Fi first, and mobile data if Wi-Fi has not come up in time; Bluetooth is never needed
             if (i.intent.wifi || i.locationReporting) wifi = true
