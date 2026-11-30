@@ -3,6 +3,9 @@
 import { h, ago, hm, toMin, left, status, section, field, select, check, companionLine, phoneAppLine, locationWarning } from "/ui.js";
 import { describe, metres } from "/location-text.js";
 import { locationCard } from "/location-card.js";
+import { face, squarePicture } from "/face.js";
+import { initials } from "/family-model.js";
+import { COLOURS } from "/badge.js";
 import { checkPattern } from "/timetable.js";
 import { LOOK } from "/look-options.js";
 import { makePkce, authorizeUrl, redirectUri } from "/spotify.js";
@@ -71,7 +74,7 @@ export async function phoneScreen(ctx, did) {
     tile("Screen time today", todaySec ? hmin(todaySec) : "none yet", "as reported by the phone"),
     tile("WhatsApp", st0.wa?.linked ? "Linked" : "Not linked", st0.wa?.linked ? "" : "Set up in the Services tab"));
   const header = h("div", {},
-    h("div", { class: "row topbar" }, !ctx.single ? h("button", { on: { click: back } }, "All phones") : null, h("h2", { style: "margin:0;flex:1" }, v.name), h("button", { on: { click: () => ctx.add?.() } }, "Add a phone"), h("a", { href: "/guide", class: "mut" }, "Guide")),
+    h("div", { class: "row topbar" }, h("button", { on: { click: back } }, "Family"), face({ ...v.badge, initials: initials(v.name) }, 40), h("h2", { style: "margin:0;flex:1" }, v.name), h("button", { on: { click: () => ctx.add?.() } }, "Add a phone"), h("a", { href: "/guide", class: "mut" }, "Guide")),
     late ? h("p", { class: "alert", role: "status" }, h("strong", {}, "Location is not arriving. "), locationWarning(late, v.device.version, mname(late.mode))) : null,   // above the tiles: on a narrow screen it would otherwise be out of sight
     tiles);
 
@@ -321,7 +324,17 @@ export async function phoneScreen(ctx, did) {
 
   // ---- tabs: day-to-day first, set-up things behind their own tabs -------------------------------------------------------------
   const whereCard = wantsLocation || fix ? locationCard({ view: v, expected: wantsLocation, every: locEvery, name: v.name }) : null;
-  const TABS = [["today", "Today", [whereCard, todoCard, right, histSec, usage, battery]], ["timetable", "Timetable", [timetable, modes, restr]], ["apps", "Apps", [apps, storeSec, updSec, nokia]], ["services", "Services", [whatsapp, spotify, emailSec, calSec, radioSec, weather]], ["phone", "The phone", [look, lockSec, updates, manage]]];
+  // ---- picture and colour on the family page (kept in the companion only: never sent to the phone) -------------------------
+  const stBadge = status(), setBadge = (change, ok) => act("/badge", change, stBadge, ok).then(redraw, () => {});
+  const picker = h("input", { type: "file", accept: "image/*", "aria-label": "Choose a picture", on: { change: async (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    try { await setBadge({ pic: await squarePicture(file) }, "Picture saved."); } catch { stBadge("bad", "That picture could not be read. Try a JPEG or PNG photo."); }
+  } } });
+  const badgeSec = sec("Picture and colour", h("p", { class: "mut" }, "Shown on the family page and the map, so it is clear who is who. The picture is cut to a small square in your browser and kept in your own companion: it is not sent to the phone or to the map service. A second phone for the same person can have the same picture."),
+    h("div", { class: "row" }, face({ ...v.badge, initials: initials(v.name) }, 64), picker, v.badge?.pic ? h("button", { on: { click: () => setBadge({ pic: null }, "Initials will be shown.") } }, "Use initials") : null),
+    h("div", { class: "row", role: "group", "aria-label": "Colour" }, COLOURS.map((c, i) => h("button", { class: `swatch${v.badge?.colour === c ? " on" : ""}`, style: `--c:${c}`, "aria-label": `Colour ${i + 1}`, "aria-pressed": String(v.badge?.colour === c), on: { click: () => setBadge({ colour: c }, "Colour saved.") } }))),
+    stBadge.el);
+  const TABS = [["today", "Today", [whereCard, todoCard, right, histSec, usage, battery]], ["timetable", "Timetable", [timetable, modes, restr]], ["apps", "Apps", [apps, storeSec, updSec, nokia]], ["services", "Services", [whatsapp, spotify, emailSec, calSec, radioSec, weather]], ["phone", "The phone", [badgeSec, look, lockSec, updates, manage]]];
   const body = h("div", { class: "cols" }), bar = h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) => h("button", { class: "tab", role: "tab", "data-tab": id, on: { click: () => tabShow(id) } }, label)));
   tabShow = (id) => { if (!TABS.some((t) => t[0] === id)) id = "today"; openTab = id; for (const b of bar.children) { const on = b.dataset.tab === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); } body.replaceChildren(...TABS.find((t) => t[0] === id)[2].filter(Boolean)); };
   tabShow(openTab);

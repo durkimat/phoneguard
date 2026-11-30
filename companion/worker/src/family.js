@@ -4,6 +4,9 @@ import { DurableObject } from "cloudflare:workers";
 import * as S from "./hub/schedule.js";
 import * as H from "./hub/hub.js";
 import * as LW from "./hub/location-watch.js";
+import * as BD from "./hub/badge.js";
+import * as PW from "./hub/power.js";
+import * as LT from "./hub/location-tries.js";
 import { parseRelease, parseReleaseJson, parseSha256Text, parseCompanionInfo } from "./hub/store.js";
 import { migrate } from "./migrations.js";
 import { DAILY_CAP, MODES as VOICE_MODES } from "./voice.js";
@@ -37,6 +40,18 @@ export class Family extends DurableObject {
     for (const f of H.validFixes(loc)) if (f[0] >= now - days * 86400_000) this.sql.exec("INSERT OR IGNORE INTO fixes VALUES (?,?,?,?,?,?,?)", did, ...f);
     this.sql.exec("DELETE FROM fixes WHERE did=? AND t < ?", did, now - days * 86400_000);
   }
+  /** A phone's picture and colour; a colour is given by the order the phones joined until the parent chooses one. */
+  badge(did) {
+    const r = this.sql.exec("SELECT v FROM meta WHERE k=?", "badge:" + did).toArray()[0], own = r ? JSON.parse(r.v) : {};
+    const order = this.sql.exec("SELECT did FROM devices ORDER BY created, did").toArray().findIndex((x) => x.did === did);
+    return { colour: BD.defaultColour(Math.max(0, order)), ...own };
+  }
+  setBadge(did, change) {
+    const r = this.sql.exec("SELECT v FROM meta WHERE k=?", "badge:" + did).toArray()[0];
+    this.sql.exec("INSERT OR REPLACE INTO meta VALUES (?, ?)", "badge:" + did, JSON.stringify(BD.clean(r ? JSON.parse(r.v) : {}, change)));
+  }
+  dropBadge(did) { this.sql.exec("DELETE FROM meta WHERE k=?", "badge:" + did); }
+
   load(did) { const r = this.sql.exec("SELECT child, rt FROM hub WHERE did=?", did).toArray()[0]; return r ? { ch: JSON.parse(r.child), rt: JSON.parse(r.rt) } : null; }
   save(did, h) { this.sql.exec("INSERT OR REPLACE INTO hub VALUES (?,?,?)", did, JSON.stringify(h.ch), JSON.stringify(h.rt)); }
 
@@ -205,7 +220,7 @@ export class Family extends DurableObject {
       LW.track(h.rt, row.cfg, S.resolveMode(row.cfg, boost, now), now, backAfter);
       h.rt.cfgh = row.hash; this.save(did, h);
       const out = { configVersion: row.version, cfgh: row.hash, boost, cmds, rev: this.rev(), ...(unchanged ? { unchanged: true } : { config: row.cfg, cfg: row.cfg }) };
-      if (cmds.length) { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); }   // released: the phone is no longer ours
+      if (cmds.length) { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); this.dropBadge(did); }   // released: the phone is no longer ours
       return json(await this.reply(did, n, out));
     }
 
@@ -271,7 +286,14 @@ export class Family extends DurableObject {
       return json(this.sql.exec("SELECT d.did, d.model, d.app, d.last_seen, d.state, c.version FROM devices d JOIN config c USING (did)").toArray().map((r) => {
         const h = this.load(r.did); const b = h ? H.activeBoost(h.rt, now) : null;
         const cfg = h ? this.refreshConfig(r.did, h, now).cfg : null, mode = cfg ? S.resolveMode(cfg, b, now) : null;
-        return { ...r, state: JSON.parse(r.state), name: h?.ch.name ?? r.model, mode_now: mode, boost: b, override: h?.ch.override ?? null, location_alert: h ? LW.warning(h.rt, cfg, mode, now) : null };
+        const wanted = cfg ? LW.expected(cfg, mode) : null;
+        return {
+          ...r, state: JSON.parse(r.state), name: h?.ch.name ?? r.model, mode_now: mode, mode_name: cfg?.modes?.[mode]?.name ?? mode, boost: b, override: h?.ch.override ?? null,
+          location_alert: h ? LW.warning(h.rt, cfg, mode, now) : null,
+          // what the family page maps and says: the newest position and the latest search
+          location: h ? { fix: h.rt.fix ?? null, tries: (h.rt.locTries ?? []).slice(-1), expected: wanted !== null, every: wanted?.every ?? 15, sources: LT.cleanSources(h.rt.state?.locSources) } : null,
+          plugged: h ? Boolean(PW.summarize(h.rt.power ?? [], now)?.plugged) : false, badge: this.badge(r.did),
+        };
       }));
     }
     const dm = path.match(/^\/devices\/([a-z0-9]+)(?:\/(.+))?$/);
@@ -289,7 +311,7 @@ export class Family extends DurableObject {
         const span = this.sql.exec("SELECT MIN(t) a, MAX(t) b, COUNT(*) n FROM fixes WHERE did=?", did).toArray()[0];
         return json({ points, thinned: step > 1, retention_days: this.historyDays(), stored: span.n, first: span.a, last: span.b });
       }
-      if (sub === "view" && m === "GET") { const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, quota: this.quota(did, now), active_at: this.activeAt?.get(did) ?? null }); }
+      if (sub === "view" && m === "GET") { const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, quota: this.quota(did, now), active_at: this.activeAt?.get(did) ?? null, badge: this.badge(did) }); }
       if (m !== "POST") return json({ error: "not found" }, 404);
       const done = (extra = {}) => {
         this.save(did, h); const r = this.refreshConfig(did, h, now);
@@ -297,6 +319,7 @@ export class Family extends DurableObject {
         return json({ ok: true, version: r.version, ...extra });
       };
       try {
+        if (sub === "badge") { this.setBadge(did, body); return json({ ok: true, badge: this.badge(did) }); }
         if (sub === "child") { H.updateChild(h.ch, body.patch ?? {}, now, opts); return done(); }
         if (sub === "override") { H.setOverride(h.ch, body.mode, now, opts); return done(); }
         if (sub === "boost") { const b = H.boost(h.rt, String(body.mode), Number(body.minutes), now, body.extend !== false); if (!(b.mode in h.ch.modes)) { H.cancelBoost(h.rt); return json({ error: `mode '${body.mode}' does not exist` }, 400); } return done({ boost: b }); }
@@ -321,7 +344,7 @@ export class Family extends DurableObject {
         if (sub === "calendar/remove") { H.removeCalendar(h.ch, String(body.id), now, opts); return done(); }
         if (sub === "track/clear") { this.sql.exec("DELETE FROM fixes WHERE did=?", did); return json({ ok: true }); }
         if (sub === "release") { h.rt.release = true; this.save(did, h); return json({ ok: true }); }
-        if (sub === "forget") { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); return json({ ok: true }); }
+        if (sub === "forget") { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); this.dropBadge(did); return json({ ok: true }); }
       } catch (e) { return json({ error: e.message }, 400); }
     }
     return json({ error: "not found" }, 404);

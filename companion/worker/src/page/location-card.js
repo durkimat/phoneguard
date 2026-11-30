@@ -18,7 +18,7 @@ export function locationCard({ view, expected, every, name }) {
   const card = h("div", { class: "card where" }, h("strong", {}, `Where ${name} is`),
     h("p", { class: now.level === "bad" ? "bad" : "", style: "font-weight:500" }, now.line), now.detail ? h("p", { class: "mut" }, now.detail) : null,
     mapDiv,
-    fix ? h("p", { class: "mut" }, "The circle shows how sure the phone was: it is somewhere inside it. A bigger circle means less certainty. Map pictures come from OpenStreetMap. ",
+    fix ? h("p", { class: "mut" }, "The circle is the location source's own estimate of how accurate it is: the phone is often inside it, but can be outside, sometimes well outside. A bigger circle means less certainty. Map pictures come from OpenStreetMap. ",
       h("a", { href: `https://www.openstreetmap.org/?mlat=${fix[1]}&mlon=${fix[2]}#map=16/${fix[1]}/${fix[2]}`, target: "_blank", rel: "noopener noreferrer" }, "Open in OpenStreetMap")) : null,
     sources ? h("p", { class: "mut" }, sources) : null);
   if (mapDiv) import("/map.js").then(({ default: L }) => requestAnimationFrame(() => {

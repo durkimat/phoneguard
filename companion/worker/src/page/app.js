@@ -2,9 +2,10 @@
 import { qrSvg } from "/qr.js";
 import { enrolPayload } from "/enrol.js";
 import { exchangeCode, storeRefreshToken } from "/spotify.js";
-import { h, ago, left, cmpVer, section, locationWarning } from "/ui.js";
+import { h, ago, cmpVer, section, locationWarning } from "/ui.js";
 import { supported, signInWithPasskey, addPasskey, addWithInvite } from "/passkey.js";
 import { phoneScreen } from "/phone.js";
+import { familyView } from "/family.js";
 import { trackScreen } from "/track-view.js";
 
 const $app = document.getElementById("app");
@@ -21,18 +22,38 @@ async function api(path, method = "GET", body) {
 }
 
 
+// The family page, while it is showing: brought up to date in place, so the map stays as the parent left it.
+let family = null, familyWaiting = "";
+const alertsFor = (list) => Object.fromEntries(list.filter((d) => d.location_alert).map((d) => [d.did, "Location is not arriving. " + locationWarning(d.location_alert, d.state?.version)]));
+const waitingKey = (list) => list.map((p) => p.id).join(",");
+
 async function render() {
-  onHome = true;
+  onHome = true; family = null;
   $app.replaceChildren();
   if (invite) return $app.append(addDeviceView());
   if (!key) return $app.append(signIn());
   try {
     const [waiting, phones, fam] = await Promise.all([api("/pairings"), api("/devices"), api("/options")]);
+    if (!onHome) return;
     if (deepSpotify) { const d = phones.find((x) => x.did === deepSpotify); deepSpotify = null; if (d) return open(d.did); }
-    const top = h("div", {}, welcomeCard(), updateNotice(fam), passkeyPrompt(), accountSection());
-    if (phones.length === 1 && !waiting.length) return open(phones[0].did, top, true);   // one phone: its page is the home page
-    $app.append(top, waitingView(waiting), phonesView(phones));
+    familyWaiting = waitingKey(waiting);
+    const adding = waitingView(waiting), extras = h("div", {}, passkeyPrompt(), accountSection());
+    if (!phones.length) return $app.replaceChildren(welcomeCard(), updateNotice(fam), adding, extras);
+    family = familyView({ open: (did) => open(did) });
+    // a phone waiting to be approved goes first; otherwise adding one is below the family
+    $app.replaceChildren(welcomeCard(), updateNotice(fam), ...(waiting.length ? [adding, family.el] : [family.el, adding]), extras);
+    family.update(phones, alertsFor(phones));
   } catch (e) { $app.append(h("p", { class: "bad" }, e.message)); }
+}
+
+async function refreshHome() {
+  if (!family?.el.isConnected) return render();
+  try {
+    const [waiting, phones] = await Promise.all([api("/pairings"), api("/devices")]);
+    if (!onHome || !family?.el.isConnected) return;
+    if (waitingKey(waiting) !== familyWaiting || !phones.length) return render();
+    family.update(phones, alertsFor(phones));
+  } catch { /* the next look may work */ }
 }
 
 // Shown once after the wizard: the move from setting up to looking after the phone.
@@ -40,7 +61,7 @@ function welcomeCard() {
   let done = false; try { done = localStorage.getItem("pgWelcomeDone") === "1"; } catch { /* private mode */ }
   if (!welcome || done) return h("div", {});
   const box = h("div", { class: "card welcome" }, h("strong", {}, "Setup finished"), h("p", {}, "Your family's companion is set up and the phone is connected. From now on this is your control page."),
-    h("p", { class: "mut" }, "At the top you can see how the phone is doing: what it is doing now, battery, where it was last seen and screen time. The tabs below hold the settings; anything you skipped in the wizard is under Still to set up. Bookmark this page, and keep the link private."),
+    h("p", { class: "mut" }, "This is your family page: each phone on a map, with how it is doing beside it. Open a phone to see more and change its settings; anything you skipped in the wizard is there under Still to set up. Bookmark this page, and keep the link private."),
     h("button", { class: "pri", on: { click: () => { welcome = false; try { localStorage.setItem("pgWelcomeDone", "1"); } catch { /* private mode */ } box.remove(); } } }, "Got it"));
   return box;
 }
@@ -128,15 +149,7 @@ function showRecovery(k) {
   $app.replaceChildren(h("h2", {}, "Phone approved"), h("p", {}, "Write down this recovery key and keep it somewhere safe. It is shown only once and lets you take back control if you lose this page."), h("div", { class: "key" }, k), h("button", { class: "pri", on: { click: render } }, "I have saved it"));
 }
 
-function phonesView(list) {
-  if (!list.length) return h("div", {});
-  return h("div", {}, h("h2", {}, "Phones"), list.map((d) => h("div", { class: "card" }, h("div", {}, h("strong", {}, d.name ?? d.model ?? "Phone")),
-    h("p", { class: "mut" }, d.mode_now ? `Now ${d.mode_now}` : "", d.override ? " (forced)" : "", d.boost ? ` · boost ${left(d.boost.until)} left` : "", ` · seen ${ago(d.last_seen)}`, d.state?.battery != null ? ` · battery ${d.state.battery}%` : ""),
-    d.location_alert ? h("p", { class: "alert" }, h("strong", {}, "Location is not arriving. "), locationWarning(d.location_alert, d.state?.version)) : null,
-    h("button", { on: { click: () => open(d.did) } }, "Open"))));
-}
-
-async function open(did, top = null, single = false) { onHome = false; try { await phoneScreen({ api, back: render, app: $app, top: top ?? h("div", {}, accountSection()), single, add: addPhone, track: (id, name, tz) => trackScreen({ api, app: $app, back: () => open(id) }, id, name, tz) }, did); window.scrollTo(0, 0); } catch (e) { $app.replaceChildren(h("button", { on: { click: render } }, "Back"), h("p", { class: "bad" }, e.message)); } }
+async function open(did) { onHome = false; family = null; try { await phoneScreen({ api, back: render, app: $app, top: h("div", {}), add: () => { render().then(() => addPhone()).catch((e) => alert(e.message)); }, track: (id, name, tz) => trackScreen({ api, app: $app, back: () => open(id) }, id, name, tz) }, did); window.scrollTo(0, 0); } catch (e) { $app.replaceChildren(h("button", { on: { click: render } }, "Back"), h("p", { class: "bad" }, e.message)); } }
 
 async function spotifyCallback() {
   $app.replaceChildren(h("p", { class: "mut" }, "Finishing the Spotify sign-in..."));
@@ -153,4 +166,4 @@ async function spotifyCallback() {
 // A one-time add-a-device link pasted into a tab that is already open: the address only changes after the #, so the page does not reload by itself.
 addEventListener("hashchange", () => { const iv = /[#&]add=([\w-]+)/.exec(location.hash); if (iv) { invite = iv[1]; history.replaceState(null, "", location.pathname); render(); } });
 if (location.pathname === "/spotify/callback") { if (key) spotifyCallback(); else $app.append(signIn()); } else render();
-setInterval(() => { if (key && onHome && document.visibilityState === "visible" && !document.activeElement?.matches("input,select,textarea") && !document.querySelector("details.sec[open]")) render(); }, 15000);
+setInterval(() => { if (!key || !onHome || document.visibilityState !== "visible") return; if (family?.el.isConnected) refreshHome(); else if (!document.activeElement?.matches("input,select,textarea") && !document.querySelector("details.sec[open]")) render(); }, 15000);
