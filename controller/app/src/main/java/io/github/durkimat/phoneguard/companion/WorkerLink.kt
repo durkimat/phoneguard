@@ -58,7 +58,7 @@ object WorkerLink {
     /** Disconnect: forget the Worker, device id and keys' use; everything else on the phone stays as it is. */
     fun disconnect(c: Context) { removeProvisioned(c); forget(c); EncKey.delete(); Log.log(c, "companion: disconnected") }
 
-    fun forget(c: Context) { sp(c).edit().clear().apply(); cancelPoll(c) }
+    fun forget(c: Context) { sp(c).edit().clear().apply(); cancelPoll(c); io.github.durkimat.phoneguard.Tracker.clear(c) }
 
     // ---- pairing -----------------------------------------------------------------------------
 
@@ -143,6 +143,46 @@ object WorkerLink {
         schedulePoll(c, POLL_MS)
         Log.log(c, "companion sync($reason) $result")
         return result
+    }
+
+    private val followBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Sends the small update of "Track now"; skipped while the last one is still going. */
+    fun followAsync(c: Context) {
+        val app = c.applicationContext
+        if (!isPaired(app) || !followBusy.compareAndSet(false, true)) return
+        pool.execute {
+            try { follow(app) } catch (e: Exception) { Log.log(app, "track now: update failed: ${e.javaClass.simpleName}: ${e.message}") }
+            finally { followBusy.set(false) }
+        }
+    }
+
+    /**
+     * One update while being tracked: the positions and notes still waiting, how tracking stands and the battery; signed like a check-in but marked
+     * "follow:" so neither can stand in for the other. The answer extends or stops it. Takes turns with [sync], which sends the same waiting lists.
+     */
+    @Synchronized
+    private fun follow(c: Context) {
+        val s = sp(c)
+        val did = s.getString("did", "")!!; val host = host(c)
+        val ctr = nextCtr(c)
+        val n = Wire.nonce()
+        val report = io.github.durkimat.phoneguard.Tracker.report(c)
+        val payload = JSONObject().put("follow", report ?: JSONObject()).put("loc", io.github.durkimat.phoneguard.LocationReporter.pending(c)).put("locTry", io.github.durkimat.phoneguard.LocationReporter.pendingTries(c))
+        c.getSystemService(android.os.BatteryManager::class.java)?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.let { payload.put("battery", it) }
+        val p = payload.toString()
+        val env = JSONObject().put("v", V).put("did", did).put("ctr", ctr).put("n", n).put("p", p)
+            .put("s", Keys.sign(CompanionCrypto.phoneMessage(V, did, ctr, n, "follow:$p").toByteArray(Charsets.UTF_8)))
+        val reply = try { JSONObject(http(host, "POST", "/api/follow", env.toString())) } catch (e: Exception) {
+            if (e.message?.contains("HTTP 409") == true) s.edit().putLong("ctr", ctr + 1000).apply()
+            throw e
+        }
+        val (rp, _) = verifyReply(c, reply, n) ?: throw IllegalStateException("reply not trusted")
+        io.github.durkimat.phoneguard.LocationReporter.commit(c)
+        io.github.durkimat.phoneguard.Tracker.told(c, report)
+        rp.optJSONObject("follow")?.let { io.github.durkimat.phoneguard.Tracker.command(c, it) }
+        io.github.durkimat.phoneguard.Tracker.reconcile(c)
+        if (rp.has("rev") && rp.optLong("rev") != knownRev(c)) runAsync(c, "changed while tracking")
     }
 
     /** The companion's change number as of the last full check-in, or -1 if it has none. */

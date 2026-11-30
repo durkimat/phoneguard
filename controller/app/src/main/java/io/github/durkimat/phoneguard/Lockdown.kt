@@ -168,7 +168,7 @@ object LocationLock {
             if (!p.getBoolean("lent", false)) return
             p.edit().remove("lent").apply()
             val eff = io.github.durkimat.phoneguard.core.Engine.effective(Store.config(c), Store.boost(c), Clock.now())
-            if (eff.location == "off" && !io.github.durkimat.phoneguard.core.Engine.whereTo(io.github.durkimat.phoneguard.Store.config(c), Clock.now())) Dpm.dpm(c).setLocationEnabled(Dpm.admin(c), false)
+            if (eff.location == "off" && !io.github.durkimat.phoneguard.core.Engine.whereTo(io.github.durkimat.phoneguard.Store.config(c), Clock.now()) && !Tracker.active(c)) Dpm.dpm(c).setLocationEnabled(Dpm.admin(c), false)
         } catch (e: Exception) { Log.log(c, "location give back: ${e.javaClass.simpleName}") }
     }
 }

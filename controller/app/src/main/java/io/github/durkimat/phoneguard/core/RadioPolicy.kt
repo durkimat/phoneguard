@@ -24,6 +24,8 @@ data class RadioInputs(
     /** The phone has a SIM whose data we can switch (otherwise data is never touched). */
     val dataSupported: Boolean,
     val intent: RadioIntent,
+    /** A parent's "Track now" is running: Wi-Fi and mobile data stay on, whatever else applies. */
+    val tracking: Boolean = false,
 )
 
 /** The state each radio should be in now. */
@@ -46,6 +48,7 @@ object RadioPolicy {
             if (i.dataSupported && (i.intent.data || i.locationReporting) && i.windowAgeMs >= WIFI_WAIT_MS && !i.wifiConnected) data = true
             if (i.dataSupported && !wifi && (i.intent.data || i.locationReporting)) data = true // Wi-Fi is switched off by the child and the mode does not need it: use data straight away
         }
+        if (i.tracking) { wifi = true; data = true }
         if (!i.dataSupported) data = i.intent.data // never touched
         return RadioWanted(wifi, bt, data)
     }

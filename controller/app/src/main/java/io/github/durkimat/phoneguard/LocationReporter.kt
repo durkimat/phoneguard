@@ -140,7 +140,7 @@ object LocationReporter {
         return out
     }
 
-    private fun permitted(c: Context, mode: String) = c.checkSelfPermission(
+    internal fun permitted(c: Context, mode: String) = c.checkSelfPermission(
         if (mode == LocationPick.GPS) android.Manifest.permission.ACCESS_FINE_LOCATION else android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     private fun fixOf(name: String, loc: Location): LocationPick.Fix {
@@ -236,16 +236,23 @@ object LocationReporter {
         else Link.runAsync(c, why, null, done)
     }
 
+    /** Listens to every source [mode] may use until the listeners are removed; each position arrives on the main thread. */
+    @SuppressLint("MissingPermission")
+    internal fun listen(c: Context, mode: String, onFix: (LocationPick.Fix) -> Unit): List<LocationListener> {
+        val lm = c.getSystemService(LocationManager::class.java)
+        return sources(lm, mode).filterValues { it != "absent" }.keys.mapNotNull { name ->
+            val l = LocationListener { loc -> onFix(fixOf(name, loc)) }
+            try { lm.requestLocationUpdates(providerName(name)!!, 1_000L, 0f, l, Looper.getMainLooper()); l }
+            catch (e: Exception) { Log.log(c, "location: $name would not start: ${e.javaClass.simpleName}"); null }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun startLive(c: Context, mode: String) {
         try {
             val lm = c.getSystemService(LocationManager::class.java)
             lastLiveSave = System.currentTimeMillis(); lastLiveGps = 0; lastLiveNote = 0
-            live = sources(lm, mode).filterValues { it != "absent" }.keys.mapNotNull { name ->
-                val l = LocationListener { loc -> onLive(c, mode, fixOf(name, loc)) }
-                try { lm.requestLocationUpdates(providerName(name)!!, 1_000L, 0f, l, Looper.getMainLooper()); l }
-                catch (e: Exception) { Log.log(c, "live location: $name would not start: ${e.javaClass.simpleName}"); null }
-            }
+            live = listen(c, mode) { onLive(c, mode, it) }
             // live reports say when nothing is arriving, too
             val tick = object : Runnable {
                 override fun run() {
@@ -289,7 +296,7 @@ object LocationReporter {
      * because an old position can be kept after newer ones were sent. A position already kept is not kept again.
      */
     @Synchronized
-    private fun record(c: Context, fix: LocationPick.Fix, mode: String) {
+    internal fun record(c: Context, fix: LocationPick.Fix, mode: String) {
         try {
             val p = sp(c)
             if (Math.abs(fix.takenAt - p.getLong("lastTaken", 0)) < 1_000L) return
@@ -301,7 +308,7 @@ object LocationReporter {
     }
 
     @Synchronized
-    private fun recordTry(c: Context, note: JSONObject) {
+    internal fun recordTry(c: Context, note: JSONObject) {
         try { append(triesFile(c), note.put("k", nextStamp(sp(c), "lastTryKept")).toString(), KEEP_TRIES) }
         catch (e: Exception) { Log.log(c, "location note failed: ${e.javaClass.simpleName}") }
     }

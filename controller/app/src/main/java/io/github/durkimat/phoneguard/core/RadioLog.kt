@@ -34,6 +34,7 @@ object RadioLog {
      */
     fun why(i: RadioInputs, modeRests: Boolean, live: Boolean, reportOnly: Boolean, heldBy: String?, job: String?): String = when {
         i.inUse -> IN_USE
+        i.tracking -> "kept on: Track now"
         reportOnly -> "not resting: power saver set to only report"
         !modeRests -> "not resting: this mode keeps radios on"
         live -> "not resting: live location"

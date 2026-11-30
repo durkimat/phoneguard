@@ -1,12 +1,12 @@
 // Front door: routes phone calls (signed, no login) and parent calls (bearer token) to the family's Durable Object.
 import { safeEqual } from "./crypto.js";
 import { COMPANION_VERSION, SCHEMA, PROTOCOL } from "./version.js";
-import { INDEX, APP, TIMETABLE, SPOTIFY, SEAL, CRYPTO, QR, ENROL, GUIDE, UI, PASSKEY, PHONE as PHONE_JS, LOOKOPT, TRACK, TRACKVIEW, LOCTEXT, LOCCARD, FAMILY, FAMILYMODEL, FACE, BADGE, LEAFLET, LEAFLETCSS, PROVIDERS } from "./page-assets.js";
+import { INDEX, APP, TIMETABLE, SPOTIFY, SEAL, CRYPTO, QR, ENROL, GUIDE, UI, PASSKEY, PHONE as PHONE_JS, LOOKOPT, TRACK, TRACKVIEW, LOCTEXT, LOCCARD, FAMILY, FAMILYMODEL, FACE, BADGE, MAPTILES, FOLLOWTEXT, FOLLOWCONTROLS, LEAFLET, LEAFLETCSS, PROVIDERS } from "./page-assets.js";
 export { Family } from "./family.js";
 import { handleVoice } from "./voice.js";
 import { handleGeo, handleTile } from "./geo.js";
 
-const PHONE = [/^\/api\/info$/, /^\/api\/version$/, /^\/api\/pair$/, /^\/api\/pair\/[A-Z0-9]+$/, /^\/api\/sync$/, /^\/api\/check$/];
+const PHONE = [/^\/api\/info$/, /^\/api\/version$/, /^\/api\/pair$/, /^\/api\/pair\/[A-Z0-9]+$/, /^\/api\/sync$/, /^\/api\/check$/, /^\/api\/follow$/];
 const PARENT = [/^\/api\/enrol\/new$/, /^\/api\/pairings(\/[A-Z0-9]+\/confirm)?$/, /^\/api\/devices(\/[a-z0-9]+(\/[a-z0-9-]+(\/[a-z-]+(\/[a-z-]+)?)?)?)?$/, /^\/api\/options$/, /^\/api\/check-updates$/,
   /^\/api\/passkey\/(register(\/options)?|invite|remove)$/, /^\/api\/passkeys$/, /^\/api\/session\/(signout|signout-all)$/];
 // Passkey sign-in and the one-time add-a-device link need no login: they are how a browser gets one.
@@ -43,7 +43,7 @@ export default {
 
 const SECURITY = { "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://accounts.spotify.com https://api.postcodes.io https://geocoding-api.open-meteo.com; frame-ancestors 'none'", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "cache-control": "no-store" };
 const JS = "text/javascript; charset=utf-8";
-const FILES = { "/": [INDEX, "text/html; charset=utf-8"], "/app.js": [APP, JS], "/spotify/callback": [INDEX, "text/html; charset=utf-8"], "/timetable.js": [TIMETABLE, JS], "/spotify.js": [SPOTIFY, JS], "/seal.js": [SEAL, JS], "/crypto.js": [CRYPTO, JS], "/qr.js": [QR, JS], "/guide": [GUIDE, "text/html; charset=utf-8"], "/enrol.js": [ENROL, JS], "/ui.js": [UI, JS], "/passkey.js": [PASSKEY, JS], "/phone.js": [PHONE_JS, JS], "/look-options.js": [LOOKOPT, JS], "/track.js": [TRACK, JS], "/providers.js": [PROVIDERS, JS], "/track-view.js": [TRACKVIEW, JS], "/location-text.js": [LOCTEXT, JS], "/family.js": [FAMILY, JS], "/family-model.js": [FAMILYMODEL, JS], "/face.js": [FACE, JS], "/badge.js": [BADGE, JS], "/location-card.js": [LOCCARD, JS], "/map.js": [LEAFLET, JS], "/map.css": [LEAFLETCSS, "text/css; charset=utf-8"] };
+const FILES = { "/": [INDEX, "text/html; charset=utf-8"], "/app.js": [APP, JS], "/spotify/callback": [INDEX, "text/html; charset=utf-8"], "/timetable.js": [TIMETABLE, JS], "/spotify.js": [SPOTIFY, JS], "/seal.js": [SEAL, JS], "/crypto.js": [CRYPTO, JS], "/qr.js": [QR, JS], "/guide": [GUIDE, "text/html; charset=utf-8"], "/enrol.js": [ENROL, JS], "/ui.js": [UI, JS], "/passkey.js": [PASSKEY, JS], "/phone.js": [PHONE_JS, JS], "/look-options.js": [LOOKOPT, JS], "/track.js": [TRACK, JS], "/providers.js": [PROVIDERS, JS], "/track-view.js": [TRACKVIEW, JS], "/location-text.js": [LOCTEXT, JS], "/family.js": [FAMILY, JS], "/family-model.js": [FAMILYMODEL, JS], "/face.js": [FACE, JS], "/badge.js": [BADGE, JS], "/map-tiles.js": [MAPTILES, JS], "/follow-text.js": [FOLLOWTEXT, JS], "/follow-controls.js": [FOLLOWCONTROLS, JS], "/location-card.js": [LOCCARD, JS], "/map.js": [LEAFLET, JS], "/map.css": [LEAFLETCSS, "text/css; charset=utf-8"] };
 function staticPage(path) {
   const f = FILES[path];
   return f ? new Response(f[0], { headers: { "content-type": f[1], ...SECURITY } }) : new Response("Not found", { status: 404, headers: SECURITY });

@@ -159,7 +159,7 @@ object RadioManager {
         val i = RadioInputs(
             sleepEnabled = eff.radiosSleep && !live, inUse = inUse, offForMs = off, graceMs = grace, hold = heldBy != null,
             windowOpen = synchronized(window) { window.open(now) }, windowAgeMs = synchronized(window) { now - window.start }, wifiConnected = wifiConnected,
-            locationReporting = eff.location != "off", dataSupported = dataSupported(c), intent = intent(c),
+            locationReporting = eff.location != "off", dataSupported = dataSupported(c), intent = intent(c), tracking = io.github.durkimat.phoneguard.Tracker.active(c),
         )
         return Seen(i, eff.radiosSleep, live, heldBy)
     }

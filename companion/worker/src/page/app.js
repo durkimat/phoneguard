@@ -39,15 +39,17 @@ async function render() {
     familyWaiting = waitingKey(waiting);
     const adding = waitingView(waiting), extras = h("div", {}, passkeyPrompt(), accountSection());
     if (!phones.length) return $app.replaceChildren(welcomeCard(), updateNotice(fam), adding, extras);
-    family = familyView({ open: (did) => open(did) });
+    family = familyView({ open: (did) => open(did), api, changed: () => refreshHome() });
     // a phone waiting to be approved goes first; otherwise adding one is below the family
     $app.replaceChildren(welcomeCard(), updateNotice(fam), ...(waiting.length ? [adding, family.el] : [family.el, adding]), extras);
     family.update(phones, alertsFor(phones));
   } catch (e) { $app.append(h("p", { class: "bad" }, e.message)); }
 }
 
+let homeLooked = 0;
 async function refreshHome() {
   if (!family?.el.isConnected) return render();
+  homeLooked = Date.now();
   try {
     const [waiting, phones] = await Promise.all([api("/pairings"), api("/devices")]);
     if (!onHome || !family?.el.isConnected) return;
@@ -166,4 +168,11 @@ async function spotifyCallback() {
 // A one-time add-a-device link pasted into a tab that is already open: the address only changes after the #, so the page does not reload by itself.
 addEventListener("hashchange", () => { const iv = /[#&]add=([\w-]+)/.exec(location.hash); if (iv) { invite = iv[1]; history.replaceState(null, "", location.pathname); render(); } });
 if (location.pathname === "/spotify/callback") { if (key) spotifyCallback(); else $app.append(signIn()); } else render();
-setInterval(() => { if (!key || !onHome || document.visibilityState !== "visible") return; if (family?.el.isConnected) refreshHome(); else if (!document.activeElement?.matches("input,select,textarea") && !document.querySelector("details.sec[open]")) render(); }, 15000);
+// the family page looks every 15 seconds, and every 10 while a phone is being tracked or waited for
+let waited = 0;
+setInterval(() => {
+  waited += 5000;
+  if (!key || !onHome || document.visibilityState !== "visible") return;
+  if (family?.el.isConnected) { if (Date.now() - homeLooked >= (family.busy() ? 9500 : 14500)) refreshHome(); }
+  else if (waited >= 15000 && !document.activeElement?.matches("input,select,textarea") && !document.querySelector("details.sec[open]")) { waited = 0; render(); }
+}, 5000);

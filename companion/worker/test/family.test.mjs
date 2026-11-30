@@ -7,7 +7,7 @@ const T = Date.UTC(2026, 10, 30, 19, 0), MIN = 60_000;
 const dev = (o = {}) => ({ did: "d1", name: "Sam", model: "J36", last_seen: T - 4 * MIN, state: { battery: 64 }, plugged: false, mode_name: "Day", override: "day", badge: { colour: BD.COLOURS[0] },
   location: { fix: [T - 4 * MIN, 51.75, -0.34, 8, "gps", "day"], tries: [], expected: true, every: 15 }, ...o });
 
-let c = cardFor(dev(), T); assert.equal(c.short, "8 m · 4 min ago"); assert.equal(c.line, "Within 8 m · GPS · taken 4 min ago"); assert.deepEqual(c.marker, { lat: 51.75, lon: -0.34, acc: 8, old: false, label: "Sam" });
+let c = cardFor(dev(), T); assert.equal(c.short, "8 m · 4 min ago"); assert.equal(c.line, "Within 8 m · GPS · taken 4 min ago"); assert.deepEqual(c.marker, { lat: 51.75, lon: -0.34, acc: 8, old: false, live: false, label: "Sam" }); assert.deepEqual([c.live, c.trail, c.follow.state], [false, [], "none"]);
 assert.equal(c.battery, "Battery 64%"); assert.equal(c.mode, "Day (forced)"); assert.equal(c.checked, "Checked in 4 min ago"); assert.equal(c.low, false); ok("a phone with a good position");
 c = cardFor(dev({ location: { fix: [T - 6 * MIN, 51.75, -0.34, 600, "network"], tries: [], expected: true, every: 15 }, state: { battery: 18 }, override: null }), T);
 assert.equal(c.short, "About 600 m · 6 min ago"); assert.equal(c.low, true); assert.equal(c.mode, "Day"); assert.equal(cardFor(dev({ state: { battery: 10 }, plugged: true }), T).low, false); ok("approximate, and a low battery unless it is charging");
@@ -19,6 +19,9 @@ c = cardFor(dev({ last_seen: T - 300 * MIN }), T); assert.equal(c.short, "Not ch
 c = cardFor(dev({ location: { fix: [T - 50 * MIN, 51.75, -0.34, 10, "gps"], expected: false } }), T); assert.match(c.short, /^Location off · last 50 min ago$/); assert.equal(c.marker.old, true);
 c = cardFor({ did: "d2", model: "J36", location: null, state: {}, badge: {} }, T); assert.equal(c.name, "J36"); assert.equal(c.battery, null); assert.equal(c.marker, null); assert.equal(c.checked, "Has not checked in"); ok("not checking in, location off, and a phone that has said nothing yet");
 assert.deepEqual([initials("Sam"), initials("sam jones"), initials("Sam · tablet"), initials(""), initials("Élodie")], ["S", "SJ", "ST", "?", "É"]); ok("initials");
+
+c = cardFor(dev({ follow: { state: "tracking", until: T + MIN, heard: T, trail: [[T - MIN, 51.74, -0.35], [T, 51.75, -0.34]] }, location: { fix: [T - 10_000, 51.75, -0.34, 9, "gps"], tries: [], expected: true, every: 0 } }), T);
+assert.equal(c.live, true); assert.deepEqual(c.trail, [[51.74, -0.35], [51.75, -0.34]]); assert.equal(c.marker.live, true); assert.equal(c.marker.label, "Sam · just now"); ok("a tracked phone is marked live, with its trail and the age of its position");
 
 // pictures: close phones must not hide each other, and each stays clear of every position's dot
 const boxes = (points, at) => points.map((p, i) => { const half = Math.max(29, (p.label.length * 7.5 + 16) / 2), x = p.x + at[i][0], y = p.y + at[i][1]; return { l: x - half, r: x + half, t: y - 49, b: y + 28 }; });
@@ -36,4 +39,10 @@ assert.equal(BD.clean({}, { pic: good }).pic, good); assert.equal(BD.clean({ pic
 for (const bad of ["https://example.com/a.jpg", "data:image/svg+xml;base64,PHN2Zz4=", "data:text/html;base64,PGI+", "data:image/png;base64,ab\"onerror=1", "data:image/jpeg;base64," + "A".repeat(90_000), 7]) assert.throws(() => BD.clean({}, { pic: bad }), /picture/);
 assert.throws(() => BD.clean({}, { colour: "red;background:url(x)" }), /colour/); ok("only a small JPEG or PNG, and only the colours offered");
 assert.equal(new Set([0, 1, 2, 3, 4, 5].map(BD.defaultColour)).size, 6); assert.equal(BD.defaultColour(6), BD.COLOURS[0]); ok("phones get different colours to begin with");
+// every map must send OpenStreetMap the companion's address (it refuses maps without one), and nothing more
+{ const fs = await import("node:fs"), { TILE_OPTIONS, TILE_URL } = await import("../src/page/map-tiles.js");
+  assert.equal(TILE_OPTIONS.referrerPolicy, "origin"); assert.match(TILE_OPTIONS.attribution, /OpenStreetMap contributors/); assert.equal(TILE_URL, "https://tile.openstreetmap.org/{z}/{x}/{y}.png");
+  let layers = 0; const dir = new URL("../src/page/", import.meta.url);
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".js"))) for (const m of fs.readFileSync(new URL(f, dir), "utf8").matchAll(/tileLayer\(([^)]*)\)/g)) { layers++; assert.equal(m[1], "TILE_URL, TILE_OPTIONS", f); }
+  assert.equal(layers, 3); ok("every map layer uses the shared settings, which OpenStreetMap's rules need"); }
 console.log(`\n${n} checks passed`);

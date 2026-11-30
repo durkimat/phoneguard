@@ -1,4 +1,5 @@
 // The location history screen: pick a day, play it back on a map. Quiet stretches are skipped quickly and journeys slow down so movements are easy to follow.
+import { TILE_URL, TILE_OPTIONS } from "/map-tiles.js";
 import { h, status, select } from "/ui.js";
 import L from "/map.js";
 import { buildFrames, positionAt, stops, totalMetres, dayKey, dayRange, displayTimeOf, splitRough } from "/track.js";
@@ -67,6 +68,6 @@ export async function trackScreen({ api, app, back }, did, name, tz) {
   for (const [k, n] of days) chips.append(h("button", { "data-day": k, on: { click: () => load(k) } }, `${fmtDay(k)} (${n})`));
   app.replaceChildren(header, chips, mapDiv, h("div", { class: "row" }, playBtn, slider, speedSel), timeLbl, sumLbl, h("strong", {}, "Stops"), stopsBox, settings,
     h("p", { class: "mut" }, "Map tiles come from OpenStreetMap, so your browser asks them for the area you are looking at. Quiet stretches play fast and journeys play slowly."));
-  map = L.map(mapDiv, { zoomControl: true }); L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
+  map = L.map(mapDiv, { zoomControl: true }); L.tileLayer(TILE_URL, TILE_OPTIONS).addTo(map);
   requestAnimationFrame(() => { map.invalidateSize(); load(day); });   // the map needs its final size before it can fit the route
 }

@@ -14,13 +14,15 @@ export function cardFor(d, now = Date.now()) {
     : said.short === "No contact" ? "Not checking in" : said.short === "Old" ? `Old: ${age}` : said.short === "Unavailable" ? "Location unavailable" : said.short === "None yet" ? "No position yet"
       : `${fix[3] > 100 ? "About " : ""}${metres(fix[3])} · ${age}`;
   const battery = typeof d.state?.battery === "number" ? d.state.battery : null;
+  const live = d.follow?.state === "tracking" || d.follow?.state === "stopping";
   return {
+    live, trail: live ? (d.follow.trail ?? []).map((p) => [p[1], p[2]]) : [], follow: d.follow ?? { state: "none" }, lastSeen: d.last_seen ?? null, version: d.state?.version ?? "",
     did: d.did, name, colour: d.badge?.colour, pic: d.badge?.pic ?? null, initials: initials(name),
     level: said.level, line: said.line, detail: said.detail, short,
     checked: d.last_seen ? `Checked in ${ago(d.last_seen, now)}` : "Has not checked in",
     battery: battery === null ? null : `Battery ${battery}%${d.plugged ? ", charging" : ""}`, low: battery !== null && battery <= 20 && !d.plugged,
     mode: d.mode_name ? `${d.mode_name}${d.override ? " (forced)" : d.boost ? " (boost)" : ""}` : "",
-    marker: fix ? { lat: fix[1], lon: fix[2], acc: fix[3], old, label: old ? `${name} · ${age}` : name } : null,
+    marker: fix ? { lat: fix[1], lon: fix[2], acc: fix[3], old, live: live && !old, label: old || live ? `${name} · ${age}` : name } : null,
   };
 }
 

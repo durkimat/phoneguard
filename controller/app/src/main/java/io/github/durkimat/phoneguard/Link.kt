@@ -156,6 +156,7 @@ object Link {
         else if (rp.optBoolean("unchanged")) what = "unchanged"
         val b = rp.optJSONObject("boost")
         Store.setBoost(c, if (b == null) null else Boost(b.getString("mode"), b.getLong("until") - serverT + Clock.now()))
+        rp.optJSONObject("follow")?.let { Tracker.command(c, it) } // "Track now": the evaluation below starts or stops it
         val cmds = rp.optJSONArray("cmds") ?: JSONArray()
         for (i in 0 until cmds.length()) {
             if (cmds.getJSONObject(i).optString("type") == "release") { releaseWith(c, forget); return "RELEASED by parent" }
@@ -165,8 +166,11 @@ object Link {
         return what
     }
 
+    /** How "Track now" stood in the last report built, so an end the parent has heard of is not said again. */
+    @Volatile private var sentFollow: JSONObject? = null
+
     /** Reports handed to the parent are cleared only after a reply that was verified and applied. */
-    internal fun commitReports(c: Context) { PowerLog.commit(c); IdleReaper.commit(c); io.github.durkimat.phoneguard.net.RadioDiary.commit(c); AppInstaller.commit(c); LocationReporter.commit(c) }
+    internal fun commitReports(c: Context) { Tracker.told(c, sentFollow); PowerLog.commit(c); IdleReaper.commit(c); io.github.durkimat.phoneguard.net.RadioDiary.commit(c); AppInstaller.commit(c); LocationReporter.commit(c) }
 
     internal fun payload(c: Context, cfgh: String): JSONObject {
         PowerLog.sample(c, "sync", force = true)
@@ -194,6 +198,8 @@ object Link {
             .put("lockdown", JSONObject().put("launcher", eff.lockdown.launcher).put("touch", eff.lockdown.touch)
                 .put("shade", eff.lockdown.shade).put("kiosk", eff.lockdown.kiosk).put("touchBlocked", TouchBlocker.isOn()).put("locked", Kiosk.locked(c)))
         val out = JSONObject().put("kind", "sync").put("cfgh", cfgh).put("state", state).put("apps", apps).put("power", PowerLog.pending(c)).put("reaped", IdleReaper.pending(c)).put("radios", io.github.durkimat.phoneguard.net.RadioDiary.pending(c)).put("appResults", AppInstaller.pending(c)).put("loc", LocationReporter.pending(c)).put("locTry", LocationReporter.pendingTries(c))
+        synchronized(this) { sentFollow = Tracker.report(c) }
+        sentFollow?.let { out.put("follow", it) }
         try {
             Usage.recent(c)?.let { usage ->
                 out.put("usage", usage)

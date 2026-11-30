@@ -23,6 +23,9 @@ h1{font-size:22px;font-weight:500;margin:8px 0 16px}h2{font-size:18px;font-weigh
 @media(max-width:40rem){.family-map{height:46vh}.family-cards{grid-template-columns:1fr;gap:8px}
 .fcard{border-top-width:1px;border-left:5px solid var(--c);display:grid;grid-template-columns:auto 1fr auto;column-gap:10px;align-items:center;padding:8px 10px}.fcard .fwho{display:contents}.fcard .fwho .face{grid-column:1;grid-row:1}.fcard .fwho strong{display:none}
 .fcard .fbody{grid-column:2;grid-row:1;min-width:0}.fcard .facts{grid-column:3;grid-row:1;margin:0;padding:0}.fcard .wide{display:none}.fcard .narrow{display:block;font-size:14px}.fcard .narrow-inline{display:inline}}
+.fstatus{display:flex;flex-direction:column;gap:3px;align-items:flex-start}.fstatus:empty{display:none}.ftag{border-radius:20px;padding:2px 12px;font-size:14px;font-weight:700;background:#f6e3b4;color:#4a3600}.ftag.tracking{background:#b3261e;color:#fff}
+.small{font-size:13px}.fchoose{width:100%}.pin.live .head .face{outline:3px solid #b3261e;outline-offset:3px}.fcard.live{border-color:#b3261e}
+@media(max-width:40rem){.fcard .fstatus{grid-column:1/-1}.fcard .facts{flex-direction:column;gap:6px}}
 button.swatch{width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;background:var(--c);border:3px solid var(--bg)}button.swatch.on{outline:3px solid var(--fg)}
 button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:8px;padding:8px 14px;min-height:44px;cursor:pointer}
 button.pri{background:var(--acc);color:var(--bg);border-color:var(--acc)}

@@ -129,6 +129,25 @@ const pU = JSON.parse(sU.body.p); assert.equal(pU.unchanged, true); assert.equal
 const sOld = await sync({ battery: 77, cfgVersion: 1 });
 assert.ok(JSON.parse(sOld.body.p).config); ok("an older phone version gets the full config");
 
+console.log("Track now");
+{ const follow = async (payload, { c = ++ctr, signWith = sign, tag = "follow:" } = {}) => { const n = crypto.randomBytes(12).toString("hex"), p = JSON.stringify(payload); const res = await api("POST", "/api/follow", { body: { v: 1, did: conf.did, ctr: c, n, p, s: signWith(`1|${conf.did}|${c}|${n}|${tag}${p}`) } }); if (res.status === 200) { assert.ok(verifyServer(info.serverKey, `1|${res.body.did}|${res.body.n}|${res.body.t}|${res.body.p}`, res.body.s)); res.p = JSON.parse(res.body.p); } return res; };
+  const full = async () => JSON.parse((await sync({ state: { battery: 70, version: "0.6.11" }, cfgh: "x" })).body.p);
+  const one = async () => (await api("GET", "/api/devices", { parent: true })).body[0];
+  assert.equal((await full()).follow, undefined); assert.equal((await one()).follow.state, "none");
+  assert.equal((await api("POST", `${D}/follow`, { body: { minutes: 15 } })).status, 401); assert.equal((await post("follow", { minutes: 999 })).status, 400); assert.equal((await post("follow/stop", {})).status, 400); ok("only a parent can ask, for a sensible time");
+  assert.equal((await post("follow", { minutes: 15 })).status, 200); assert.equal((await one()).follow.state, "waiting");
+  const s1 = await full(); assert.match(s1.follow.id, /^f[a-z0-9]{10}$/); assert.equal(s1.follow.mins, 15); ok("the request goes to the phone with its next check-in");
+  const t0 = Date.now();
+  const r1 = await follow({ follow: { id: s1.follow.id, state: "on", left: 900, ran: 0 }, loc: [[t0, 51.75, -0.34, 7, "gps", "track"]], battery: 66 });
+  assert.equal(r1.status, 200); assert.deepEqual(r1.p.follow, { id: s1.follow.id, mins: 15 }); assert.ok(Number.isInteger(r1.p.rev));
+  let d = await one(); assert.equal(d.follow.state, "tracking"); assert.equal(d.follow.trail.length, 1); assert.equal(d.location.fix[0], t0); assert.equal(d.location.expected, true); assert.equal(d.state.battery, 66);
+  assert.equal((await api("GET", `${D}/view`, { parent: true })).body.device.fix[0], t0); ok("a small signed update gives the parent page the position, trail and battery, and the history keeps it");
+  assert.equal((await follow({ follow: {} }, { c: 1 })).status, 409); assert.equal((await follow({ follow: {} }, { tag: "" })).status, 403); assert.equal((await follow({ follow: {} }, { signWith: (x) => sign(x + "!") })).status, 403); ok("a replayed or wrongly signed update is refused, and a check-in's signature will not do");
+  assert.equal((await post("follow/extend", { minutes: 15 })).status, 200); const r2 = await follow({ follow: { id: s1.follow.id, state: "on", left: 890, ran: 10 } }); assert.equal(r2.p.follow.mins, 30);
+  assert.equal((await post("follow/stop", {})).status, 200); const r3 = await follow({ follow: { id: s1.follow.id, state: "on", left: 1780, ran: 20 } }); assert.equal(r3.p.follow.stop, true); ok("extend and stop reach the phone with its next update");
+  const r4 = await follow({ follow: { id: s1.follow.id, state: "done", left: 0, ran: 30 } }); assert.equal(r4.p.follow, null); d = await one(); assert.equal(d.follow.state, "ended"); assert.equal(d.follow.trail, undefined); assert.equal((await full()).follow, undefined); ok("once the phone says it has stopped, nothing more is sent");
+  await post("follow", { minutes: 5 }); await post("follow/stop", {}); const c2 = await full(); assert.equal(c2.follow.stop, true); assert.equal((await one()).follow.state, "ended"); ok("a cancelled request is not started"); }
+
 console.log("Sealed credentials");
 const encKey = (await api("GET", `/api/devices/${conf.did}/enckey`, { parent: true })).body.encKey;
 assert.equal(encKey, encPubB64); ok("parent can fetch the phone's encryption key (separate from its signing key)");

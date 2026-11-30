@@ -323,7 +323,7 @@ export async function phoneScreen(ctx, did) {
     h("div", { class: "row" }, h("button", { class: "small", on: { click: () => { try { localStorage.setItem("pgTodoHidden", "1"); } catch { /* private mode */ } todoCard.remove(); } } }, "Hide this"))) : null;
 
   // ---- tabs: day-to-day first, set-up things behind their own tabs -------------------------------------------------------------
-  const whereCard = wantsLocation || fix ? locationCard({ view: v, expected: wantsLocation, every: locEvery, name: v.name }) : null;
+  const whereCard = locationCard({ api, did, view: v, expected: wantsLocation, every: locEvery, name: v.name });
   // ---- picture and colour on the family page (kept in the companion only: never sent to the phone) -------------------------
   const stBadge = status(), setBadge = (change, ok) => act("/badge", change, stBadge, ok).then(redraw, () => {});
   const picker = h("input", { type: "file", accept: "image/*", "aria-label": "Choose a picture", on: { change: async (e) => {

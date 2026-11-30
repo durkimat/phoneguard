@@ -5,6 +5,7 @@ import * as S from "./hub/schedule.js";
 import * as H from "./hub/hub.js";
 import * as LW from "./hub/location-watch.js";
 import * as BD from "./hub/badge.js";
+import * as FW from "./hub/follow.js";
 import * as PW from "./hub/power.js";
 import * as LT from "./hub/location-tries.js";
 import { parseRelease, parseReleaseJson, parseSha256Text, parseCompanionInfo } from "./hub/store.js";
@@ -51,6 +52,11 @@ export class Family extends DurableObject {
     this.sql.exec("INSERT OR REPLACE INTO meta VALUES (?, ?)", "badge:" + did, JSON.stringify(BD.clean(r ? JSON.parse(r.v) : {}, change)));
   }
   dropBadge(did) { this.sql.exec("DELETE FROM meta WHERE k=?", "badge:" + did); }
+
+  /** "Track now" for a phone (hub/follow.js): kept apart from its settings and history, so its frequent updates write very little. */
+  follow(did) { const r = this.sql.exec("SELECT v FROM meta WHERE k=?", "follow:" + did).toArray()[0]; return r ? JSON.parse(r.v) : null; }
+  setFollow(did, f) { this.sql.exec("INSERT OR REPLACE INTO meta VALUES (?, ?)", "follow:" + did, JSON.stringify(f)); }
+  dropExtras(did) { this.dropBadge(did); this.sql.exec("DELETE FROM meta WHERE k=?", "follow:" + did); }
 
   load(did) { const r = this.sql.exec("SELECT child, rt FROM hub WHERE did=?", did).toArray()[0]; return r ? { ch: JSON.parse(r.child), rt: JSON.parse(r.rt) } : null; }
   save(did, h) { this.sql.exec("INSERT OR REPLACE INTO hub VALUES (?,?,?)", did, JSON.stringify(h.ch), JSON.stringify(h.rt)); }
@@ -196,6 +202,23 @@ export class Family extends DurableObject {
       return json(await this.reply(did, n, { rev: now, changed: rev !== now }));
     }
 
+    // phone: the frequent, small update while it is being tracked: {v, did, ctr, n, p, s}, s over v|did|ctr|n|follow:p. p is
+    // { follow: {id, state, left, ran}, loc, locTry, battery }. The answer says whether to go on, for how long, or to stop.
+    if (path === "/follow" && m === "POST") {
+      const { n, p } = body;
+      if (typeof p !== "string" || p.length > 60_000) return json({ error: "rejected" }, 403);
+      const a = await this.signedBy(body, `follow:${p}`); if (a.res) return a.res; const d = a.d;
+      let sent; try { sent = JSON.parse(p); } catch { return json({ error: "bad payload" }, 400); }
+      if (!sent || typeof sent !== "object") return json({ error: "bad payload" }, 400);
+      const now = Date.now(), state = JSON.parse(d.state || "{}");
+      if (typeof sent.battery === "number") state.battery = sent.battery;
+      this.sql.exec("UPDATE devices SET last_seen=?, state=? WHERE did=?", now, JSON.stringify(state).slice(0, 4000), d.did);
+      this.storeFixes(d.did, sent.loc, now);
+      let following = this.follow(d.did);
+      if (following) { following = FW.receive(following, sent, now); this.setFollow(d.did, following); }
+      return json(await this.reply(d.did, n, { follow: FW.forPhone(following, now), rev: this.rev() }));
+    }
+
     // phone: signed sync {v, did, ctr, n, p, s}: counter must increase, signature must verify.
     // The payload is either the older lean state ({cfgVersion, mode, battery, ...}) or the full Home Assistant style report ({state, apps, usage, power, reaped, appResults, loc, labels, cfgh}).
     if (path === "/sync" && m === "POST") {
@@ -212,6 +235,8 @@ export class Family extends DurableObject {
       const backAfter = h.rt.last_seen ? now - h.rt.last_seen : 0;   // read before the report moves "last seen" on
       H.mergeSync(h.ch, h.rt, full ? payload : { state: payload }, now);
       if (full) this.storeFixes(did, payload.loc, now);
+      let following = this.follow(did);
+      if (following && full) { following = FW.receive(following, { ...payload, battery: payload.state.battery }, now); this.setFollow(did, following); FW.overlay(h.rt, following); }
       H.autoSpotify(h.ch, h.rt, this.options(), now);   // Spotify connected but the app missing: the phone fetches it through the store
       const row = this.refreshConfig(did, h, now), boost = H.activeBoost(h.rt, now), cmds = [];
       if (h.rt.release) { cmds.push({ type: "release" }); }
@@ -219,8 +244,9 @@ export class Family extends DurableObject {
       const unchanged = haveHash != null ? haveHash === row.hash : haveVersion != null && haveVersion >= row.version;
       LW.track(h.rt, row.cfg, S.resolveMode(row.cfg, boost, now), now, backAfter);
       h.rt.cfgh = row.hash; this.save(did, h);
-      const out = { configVersion: row.version, cfgh: row.hash, boost, cmds, rev: this.rev(), ...(unchanged ? { unchanged: true } : { config: row.cfg, cfg: row.cfg }) };
-      if (cmds.length) { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); this.dropBadge(did); }   // released: the phone is no longer ours
+      const ask = FW.forPhone(following, now);
+      const out = { configVersion: row.version, cfgh: row.hash, boost, cmds, rev: this.rev(), ...(ask ? { follow: ask } : {}), ...(unchanged ? { unchanged: true } : { config: row.cfg, cfg: row.cfg }) };
+      if (cmds.length) { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); this.dropExtras(did); }   // released: the phone is no longer ours
       return json(await this.reply(did, n, out));
     }
 
@@ -286,13 +312,15 @@ export class Family extends DurableObject {
       return json(this.sql.exec("SELECT d.did, d.model, d.app, d.last_seen, d.state, c.version FROM devices d JOIN config c USING (did)").toArray().map((r) => {
         const h = this.load(r.did); const b = h ? H.activeBoost(h.rt, now) : null;
         const cfg = h ? this.refreshConfig(r.did, h, now).cfg : null, mode = cfg ? S.resolveMode(cfg, b, now) : null;
-        const wanted = cfg ? LW.expected(cfg, mode) : null;
+        const following = this.follow(r.did), tracking = FW.forParent(following, now), live = tracking.state === "tracking" || tracking.state === "stopping";
+        if (h) FW.overlay(h.rt, following);
+        const wanted = live ? { every: 0 } : cfg ? LW.expected(cfg, mode) : null;   // being tracked, positions are expected whatever the mode says
         return {
           ...r, state: JSON.parse(r.state), name: h?.ch.name ?? r.model, mode_now: mode, mode_name: cfg?.modes?.[mode]?.name ?? mode, boost: b, override: h?.ch.override ?? null,
           location_alert: h ? LW.warning(h.rt, cfg, mode, now) : null,
           // what the family page maps and says: the newest position and the latest search
           location: h ? { fix: h.rt.fix ?? null, tries: (h.rt.locTries ?? []).slice(-1), expected: wanted !== null, every: wanted?.every ?? 15, sources: LT.cleanSources(h.rt.state?.locSources) } : null,
-          plugged: h ? Boolean(PW.summarize(h.rt.power ?? [], now)?.plugged) : false, badge: this.badge(r.did),
+          plugged: h ? Boolean(PW.summarize(h.rt.power ?? [], now)?.plugged) : false, badge: this.badge(r.did), follow: tracking,
         };
       }));
     }
@@ -311,7 +339,7 @@ export class Family extends DurableObject {
         const span = this.sql.exec("SELECT MIN(t) a, MAX(t) b, COUNT(*) n FROM fixes WHERE did=?", did).toArray()[0];
         return json({ points, thinned: step > 1, retention_days: this.historyDays(), stored: span.n, first: span.a, last: span.b });
       }
-      if (sub === "view" && m === "GET") { const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, quota: this.quota(did, now), active_at: this.activeAt?.get(did) ?? null, badge: this.badge(did) }); }
+      if (sub === "view" && m === "GET") { const following = this.follow(did); FW.overlay(h.rt, following); const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, quota: this.quota(did, now), active_at: this.activeAt?.get(did) ?? null, badge: this.badge(did), follow: FW.forParent(following, now) }); }
       if (m !== "POST") return json({ error: "not found" }, 404);
       const done = (extra = {}) => {
         this.save(did, h); const r = this.refreshConfig(did, h, now);
@@ -319,6 +347,11 @@ export class Family extends DurableObject {
         return json({ ok: true, version: r.version, ...extra });
       };
       try {
+        if (sub === "follow" || sub === "follow/extend" || sub === "follow/stop") {
+          const had = this.follow(did); FW.overlay(h.rt, had);   // keep what the last tracking found before its record is replaced
+          const next = sub === "follow" ? FW.ask(had, body.minutes, now, "f" + randomCode(10).toLowerCase()) : sub === "follow/extend" ? FW.extend(had, body.minutes, now) : FW.stop(had, now);
+          this.setFollow(did, next); return done({ follow: FW.forParent(next, now) });
+        }
         if (sub === "badge") { this.setBadge(did, body); return json({ ok: true, badge: this.badge(did) }); }
         if (sub === "child") { H.updateChild(h.ch, body.patch ?? {}, now, opts); return done(); }
         if (sub === "override") { H.setOverride(h.ch, body.mode, now, opts); return done(); }
@@ -344,7 +377,7 @@ export class Family extends DurableObject {
         if (sub === "calendar/remove") { H.removeCalendar(h.ch, String(body.id), now, opts); return done(); }
         if (sub === "track/clear") { this.sql.exec("DELETE FROM fixes WHERE did=?", did); return json({ ok: true }); }
         if (sub === "release") { h.rt.release = true; this.save(did, h); return json({ ok: true }); }
-        if (sub === "forget") { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); this.dropBadge(did); return json({ ok: true }); }
+        if (sub === "forget") { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); this.dropExtras(did); return json({ ok: true }); }
       } catch (e) { return json({ error: e.message }, 400); }
     }
     return json({ error: "not found" }, 404);

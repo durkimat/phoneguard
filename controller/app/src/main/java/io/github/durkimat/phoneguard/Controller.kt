@@ -76,9 +76,10 @@ object Controller {
         Enforcer.setGray(app, eff.gray); lap("gray")
         NoPopups.baseline(app); LockdownEnforcer.apply(app, eff.lockdown, Enforcer.launcherPackages(app)); lap("lockdown")
         // "Where to?" needs the phone's location switched on to find the way, but does not change what is reported to the parent (the mode's Location setting does)
-        val locationOn = eff.location != "off" || Engine.whereTo(cfg, now)
+        val locationOn = eff.location != "off" || Engine.whereTo(cfg, now) || Tracker.active(app)
         LocationLock.set(app, off = !locationOn); if (locationOn) LocationLock.require(app); lap("loclock")
         LocationReporter.apply(app, eff.location, eff.locEvery); lap("locrep")
+        Tracker.reconcile(app); lap("track") // "Track now" carries on after a restart, and ends on time
         // notifications: on or off for this mode, and the apps HA hides; run the current ones through the rules again when that changed
         val hide = cfg?.notesHide ?: emptySet()
         if (io.github.durkimat.phoneguard.notes.Notes.enabled != (eff.notes == "show") || io.github.durkimat.phoneguard.notes.Notes.extraHidden != hide) {

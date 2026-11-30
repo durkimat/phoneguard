@@ -77,4 +77,12 @@ class RadioPolicyTest {
         assertEquals(RadioWanted(false, true, true), RadioPolicy.decide(i(loc = true, inUse = true, off = 0, intent = RadioIntent(wifi = false)))) // which comes back at unlock
         assertEquals(RadioWanted(false, false, false), RadioPolicy.decide(i(loc = false))) // nothing to report: everything rests, as before
     }
+
+    @Test fun trackNowKeepsWifiAndDataOnEvenIfSwitchedOffAndTheyGoBackAfterwards() {
+        val off = RadioIntent(wifi = false, bt = false, data = false)
+        assertEquals(RadioWanted(true, false, true), RadioPolicy.decide(i(intent = off).copy(tracking = true))) // resting, mode reports nothing
+        assertEquals(RadioWanted(true, false, true), RadioPolicy.decide(i(inUse = true, off = 0, intent = off).copy(tracking = true)))
+        assertEquals(RadioWanted(false, false, false), RadioPolicy.decide(i(inUse = true, off = 0, intent = off))) // over: what the child had
+        assertEquals(RadioWanted(true, false, false), RadioPolicy.decide(i(data = false, intent = off).copy(tracking = true))) // no SIM: data is not touched
+    }
 }
