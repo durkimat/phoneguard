@@ -3,6 +3,7 @@
 import * as S from "./schedule.js";
 import * as PW from "./power.js";
 import * as RD from "./radios.js";
+import * as LW from "./location-watch.js";
 import { validPkg, isNewer } from "./store.js";
 
 // The one app store a parent can install from here. The address and checksum are pinned in this file: a caller can never choose them.
@@ -354,11 +355,13 @@ export function updateProgress(cmd, state) {
 
 export function view(ch, rt, options, latest, nowMs) {
   const cfg = S.buildConfig(ch, nowMs, options), b = activeBoost(rt, nowMs), known = new Set(ch.known ?? []);
+  const modeNow = S.resolveMode(cfg, b, nowMs);
+  LW.track(rt, cfg, modeNow, nowMs);
   return {
     name: ch.name, person: ch.person || ch.name, tz: ch.tz, base: ch.base, notify: ch.notify ?? "",
     modes: Object.fromEntries(Object.entries(ch.modes).map(([id, m]) => [id, S.modeWithDefaults(id, m)])),
     override: ch.override in ch.modes ? ch.override : null, week: ch.week, holiday: ch.holiday ?? null,
-    mode_now: S.resolveMode(cfg, b, nowMs), boost: b, now: nowMs,
+    mode_now: modeNow, boost: b, now: nowMs, location_alert: LW.warning(rt, cfg, modeNow, nowMs),
     restrictions: ch.restrictions ?? null, whatsapp: S.whatsappWithDefaults(ch), wa_setup: ch.wa_setup ?? null, auto_update: ch.auto_update ?? null, radio_stations: ch.radio_stations ?? [], pinned: ch.pinned ?? [], look: ch.look ?? {}, alarm_volume: ch.alarm_volume ?? null, time_local: Boolean(ch.time_local),
     notes_hide: ch.notes_hide ?? [], keep_running: ch.keep_running ?? S.DEFAULT_KEEP_RUNNING, idle_dry_run: Boolean(ch.idle_dry_run), location: ch.location ?? null,
     options: { ...(options ?? {}) },

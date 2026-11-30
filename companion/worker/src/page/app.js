@@ -2,7 +2,7 @@
 import { qrSvg } from "/qr.js";
 import { enrolPayload } from "/enrol.js";
 import { exchangeCode, storeRefreshToken } from "/spotify.js";
-import { h, ago, left, cmpVer, section } from "/ui.js";
+import { h, ago, left, cmpVer, section, locationWarning } from "/ui.js";
 import { supported, signInWithPasskey, addPasskey, addWithInvite } from "/passkey.js";
 import { phoneScreen } from "/phone.js";
 import { trackScreen } from "/track-view.js";
@@ -132,6 +132,7 @@ function phonesView(list) {
   if (!list.length) return h("div", {});
   return h("div", {}, h("h2", {}, "Phones"), list.map((d) => h("div", { class: "card" }, h("div", {}, h("strong", {}, d.name ?? d.model ?? "Phone")),
     h("p", { class: "mut" }, d.mode_now ? `Now ${d.mode_now}` : "", d.override ? " (forced)" : "", d.boost ? ` · boost ${left(d.boost.until)} left` : "", ` · seen ${ago(d.last_seen)}`, d.state?.battery != null ? ` · battery ${d.state.battery}%` : ""),
+    d.location_alert ? h("p", { class: "alert" }, h("strong", {}, "Location is not arriving. "), locationWarning(d.location_alert, d.state?.version)) : null,
     h("button", { on: { click: () => open(d.did) } }, "Open"))));
 }
 

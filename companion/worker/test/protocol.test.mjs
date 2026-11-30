@@ -87,6 +87,7 @@ const p2 = JSON.parse(s2.body.p); assert.equal(p2.configVersion, 2); assert.equa
 assert.deepEqual(p2.cmds, []); assert.equal(p2.boost, null); ok("sync reply carries boost (none) and commands (none)");
 const devs = (await api("GET", "/api/devices", { parent: true })).body;
 assert.equal(devs[0].state.battery, 80); assert.ok(devs[0].last_seen > 0); assert.equal(devs[0].override, "school"); assert.equal(devs[0].mode_now, "school"); ok("parent sees last-seen, reported state, override and the mode now");
+assert.equal(devs[0].location_alert, null); assert.equal((await api("GET", `${D}/view`, { parent: true })).body.location_alert, null); ok("both parent reads carry the location warning (none while nothing is overdue)");
 assert.equal((await post("override", { mode: "nonsense" })).status, 400); assert.equal((await post("override", { mode: "auto" })).status, 200); ok("an unknown mode is refused; 'auto' returns to the timetable");
 
 const b1 = await post("boost", { mode: "day", minutes: 15 }); assert.equal(b1.status, 200); assert.equal(b1.body.boost.mode, "day");

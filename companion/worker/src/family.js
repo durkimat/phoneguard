@@ -3,6 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import * as S from "./hub/schedule.js";
 import * as H from "./hub/hub.js";
+import * as LW from "./hub/location-watch.js";
 import { parseRelease, parseReleaseJson, parseSha256Text, parseCompanionInfo } from "./hub/store.js";
 import { migrate } from "./migrations.js";
 import { DAILY_CAP, MODES as VOICE_MODES } from "./voice.js";
@@ -193,6 +194,7 @@ export class Family extends DurableObject {
       const now = Date.now(), full = payload.state && typeof payload.state === "object", state = full ? payload.state : payload;
       this.sql.exec("UPDATE devices SET ctr=?, last_seen=?, state=? WHERE did=?", ctr, now, JSON.stringify(state).slice(0, 4000), did);
       const h = this.load(did) ?? { ch: S.defaultChild(d.model || "Phone"), rt: H.newRuntime() };
+      const backAfter = h.rt.last_seen ? now - h.rt.last_seen : 0;   // read before the report moves "last seen" on
       H.mergeSync(h.ch, h.rt, full ? payload : { state: payload }, now);
       if (full) this.storeFixes(did, payload.loc, now);
       H.autoSpotify(h.ch, h.rt, this.options(), now);   // Spotify connected but the app missing: the phone fetches it through the store
@@ -200,6 +202,7 @@ export class Family extends DurableObject {
       if (h.rt.release) { cmds.push({ type: "release" }); }
       const haveHash = typeof payload.cfgh === "string" ? payload.cfgh : null, haveVersion = Number.isInteger(state.cfgVersion) ? state.cfgVersion : null;
       const unchanged = haveHash != null ? haveHash === row.hash : haveVersion != null && haveVersion >= row.version;
+      LW.track(h.rt, row.cfg, S.resolveMode(row.cfg, boost, now), now, backAfter);
       h.rt.cfgh = row.hash; this.save(did, h);
       const out = { configVersion: row.version, cfgh: row.hash, boost, cmds, rev: this.rev(), ...(unchanged ? { unchanged: true } : { config: row.cfg, cfg: row.cfg }) };
       if (cmds.length) { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); }   // released: the phone is no longer ours
@@ -267,7 +270,8 @@ export class Family extends DurableObject {
       const now = Date.now();
       return json(this.sql.exec("SELECT d.did, d.model, d.app, d.last_seen, d.state, c.version FROM devices d JOIN config c USING (did)").toArray().map((r) => {
         const h = this.load(r.did); const b = h ? H.activeBoost(h.rt, now) : null;
-        return { ...r, state: JSON.parse(r.state), name: h?.ch.name ?? r.model, mode_now: h ? S.resolveMode(this.refreshConfig(r.did, h, now).cfg, b, now) : null, boost: b, override: h?.ch.override ?? null };
+        const cfg = h ? this.refreshConfig(r.did, h, now).cfg : null, mode = cfg ? S.resolveMode(cfg, b, now) : null;
+        return { ...r, state: JSON.parse(r.state), name: h?.ch.name ?? r.model, mode_now: mode, boost: b, override: h?.ch.override ?? null, location_alert: h ? LW.warning(h.rt, cfg, mode, now) : null };
       }));
     }
     const dm = path.match(/^\/devices\/([a-z0-9]+)(?:\/(.+))?$/);
@@ -287,7 +291,11 @@ export class Family extends DurableObject {
       }
       if (sub === "view" && m === "GET") { const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, quota: this.quota(did, now), active_at: this.activeAt?.get(did) ?? null }); }
       if (m !== "POST") return json({ error: "not found" }, 404);
-      const done = (extra = {}) => { this.save(did, h); const r = this.refreshConfig(did, h, now); return json({ ok: true, version: r.version, ...extra }); };
+      const done = (extra = {}) => {
+        this.save(did, h); const r = this.refreshConfig(did, h, now);
+        LW.track(h.rt, r.cfg, S.resolveMode(r.cfg, H.activeBoost(h.rt, now), now), now); this.save(did, h);   // a change that switches location on or off starts or ends the wait for positions
+        return json({ ok: true, version: r.version, ...extra });
+      };
       try {
         if (sub === "child") { H.updateChild(h.ch, body.patch ?? {}, now, opts); return done(); }
         if (sub === "override") { H.setOverride(h.ch, body.mode, now, opts); return done(); }

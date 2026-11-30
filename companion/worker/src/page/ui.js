@@ -27,6 +27,16 @@ export const check = (on, onchange, attrs = {}) => h("input", { type: "checkbox"
 /** Compares x.y.z version strings: negative if a is older than b, 0 if equal, positive if newer. */
 export const cmpVer = (a, b) => { const p = (v) => String(v ?? "0").replace(/^v/, "").split(".").map((n) => parseInt(n, 10) || 0); const x = p(a), y = p(b); for (let i = 0; i < Math.max(x.length, y.length, 3); i++) { const d = (x[i] ?? 0) - (y[i] ?? 0); if (d) return d; } return 0; };
 
+// The words for a missing-location warning (hub/location-watch.js decides when there is one). [version] is the phone app's, if known.
+export function locationWarning(a, version = "", modeName = a.name ?? a.mode) {
+  const last = a.last_fix ? `The last location arrived ${ago(a.last_fix)}` : "No location has ever arrived";
+  if (a.kind === "silent") return `${last}, and the phone ${a.last_seen ? `last checked in ${ago(a.last_seen)}` : "has not checked in"}. It may be switched off, out of battery or without a connection.`;
+  const asks = `${modeName} mode asks for one ${a.every ? `every ${a.every} minutes` : "all the time (live)"}`;
+  const todo = version && cmpVer(version, "0.6.5") < 0 ? "Update the phone app: before 0.6.5, location reports could stop for good after a restart."
+    : `Try restarting the phone.${a.accuracy === "gps" ? " GPS may also fail to find a position indoors." : ""}`;
+  return `${last}, although the phone is still checking in (${ago(a.last_seen)}). ${asks}. ${todo}`;
+}
+
 // What the "Updates and removals" section says about versions. [newest] is what GitHub said at the last check, which may be hours
 // old (it is asked again after 10 minutes, when the page is opened) and so may even be OLDER than what is running.
 export function companionLine(mine, newest, checked) {

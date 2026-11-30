@@ -1,6 +1,6 @@
 // One phone's screen: what is happening now, the controls, the timetable, apps and modes, settings, Spotify, reports and phone management.
 // Every control calls one Worker endpoint and then redraws from the server's answer, so what is shown is always what the phone will be told.
-import { h, ago, hm, toMin, left, status, section, field, select, check, companionLine, phoneAppLine } from "/ui.js";
+import { h, ago, hm, toMin, left, status, section, field, select, check, companionLine, phoneAppLine, locationWarning } from "/ui.js";
 import { checkPattern } from "/timetable.js";
 import { LOOK } from "/look-options.js";
 import { makePkce, authorizeUrl, redirectUri } from "/spotify.js";
@@ -55,17 +55,19 @@ export async function phoneScreen(ctx, did) {
   const todaySec = Object.values(v.usage?.[todayKey] ?? {}).reduce((x, y) => x + y, 0);
   const tile = (label, value, sub, cls = "") => h("div", { class: "tile" }, h("div", { class: "mut" }, label), h("div", { class: "tv " + cls }, value), sub ? h("div", { class: "mut" }, sub) : null);
   const mapLink = (f) => h("a", { href: `https://www.openstreetmap.org/?mlat=${f[1]}&mlon=${f[2]}#map=16/${f[1]}/${f[2]}`, target: "_blank", rel: "noopener noreferrer" }, "Open the map");
+  const late = v.location_alert ?? null;
   const tiles = h("div", { class: "tiles" },
     tile("Now", mname(v.mode_now), v.override ? "forced, ignoring the timetable" : v.boost ? `boost for ${left(v.boost.until)} more` : "following the timetable", v.override ? "bad" : v.boost ? "ok" : ""),
     tile("Battery", st0.battery != null ? `${st0.battery}%` : "unknown", pw.plugged ? "charging" : pw.hours_left ? `about ${pw.hours_left} h left` : "", st0.battery != null && st0.battery <= 15 && !pw.plugged ? "bad" : ""),
     tile("Last seen", v.active_at && Date.now() - v.active_at < 150_000 ? "in use now" : ago(v.device.last_seen), v.device.version ? `Phone Guard ${v.device.version}${st0.owner === false ? ", not managed" : ""}` : ""),
-    h("div", { class: "tile" }, h("div", { class: "mut" }, "Location"), h("div", { class: "tv" }, fix ? ago(fix[0]) : "Not shared"), h("div", { class: "mut" }, fix ? ["within ", Math.round(fix[3]), " m. ", mapLink(fix)] : "Switch on in Mode settings, Location")),
+    h("div", { class: "tile" }, h("div", { class: "mut" }, "Location"), h("div", { class: "tv " + (late ? "bad" : "") }, fix ? ago(fix[0]) : late ? "None yet" : "Not shared"), h("div", { class: "mut" }, fix ? ["within ", Math.round(fix[3]), " m. ", mapLink(fix)] : late ? "Expected: see the warning above" : "Switch on in Mode settings, Location")),
     st0.data?.allowance > 0 ? tile("Mobile data", `${dataLeft(st0.data)} left`, `${dataGb(st0.data.used)} of ${dataGb(st0.data.allowance)} used`, st0.data.used >= st0.data.allowance * 0.9 ? "bad" : "") : null,
     v.quota && (v.quota.voice.used || v.quota.geo.used || v.quota.tile.used) ? tile("Voice and maps today", `${v.quota.voice.used} of ${v.quota.voice.cap} voice`, `${v.quota.geo.used} of ${v.quota.geo.cap} searches and journeys, ${v.quota.tile.used} of ${v.quota.tile.cap} map pictures. Resets at 00:00 UTC.`, ["voice", "geo", "tile"].some((k) => v.quota[k].used >= v.quota[k].cap * 0.9) ? "bad" : "") : null,
     tile("Screen time today", todaySec ? hmin(todaySec) : "none yet", "as reported by the phone"),
     tile("WhatsApp", st0.wa?.linked ? "Linked" : "Not linked", st0.wa?.linked ? "" : "Set up in the Services tab"));
   const header = h("div", {},
     h("div", { class: "row topbar" }, !ctx.single ? h("button", { on: { click: back } }, "All phones") : null, h("h2", { style: "margin:0;flex:1" }, v.name), h("button", { on: { click: () => ctx.add?.() } }, "Add a phone"), h("a", { href: "/guide", class: "mut" }, "Guide")),
+    late ? h("p", { class: "alert", role: "status" }, h("strong", {}, "Location is not arriving. "), locationWarning(late, v.device.version, mname(late.mode))) : null,   // above the tiles: on a narrow screen it would otherwise be out of sight
     tiles);
 
   // ---- right now: override, boost, holiday -------------------------------------------------------------------------------
