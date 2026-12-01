@@ -1,0 +1,36 @@
+# repo: device/phh/treble
+# Phone Guard: leave out TrebleDroid's remote support (adb on the network and a tunnel to an outside server, switched on by one property)
+# and its system updater. Phone Guard images are updated by building and flashing them.
+diff --git a/base.mk b/base.mk
+index 43e261b..db2d94e 100644
+--- a/base.mk
++++ b/base.mk
+@@ -177,7 +177,6 @@ PRODUCT_PACKAGES += \
+ 
+ PRODUCT_COPY_FILES += \
+ 	device/phh/treble/phh-securize.sh:system/bin/phh-securize.sh \
+-	device/phh/treble/files/ota.sh:system/bin/ota.sh \
+ 
+ PRODUCT_COPY_FILES += \
+ 	device/phh/treble/remove-telephony.sh:system/bin/remove-telephony.sh \
+@@ -196,12 +195,6 @@ PRODUCT_PACKAGES += \
+ PRODUCT_COPY_FILES += \
+ 	device/phh/treble/privapp-permissions-me.phh.treble.app.xml:system/etc/permissions/privapp-permissions-me.phh.treble.app.xml
+ 
+-# Remote debugging
+-PRODUCT_COPY_FILES += \
+-	device/phh/treble/remote/dbclient:system/bin/dbclient \
+-	device/phh/treble/remote/phh-remotectl.rc:system/etc/init/phh-remotectl.rc \
+-	device/phh/treble/remote/phh-remotectl.sh:system/bin/phh-remotectl.sh \
+-
+ PRODUCT_PACKAGES += \
+ 	android.hardware.biometrics.fingerprint@2.1-service.oppo.compat \
+ 	android.hardware.biometrics.fingerprint@2.1-service.oplus.compat \
+@@ -233,7 +226,6 @@ PRODUCT_COPY_FILES += \
+ 	device/phh/treble/proprietary-files/gome/fs16xx_01s_right.preset:system/phh/gome/fs16xx_01s_right.preset \
+ 	device/phh/treble/proprietary-files/umidigi/fs16xx_01s_mono.preset:system/phh/umidigi/fs16xx_01s_mono.preset
+ 
+-PRODUCT_PACKAGES += phh-ota
+ 
+ PRODUCT_PACKAGES += \
+     xiaomi-touch

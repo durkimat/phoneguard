@@ -1,0 +1,16 @@
+# repo: vendor/lineage
+# Phone Guard: Android's green location pop-up and dot draw over Phone Guard's own top bar, which has its own location pin.
+# SimpleDeviceConfig writes this flag at every boot, so it has to be set here.
+diff --git a/overlay/common/packages/apps/SimpleDeviceConfig/res/values/config.xml b/overlay/common/packages/apps/SimpleDeviceConfig/res/values/config.xml
+index 27c587ae..014f434f 100644
+--- a/overlay/common/packages/apps/SimpleDeviceConfig/res/values/config.xml
++++ b/overlay/common/packages/apps/SimpleDeviceConfig/res/values/config.xml
+@@ -22,7 +22,7 @@
+         -->
+ 
+         <!-- Use new privacy indicators for location -->
+-        <item>privacy/location_indicators_enabled=true</item>
++        <item>privacy/location_indicators_enabled=false</item>
+         <!-- Allow users to disable location indicators in Developer Options -->
+         <item>privacy/location_indicator_settings_enabled=true</item>
+ 

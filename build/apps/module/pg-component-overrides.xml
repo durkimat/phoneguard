@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Parts of the TrebleDroid app that Phone Guard does not use, switched off in the image. The app itself stays for its other startup work.
+     Calls take their MediaTek setting from Phone Guard's own overlay (build/overlay). Off: its settings screens, its system updater screen,
+     its command service and its sensor test screen. -->
+<config>
+    <component-override package="me.phh.treble.app">
+        <component class="me.phh.treble.app.SettingsActivity" enabled="false"/>
+        <component class="me.phh.treble.app.TopLevelSettingsActivity" enabled="false"/>
+        <component class="me.phh.treble.app.UpdaterActivity" enabled="false"/>
+        <component class="me.phh.treble.app.REPL" enabled="false"/>
+        <component class="me.phh.treble.app.DebugSensors" enabled="false"/>
+    </component-override>
+</config>

@@ -40,6 +40,19 @@ The same script could run on a rented Linux VM: about 32 vCPU, 64 to 128 GB RAM,
 
 **Pin it.** Today only TrebleDroid's patch zip is pinned (tag `android_14.0.0_r17`); `lineage-21.0` and the TrebleDroid projects (`android-14.0`, `pie`, `master`) follow their branch tips, and our patches apply by context, so they **break when upstream moves** (we saw this when a direct edit shifted context). Added today: [`build/pinned-manifest.xml`](../build/pinned-manifest.xml), a full `repo` manifest of all 1,437 projects at the exact upstream commits our tree was synced to (22 projects carry local TrebleDroid patch commits, so their pin is the upstream commit underneath, and the patches are re-applied by `apply-patches.sh`). It is generated from our working tree and **not yet tested by a fresh sync**: the next step is `repo init -m` with it on a clean machine and a build.
 
+## Updating the image: rebuild of 2026-12-01 (security level 2026-11-01)
+Done once on our build container, flashed with `flash-system-only.sh` (data kept). What it needed, in order:
+1. **Keep a way back:** copy the current `system.img` somewhere safe first (`/out` is overwritten) and save every local change in the source tree.
+   Going back to an older security level may make the phone's data unreadable, so a way back may mean a wipe. This was not tried.
+2. **Reset the patched projects** to published code (all edits were reproducible from `build/patches`), then `repo sync -d` before `build.sh sync`.
+3. **Moved projects:** where LineageOS replaced an AOSP project with its own copy, `repo sync` fails with "hooks is different". Moving the old
+   `.repo/projects/<path>.git` and the checkout aside fixes it.
+4. **Renamed branches:** TrebleDroid's `master` and `pie` became `main`; those two projects are now locked to a commit in `build/local_manifests`.
+5. Check that the same TrebleDroid patches apply and are rejected as in the last build, and that every patch of ours applies.
+6. After building, run `build/tools/check-image.sh <security level>` and compare the file list with the previous image.
+`build/pinned-manifest.xml` records the published revisions used. What this image leaves out or switches off is in patches 0022 to 0024 and
+`build/apps/module/pg-component-overrides.xml`.
+
 ## What would make this real, in order
 
 1. A clean-machine run of the pinned sync and build (also proves the reject fixes are reproducible, or captures them as patches).

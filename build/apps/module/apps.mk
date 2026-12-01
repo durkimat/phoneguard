@@ -23,3 +23,6 @@ PRODUCT_COPY_FILES += \
 
 # Faster SurfaceFlinger start (boot animation earlier): see pg-sf.rc.
 PRODUCT_COPY_FILES += vendor/phoneguard/apps/pg-sf.rc:system/etc/init/pg-sf.rc
+
+# TrebleDroid app: unused screens and its command service switched off.
+PRODUCT_COPY_FILES += vendor/phoneguard/apps/pg-component-overrides.xml:system/etc/sysconfig/pg-component-overrides.xml
