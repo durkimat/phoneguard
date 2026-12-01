@@ -7,7 +7,7 @@ const T = Date.UTC(2026, 10, 30, 19, 0), MIN = 60_000;
 const dev = (o = {}) => ({ did: "d1", name: "Sam", model: "J36", last_seen: T - 4 * MIN, state: { battery: 64 }, plugged: false, mode_name: "Day", override: "day", badge: { colour: BD.COLOURS[0] },
   location: { fix: [T - 4 * MIN, 51.75, -0.34, 8, "gps", "day"], tries: [], expected: true, every: 15 }, ...o });
 
-let c = cardFor(dev(), T); assert.equal(c.short, "8 m · 4 min ago"); assert.equal(c.line, "Within 8 m · GPS · taken 4 min ago"); assert.deepEqual(c.marker, { lat: 51.75, lon: -0.34, acc: 8, old: false, live: false, label: "Sam" }); assert.deepEqual([c.live, c.trail, c.follow.state], [false, [], "none"]);
+let c = cardFor(dev(), T); assert.equal(c.short, "8 m · 4 min ago"); assert.equal(c.line, "Phone's estimate: about 8 m · GPS · taken 4 min ago"); assert.deepEqual(c.marker, { lat: 51.75, lon: -0.34, acc: 8, old: false, live: false, label: "Sam" }); assert.deepEqual([c.live, c.trail, c.follow.state], [false, [], "none"]);
 assert.equal(c.battery, "Battery 64%"); assert.equal(c.mode, "Day (forced)"); assert.equal(c.checked, "Checked in 4 min ago"); assert.equal(c.low, false); ok("a phone with a good position");
 c = cardFor(dev({ location: { fix: [T - 6 * MIN, 51.75, -0.34, 600, "network"], tries: [], expected: true, every: 15 }, state: { battery: 18 }, override: null }), T);
 assert.equal(c.short, "About 600 m · 6 min ago"); assert.equal(c.low, true); assert.equal(c.mode, "Day"); assert.equal(cardFor(dev({ state: { battery: 10 }, plugged: true }), T).low, false); ok("approximate, and a low battery unless it is charging");

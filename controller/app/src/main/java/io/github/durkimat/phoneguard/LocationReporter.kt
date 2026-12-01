@@ -20,6 +20,7 @@ import io.github.durkimat.phoneguard.core.CheckWindow
 import io.github.durkimat.phoneguard.core.Engine
 import io.github.durkimat.phoneguard.core.LocationPick
 import io.github.durkimat.phoneguard.core.LocationPlan
+import io.github.durkimat.phoneguard.core.Settle
 import io.github.durkimat.phoneguard.net.RadioManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -162,6 +163,11 @@ object LocationReporter {
         var states: Map<String, String> = emptyMap()
         var sky: LocationPick.Sky? = null
         var over = false
+        // a GPS search waits for its positions to settle (Settle): the good ones, and the first of them with when it arrived
+        val good = ArrayList<LocationPick.Fix>()
+        var first: LocationPick.Fix? = null
+        var firstAt = 0L
+        var agreed = false
         val listeners = ArrayList<LocationListener>()
         var satellites: GnssStatus.Callback? = null
         var timeout: Runnable? = null
@@ -176,7 +182,7 @@ object LocationReporter {
                     satellites?.let { try { lm.unregisterGnssStatusCallback(it) } catch (_: Exception) { } }
                     val allowed = permitted(c, mode)
                     val switchedOn = try { lm.isLocationEnabled } catch (_: Exception) { false }
-                    val fresh = LocationPick.bestFresh(got)
+                    val fresh = Settle.choose(good) ?: LocationPick.bestFresh(got)
                     // nothing new: the newest Android has kept, from the sources this mode may use
                     val old = if (fresh != null || !allowed || !switchedOn) null else LocationPick.newestOld(LocationPick.sources(mode).mapNotNull { n ->
                         try { providerName(n)?.let { lm.getLastKnownLocation(it) }?.let { fixOf(n, it) } } catch (_: Exception) { null }
@@ -188,6 +194,11 @@ object LocationReporter {
                     if (fresh == null) note.put("why", why)
                     if (best != null) note.put("prov", best.provider).put("acc", Math.round(best.acc)).put("taken", best.takenAt)
                     sky?.let { addSky(note, it) }
+                    // how the wait went, so that it can be judged: the first good position against the one sent
+                    val one = first
+                    val waited = if (one == null) 0L else (SystemClock.elapsedRealtime() - firstAt + 500) / 1000
+                    if (one != null && fresh != null) note.put("settled", agreed)
+                        .put("first", JSONObject().put("acc", Math.round(one.acc)).put("apart", Math.round(Settle.apart(one, fresh))).put("wait", waited))
                     note.put("src", JSONObject().also { o -> sources(lm, LocationPick.GPS).forEach { (k, v) -> o.put(k, v) } })
                     if (best != null) record(c, best, mode)
                     recordTry(c, note)
@@ -195,7 +206,8 @@ object LocationReporter {
                         fresh != null -> "new position from ${fresh.provider}, within ${Math.round(fresh.acc)} m"
                         old != null -> "nothing new ($why); sending the last known position, ${(System.currentTimeMillis() - old.takenAt) / 60_000} min old"
                         else -> "no position ($why)"
-                    } + (sky?.let { ", satellites listed ${it.listed}, with a signal ${it.heard} (strongest ${it.strongest} dB-Hz), used ${it.used}" } ?: ""))
+                    } + (if (one != null && fresh != null) ", ${if (agreed) "settled" else "not settled"} $waited s after the first (it claimed ${Math.round(one.acc)} m and was ${Math.round(Settle.apart(one, fresh))} m from this one)" else "") +
+                        (sky?.let { ", satellites listed ${it.listed}, with a signal ${it.heard} (strongest ${it.strongest} dB-Hz), used ${it.used}" } ?: ""))
                 } catch (e: Exception) { Log.log(c, "location: finishing failed ${e.javaClass.simpleName} ${e.message}") }
                 finally { done() }
             }
@@ -215,7 +227,16 @@ object LocationReporter {
                     val listener = LocationListener { loc ->
                         if (!over) {
                             val f = fixOf(name, loc)
-                            if (LocationPick.isFresh(f, started)) { got.add(f); if (LocationPick.enough(mode, f)) finish(null) }
+                            if (LocationPick.isFresh(f, started)) {
+                                got.add(f)
+                                if (mode != LocationPick.GPS) { if (LocationPick.enough(mode, f)) finish(null) }
+                                else if (LocationPick.enough(mode, f)) {
+                                    val now = SystemClock.elapsedRealtime()
+                                    if (first == null) { first = f; firstAt = now }
+                                    good.add(f)
+                                    if (Settle.settled(good, now - firstAt)) { agreed = true; finish(null) }
+                                }
+                            }
                         }
                     }
                     try {

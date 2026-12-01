@@ -4,9 +4,25 @@ Agreed with the owner on 2026-11-30, after reports had stopped without anything 
 
 ## What the parent's choice means
 - **GPS** is "the best available, GPS preferred": every source the phone has is asked (GPS, Android's combined source, network). A search lasts 90 s and
-  stops early for a GPS position, or any within 30 m. **Low accuracy** never asks GPS and searches for 30 s. **Off** reports nothing.
+  waits for GPS to settle (below; until app 0.6.13 it stopped at the first GPS position, or any within 30 m). **Low accuracy** never asks GPS, searches
+  for 30 s and takes the first answer. **Off** reports nothing.
 - "Where to?" keeps the phone's location switch on for finding the way. It does not change what is reported (until companion 0.10.0 it forced GPS).
 - The best new position wins (GPS's own, else the smallest circle). With nothing new, the newest one Android had kept is sent, **with the time it was taken**.
+
+## Letting GPS settle (app 0.6.13, companion 0.13.0)
+Agreed 2026-12-01. First positions on the J36 were seen 40 to 80 m out while claiming about 10 m; Track now settled onto the right spot, and ordinary
+reports soon afterwards were right too. That points to sending too early, but does not prove it: the receiver having just collected satellite data may
+explain the later ones. Rules in `core/Settle.kt`, starting values to be judged from the record: from the first good position (GPS, the combined
+source, or any within 30 m) listen at least 20 s; stop when the positions of the last 8 s (at 4 or more different seconds, over 5 s or more) lie within
+the newest one's claimed accuracy (held between 10 and 30 m) and the claim is no longer improving (by more than 2 m and 15%). The 90 s limit still ends
+the search. **What is sent comes only from the last 8 s**, so an early position claiming too much is never chosen. Each report carries `settled` and
+`first: {acc, apart, wait}` (the first good position's claim, its distance from the one sent, and the seconds between); the companion shows them, with
+the last few under "How recent GPS searches settled". `apart` compares two readings, not the true place. Positions can agree and still be wrong.
+A moving phone will usually run to the limit. Cost: GPS on for at least 20 s longer in each report; not measured on the J36.
+Track now, Live reports and low accuracy are unchanged.
+
+**Android's "combined source"** on this build only picks between a GPS and a network position (`FusedLocationProvider` in frameworks/base: the newer by
+more than 11 s, else the smaller claim). With no network source it is GPS passed on, and the companion says so. Accuracy is worded as the phone's estimate.
 
 ## Every search is reported
 `locTry` in the sync: `{t, r: fresh|old|none, mode, why: timeout|off|permission|no_source|error, secs, prov, acc, taken, seen, used, src}`; `seen` and `used`

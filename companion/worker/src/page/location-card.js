@@ -1,7 +1,7 @@
 // Where the phone is, on its page: what happened in words, and the newest position on a map with a circle as big as its uncertainty.
 import { TILE_URL, TILE_OPTIONS } from "/map-tiles.js";
 import { h } from "/ui.js";
-import { describe, sourcesLine, metres } from "/location-text.js";
+import { describe, sourcesLine, settleLine, metres } from "/location-text.js";
 import { followControls } from "/follow-controls.js";
 
 /** The position drawn on a Leaflet map: a dot, and the circle the phone is somewhere inside. */
@@ -19,6 +19,16 @@ export function locationCard({ api, did, view, expected, every, name }) {
   const words = h("div", {}), mapDiv = h("div", { class: "where-map", role: "img" }), foot = h("div", {}), track = h("div", {});
   box.append(h("strong", {}, `Where ${name} is`), words, track, mapDiv, foot);
 
+  // the recent GPS searches side by side, to judge whether waiting helps; it stays open across redraws
+  let waitsOpen = false;
+  function waits(tries) {
+    const rows = tries.filter((x) => x.first).slice(-8).reverse();
+    if (!rows.length) return null;
+    const at = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    return h("details", { open: waitsOpen || null, on: { toggle: (e) => (waitsOpen = e.target.open) } }, h("summary", { class: "mut" }, "How recent GPS searches settled"),
+      ...rows.map((x) => h("p", { class: "mut" }, `${at(x.t)}: sent with phone's estimate ${metres(x.acc ?? 0)}. ${settleLine(x)}`)));
+  }
+
   const changed = async () => { try { current = await api(`/devices/${did}/view`); } catch { /* the next look may work */ } draw(); };
   function draw() {
     const fix = current.device.fix, tries = current.device.tries ?? [], follow = current.follow ?? { state: "none" };
@@ -30,10 +40,10 @@ export function locationCard({ api, did, view, expected, every, name }) {
     const sources = sourcesLine(tries[tries.length - 1]?.src ?? current.device.sources);
     foot.replaceChildren(...[fix ? h("p", { class: "mut" }, "The circle is the location source's own estimate of how accurate it is: the phone is often inside it, but can be outside, sometimes well outside. A bigger circle means less certainty. Map pictures come from OpenStreetMap. ",
       h("a", { href: `https://www.openstreetmap.org/?mlat=${fix[1]}&mlon=${fix[2]}#map=16/${fix[1]}/${fix[2]}`, target: "_blank", rel: "noopener noreferrer" }, "Open in OpenStreetMap")) : null,
-      sources ? h("p", { class: "mut" }, sources) : null].filter(Boolean));
+      sources ? h("p", { class: "mut" }, sources) : null, waits(tries)].filter(Boolean));
     mapDiv.hidden = !fix;
     if (!fix) return;
-    mapDiv.setAttribute("aria-label", `Map: ${name} was within ${metres(fix[3])} of the marked spot`);
+    mapDiv.setAttribute("aria-label", `Map: the marked spot is where ${name} was found, with the phone's estimate of about ${metres(fix[3])}`);
     import("/map.js").then((m) => requestAnimationFrame(() => {
       if (!mapDiv.isConnected) return;   // the page was redrawn meanwhile, or another tab is showing
       L = m.default;
