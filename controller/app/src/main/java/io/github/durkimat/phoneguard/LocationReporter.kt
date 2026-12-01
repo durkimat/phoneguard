@@ -299,7 +299,7 @@ object LocationReporter {
         val now = System.currentTimeMillis()
         if (!LocationPick.isFresh(fix, now - 60_000L)) return
         if (fix.provider == LocationPick.GPS) lastLiveGps = now
-        else if (mode == LocationPick.GPS && fix.acc > 30f && now - lastLiveGps < 30_000L) return // GPS is answering: a rougher position would only blur it
+        else if (mode == LocationPick.GPS && !LocationPick.keepWhileFollowing(fix, lastLiveGps, now)) return // GPS is answering: another source would only make the track jump
         if (now - lastLiveSave >= 5_000) {
             lastLiveSave = now; record(c, fix, mode)
             if (now - lastLiveNote >= LIVE_QUIET_MS) { lastLiveNote = now; recordTry(c, JSONObject().put("t", now).put("mode", mode).put("r", "fresh").put("prov", fix.provider).put("acc", Math.round(fix.acc)).put("taken", fix.takenAt).put("src", sourcesNow(c))) }

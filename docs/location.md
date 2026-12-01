@@ -12,14 +12,19 @@ Agreed with the owner on 2026-11-30, after reports had stopped without anything 
 ## Letting GPS settle (app 0.6.13, companion 0.13.0)
 Agreed 2026-12-01. First positions on the J36 were seen 40 to 80 m out while claiming about 10 m; Track now settled onto the right spot, and ordinary
 reports soon afterwards were right too. That points to sending too early, but does not prove it: the receiver having just collected satellite data may
-explain the later ones. Rules in `core/Settle.kt`, starting values to be judged from the record: from the first good position (GPS, the combined
-source, or any within 30 m) listen at least 20 s; stop when the positions of the last 8 s (at 4 or more different seconds, over 5 s or more) lie within
+explain the later ones. Rules in `core/Settle.kt`, starting values to be judged from the record: from the first GPS position listen at least 20 s; stop when the positions of the last 8 s (at 4 or more different seconds, over 5 s or more) lie within
 the newest one's claimed accuracy (held between 10 and 30 m) and the claim is no longer improving (by more than 2 m and 15%). The 90 s limit still ends
 the search. **What is sent comes only from the last 8 s**, so an early position claiming too much is never chosen. Each report carries `settled` and
 `first: {acc, apart, wait}` (the first good position's claim, its distance from the one sent, and the seconds between); the companion shows them, with
 the last few under "How recent GPS searches settled". `apart` compares two readings, not the true place. Positions can agree and still be wrong.
 A moving phone will usually run to the limit. Cost: GPS on for at least 20 s longer in each report; not measured on the J36.
-Track now, Live reports and low accuracy are unchanged.
+Track now, Live reports and low accuracy are unchanged, except for the source rule below.
+
+**Only GPS counts (app 0.6.14).** A network or combined position never ends a GPS search early or counts towards settling, however close it claims to
+be: once a phone has a network location source, a Wi-Fi estimate near 25 m would otherwise end the search before
+GPS answered, and Android's combined source can carry that estimate under its own name. With no GPS position by the limit, the closest network or
+combined estimate is sent as the fall-back, labelled with its source and the phone's estimate (the network name wins a tie). While following (Track now,
+Live), once GPS has answered in the last 30 s no other source is kept, so the track does not jump between sources.
 
 **Android's "combined source"** on this build only picks between a GPS and a network position (`FusedLocationProvider` in frameworks/base: the newer by
 more than 11 s, else the smaller claim). With no network source it is GPS passed on, and the companion says so. Accuracy is worded as the phone's estimate.

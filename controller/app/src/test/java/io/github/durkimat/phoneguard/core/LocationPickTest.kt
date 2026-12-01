@@ -22,10 +22,28 @@ class LocationPickTest {
         assertNull(LocationPick.bestFresh(emptyList()))
     }
 
-    @Test fun aRoughAnswerDoesNotStopAGpsSearchButGpsOrACloseOneDoes() {
+    @Test fun onlyGpsItselfEndsAGpsSearchHoweverCloseAnotherSourceClaimsToBe() {
         assertFalse(LocationPick.enough("gps", fix("network", 800f)))
-        assertTrue(LocationPick.enough("gps", fix("gps", 90f))); assertTrue(LocationPick.enough("gps", fix("fused", 15f)))
+        assertFalse(LocationPick.enough("gps", fix("network", 25f))) // a Wi-Fi estimate must not end the search before GPS has answered
+        assertFalse(LocationPick.enough("gps", fix("fused", 15f)))   // the combined source can carry that estimate under its own name
+        assertTrue(LocationPick.enough("gps", fix("gps", 90f)))
         assertTrue(LocationPick.enough("network", fix("network", 800f)))
+    }
+
+    @Test fun withoutGpsTheClosestEstimateIsTheFallBackAndTheNetworkNameWinsATie() {
+        assertEquals("network", LocationPick.bestFresh(listOf(fix("fused", 25f), fix("network", 25f)))!!.provider)
+        assertEquals("network", LocationPick.bestFresh(listOf(fix("network", 25.4f), fix("fused", 24.6f)))!!.provider) // the same to the metre
+        assertEquals("fused", LocationPick.bestFresh(listOf(fix("network", 60f), fix("fused", 30f)))!!.provider)
+        assertEquals("gps", LocationPick.bestFresh(listOf(fix("network", 5f), fix("gps", 80f)))!!.provider) // GPS first, even when it claims less
+    }
+
+    @Test fun whileFollowingGpsIsNotBlurredByAnotherSourceThatClaimsToBeClose() {
+        val now = t + 100_000
+        assertTrue(LocationPick.keepWhileFollowing(fix("gps", 40f), now - 5_000, now))
+        assertFalse(LocationPick.keepWhileFollowing(fix("network", 25f), now - 5_000, now))
+        assertFalse(LocationPick.keepWhileFollowing(fix("fused", 10f), now - 29_000, now))
+        assertTrue(LocationPick.keepWhileFollowing(fix("network", 25f), now - 31_000, now)) // GPS has gone quiet: the estimate is the best there is
+        assertTrue(LocationPick.keepWhileFollowing(fix("network", 25f), 0, now))
     }
 
     @Test fun onlyAPositionTakenDuringTheSearchIsNew() {

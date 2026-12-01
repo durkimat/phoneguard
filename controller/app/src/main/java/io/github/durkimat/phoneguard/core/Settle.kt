@@ -5,7 +5,7 @@ import kotlin.math.cos
 import kotlin.math.sqrt
 
 /**
- * A GPS search does not send the first good position it hears (agreed 2026-12-01: first positions were 40 to 80 m out while claiming about 10 m, and
+ * A GPS search does not send the first GPS position it hears (agreed 2026-12-01: first positions were 40 to 80 m out while claiming about 10 m, and
  * Track now settled onto the right spot). From the first one it goes on listening for at least [MIN_MS], then until the positions agree and their
  * claimed accuracy has stopped improving; the search's own time limit still ends it. The numbers are starting values, to be judged from the record
  * each search sends. Pure, tested without a phone. Low accuracy searches, Track now and Live reports do not use this.

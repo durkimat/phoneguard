@@ -155,7 +155,7 @@ object Tracker {
         val now = System.currentTimeMillis()
         if (!LocationPick.isFresh(fix, now - 30_000L)) return
         if (fix.provider == LocationPick.GPS) lastGps = now
-        else if (fix.acc > 30f && now - lastGps < 30_000L) return // GPS is answering: a rougher position would only blur it
+        else if (!LocationPick.keepWhileFollowing(fix, lastGps, now)) return // GPS is answering: another source would only make the track jump
         if (now - lastKept < KEEP_MS) return
         lastKept = now
         LocationReporter.record(c, fix, "track")

@@ -19,12 +19,26 @@ object LocationPick {
     /** Taken during this search (a few seconds before it counts), not something Android had kept from earlier. */
     fun isFresh(fix: Fix, searchStarted: Long): Boolean = fix.takenAt >= searchStarted - 30_000L
 
-    /** Good enough to stop searching: anything from GPS itself, or any other source as close as GPS usually is. In low accuracy, any answer. */
-    fun enough(mode: String, fix: Fix): Boolean = mode != GPS || fix.provider == GPS || fix.acc <= 30f
+    /**
+     * Good enough to end a GPS search early, or to count towards settling: only GPS's own position. (Until app 0.6.14 a position of 30 m or better from
+     * any source counted. Once a phone has a network location source, that would let a Wi-Fi estimate claiming about 25 m end the search before GPS had
+     * answered; Android's combined source can also carry a network estimate under its own name.) In low accuracy, any answer.
+     */
+    fun enough(mode: String, fix: Fix): Boolean = mode != GPS || fix.provider == GPS
 
-    /** The best of the positions taken during the search: GPS's own first, else the one with the smallest circle. Null when there are none. */
+    /**
+     * Whether a position arriving while positions are followed (Track now, Live) is kept. Once GPS has answered in the last 30 s, only GPS's own
+     * positions are: a network or combined estimate, however close it claims to be, would only make the track jump between two sources.
+     */
+    fun keepWhileFollowing(fix: Fix, lastGpsAt: Long, now: Long): Boolean = fix.provider == GPS || now - lastGpsAt >= 30_000L
+
+    /**
+     * The best of the positions taken during the search: GPS's own first, else the one with the smallest circle (to the metre); of equal ones the
+     * network source's, whose name says what it is, before the combined source's. Null when there are none.
+     */
     fun bestFresh(fixes: List<Fix>): Fix? =
-        fixes.filter { it.provider == GPS }.minByOrNull { it.acc } ?: fixes.minByOrNull { it.acc }
+        fixes.filter { it.provider == GPS }.minByOrNull { it.acc }
+            ?: fixes.minWithOrNull(compareBy<Fix> { (it.acc + 0.5f).toInt() }.thenBy { if (it.provider == NETWORK) 0 else 1 })
 
     /** The newest position Android had kept, for when the search found nothing: it is sent marked as old. */
     fun newestOld(fixes: List<Fix>): Fix? = fixes.maxWithOrNull(compareBy<Fix> { it.takenAt }.thenByDescending { it.acc })
