@@ -10,7 +10,7 @@ To use it on the phone: Settings, System, Languages and input, On-screen keyboar
 
 ## Considered and left alone
 - **NFC package (NfcNci, Tag):** the earlier worry was a crash loop every 15 s on Dumber. It was not seen on our image (baseline flash, 2026-11-12). Removing it means editing the base build's release flags and risks breaking the build for little gain, so it stays.
-- **Treble app crash (`QtiAudio.startup`, ClassNotFoundException):** the app is a prebuilt, not in the source tree, and the crash happened twice at first boot and not again. Harmless; left alone.
+- **Treble app crash (`QtiAudio.startup`, ClassNotFoundException):** the app looks for Qualcomm audio code that this MediaTek phone lacks, and crashed at boot and again later. Its startup receiver and service are now switched off (`build/apps/module/pg-component-overrides.xml`), so none of its startup tasks run. The app itself stays (prebuilt, unchanged).
 
 ## microG GmsCore (network location), added in rebuild 2
 | App | Package | Version | Source | SHA-256 | Licence |

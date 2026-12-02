@@ -29,6 +29,7 @@ if [ -f "$X" ]; then
   for c in $(grep -o 'class="[^"]*" enabled="false"' "$X" | cut -d'"' -f2); do
     echo "$manifest" | grep -qF "\"$c\"" && ok "switched off: ${c##*.}" || bad "override names a class the app does not declare: $c"
   done
+  for c in Starter EntryService; do grep -qF "class=\"me.phh.treble.app.$c\" enabled=\"false\"" "$X" && ok "startup is off: $c" || bad "TrebleDroid startup is not switched off: $c"; done
 else bad "missing: etc/sysconfig/pg-component-overrides.xml"; fi
 
 echo "-- location indicator"
