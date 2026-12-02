@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- microG as the network location source must be able to run in the background and start its services while the phone is idle. -->
+<config>
+    <allow-in-power-save package="com.google.android.gms"/>
+</config>

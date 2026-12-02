@@ -11,3 +11,13 @@ To use it on the phone: Settings, System, Languages and input, On-screen keyboar
 ## Considered and left alone
 - **NFC package (NfcNci, Tag):** the earlier worry was a crash loop every 15 s on Dumber. It was not seen on our image (baseline flash, 2026-11-12). Removing it means editing the base build's release flags and risks breaking the build for little gain, so it stays.
 - **Treble app crash (`QtiAudio.startup`, ClassNotFoundException):** the app is a prebuilt, not in the source tree, and the crash happened twice at first boot and not again. Harmless; left alone.
+
+## microG GmsCore (network location), added in rebuild 2
+| App | Package | Version | Source | SHA-256 | Licence |
+|---|---|---|---|---|---|
+| microG Services | com.google.android.gms | 0.3.18.252432 (versionCode 252432036) | https://github.com/microg/GmsCore/releases/tag/v0.3.18.252432 (`com.google.android.gms-252432036.apk`) | `1094fa60ace2367ac52bd08...` (full value staged next to the APK on the build machine) | Apache-2.0 |
+
+Privileged system app, not re-signed. It is Android's network location source (Wi-Fi and mast lookups through an online service), not a Google replacement:
+one privileged permission is allowed (`INSTALL_LOCATION_PROVIDER`) and the rest it asks for are refused (`build/apps/module/privapp-permissions-microg.xml`).
+Staged by `build/build.sh` from `/src/phoneguard-build/apps/microg/` (not in git). Only three arm64 libraries are extracted beside it
+(`build/apps/module/microg/Android.mk`). Which lookup service is used, and what it sends, is set in microG's own settings, not in the image.

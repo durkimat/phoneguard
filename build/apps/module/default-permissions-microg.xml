@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only location, including background location (a restricted permission). Phone Guard, as device owner, also grants these, because a flash that keeps
+     the phone's data may not apply this file to a package that is new to it. -->
+<exceptions>
+    <exception package="com.google.android.gms">
+        <permission name="android.permission.ACCESS_FINE_LOCATION" fixed="true"/>
+        <permission name="android.permission.ACCESS_COARSE_LOCATION" fixed="true"/>
+        <permission name="android.permission.ACCESS_BACKGROUND_LOCATION" fixed="true" whitelisted="true"/>
+    </exception>
+</exceptions>

@@ -26,3 +26,16 @@ PRODUCT_COPY_FILES += vendor/phoneguard/apps/pg-sf.rc:system/etc/init/pg-sf.rc
 
 # TrebleDroid app: unused screens and its command service switched off.
 PRODUCT_COPY_FILES += vendor/phoneguard/apps/pg-component-overrides.xml:system/etc/sysconfig/pg-component-overrides.xml
+
+# microG (network location): only when its APK has been staged (build.sh), so an image can still be built without it.
+ifneq ($(wildcard vendor/phoneguard/apps/microg/gmscore.apk),)
+PRODUCT_PACKAGES += GmsCoreFile
+PRODUCT_COPY_FILES += \
+    vendor/phoneguard/apps/microg/lib/arm64/libc++_shared.so:system/priv-app/GmsCore/lib/arm64/libc++_shared.so \
+    vendor/phoneguard/apps/microg/lib/arm64/libconscrypt_gmscore_jni.so:system/priv-app/GmsCore/lib/arm64/libconscrypt_gmscore_jni.so \
+    vendor/phoneguard/apps/microg/lib/arm64/libcronet.102.0.5005.125.so:system/priv-app/GmsCore/lib/arm64/libcronet.102.0.5005.125.so \
+    vendor/phoneguard/apps/privapp-permissions-microg.xml:system/etc/permissions/privapp-permissions-microg.xml \
+    vendor/phoneguard/apps/microg-sysconfig.xml:system/etc/sysconfig/microg-sysconfig.xml \
+    vendor/phoneguard/apps/default-permissions-microg.xml:system/etc/default-permissions/default-permissions-microg.xml
+endif
+

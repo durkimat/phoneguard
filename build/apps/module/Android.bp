@@ -11,4 +11,6 @@ android_app_import { name: "PhoneGuard", apk: "phoneguard.apk", presigned: true,
         // Lineage apps Phone Guard has its own versions of, or that a keypad phone does not use (docs/image-trim.md). Add back by deleting the name here.
         "Eleven", "Gallery2", "Aperture", "ApertureLensLauncher", "Glimpse", "Jelly", "Etar", "Recorder", "PhotoTable", "Backgrounds",
         "ThemePicker", "LineageSetupWizard", "Seedvault", "ExactCalculator", "AudioFX",
+        // Room for microG (the system partition has little spare space): a keypad phone has no use for these.
+        "LiveWallpapersPicker", "DeviceAsWebcam", "EasterEgg",
     ], dex_preopt: { enabled: false }, }

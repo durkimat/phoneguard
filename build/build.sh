@@ -59,6 +59,18 @@ build)
   chmod -R u+w vendor/phoneguard/apps 2>/dev/null || true; rm -rf vendor/phoneguard/apps; mkdir -p vendor/phoneguard/apps
   cp -r "$PLAN"/apps/module/. vendor/phoneguard/apps/; chmod +x vendor/phoneguard/apps/*.sh; cp "$PLAN"/apps/tt9.apk vendor/phoneguard/apps/tt9.apk
   [ -f "$PLAN"/apps/phoneguard.apk ] && cp "$PLAN"/apps/phoneguard.apk vendor/phoneguard/apps/phoneguard.apk || echo "no phoneguard.apk staged: image without Phone Guard"
+  # microG (network location): the official APK, checked against the release page when it was staged; not in git. The APK must reach the image byte for
+  # byte (it is signed by its authors), so it is copied as a plain file (the build's own app import refuses an app that is both privileged and has compressed code) and its three needed arm64 libraries go beside it.
+  # Without it the image has no network location source.
+  rm -rf vendor/phoneguard/apps/microg
+  if [ -f "$PLAN"/apps/microg/gmscore.apk ]; then
+    mkdir -p vendor/phoneguard/apps/microg/lib/arm64
+    cp "$PLAN"/apps/microg/gmscore.apk vendor/phoneguard/apps/microg/gmscore.apk
+    for so in libc++_shared.so libconscrypt_gmscore_jni.so libcronet.102.0.5005.125.so; do unzip -p "$PLAN"/apps/microg/gmscore.apk lib/arm64-v8a/$so > vendor/phoneguard/apps/microg/lib/arm64/$so; done
+    # installed as a plain file (ETC class): the build's app handling would rewrite the package (uncompress it, breaking the signature) or refuse it
+    printf '%s\n' 'LOCAL_PATH := $(call my-dir)' 'include $(CLEAR_VARS)' 'LOCAL_MODULE := GmsCoreFile' 'LOCAL_MODULE_CLASS := ETC' 'LOCAL_MODULE_TAGS := optional' 'LOCAL_SRC_FILES := gmscore.apk' 'LOCAL_MODULE_STEM := GmsCore.apk' 'LOCAL_MODULE_PATH := $(TARGET_OUT)/priv-app/GmsCore' 'include $(BUILD_PREBUILT)' > vendor/phoneguard/apps/microg/Android.mk
+    echo "microG staged"
+  else echo "no microG staged: no network location source"; fi
   # SELinux: MediaTek telephony property labels and rules ported from the stock policy (build/tools/port_mtk_policy.py).
   rm -rf vendor/phoneguard/sepolicy; mkdir -p vendor/phoneguard/sepolicy; cp -r "$PLAN"/sepolicy/. vendor/phoneguard/sepolicy/
   # Resource overlays (first-boot IMS binding): build/overlay -> vendor/phoneguard/overlay, used via PRODUCT_PACKAGE_OVERLAYS in ims.mk.

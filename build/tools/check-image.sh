@@ -58,4 +58,24 @@ if [ -d /src/keys-pg ]; then
   else echo "note  apksigner not found here: check signatures from another machine"; fi
 else bad "no /src/keys-pg: the image would carry public test keys"; fi
 
+if [ -f /src/phoneguard-build/apps/microg/gmscore.apk ]; then
+  echo "-- microG (network location)"
+  G=$S/priv-app/GmsCore/GmsCore.apk
+  has priv-app/GmsCore/GmsCore.apk
+  if [ -f "$G" ]; then
+    [ "$(sha256sum "$G" | cut -d' ' -f1)" = "$(cat /src/phoneguard-build/apps/microg/sha256)" ] && ok "microG is the release file, unchanged (sha256 checked)" || bad "microG differs from the release page's checksum"
+    sg=$(cert "$G"); case "$sg" in 9bd06727e62796c0*) ok "microG signer starts 9bd06727 (the project's official key)";; *) bad "microG signer is not the expected one: ${sg:0:16}";; esac
+    found=$(ls "$S"/priv-app/GmsCore/lib/arm64/ 2>/dev/null | wc -l); [ "$found" -ge 3 ] && ok "arm64 libraries beside it: $found" || bad "microG libraries missing ($found)"
+  fi
+  PX=$S/etc/permissions/privapp-permissions-microg.xml
+  if [ -f "$PX" ]; then
+    [ "$(grep -c '<permission name' "$PX")" = 1 ] && grep -q 'name="android.permission.INSTALL_LOCATION_PROVIDER"' "$PX" && ok "microG allowed exactly one privileged permission (INSTALL_LOCATION_PROVIDER)" || bad "microG privileged allow list is wrong"
+    grep -q 'deny-permission name="android.permission.FAKE_PACKAGE_SIGNATURE"' "$PX" && ok "microG refused FAKE_PACKAGE_SIGNATURE" || bad "microG may be given FAKE_PACKAGE_SIGNATURE"
+  else bad "missing: etc/permissions/privapp-permissions-microg.xml"; fi
+  has etc/sysconfig/microg-sysconfig.xml; has etc/default-permissions/default-permissions-microg.xml
+  # the older any-signature routine must be gone from the source that built this image
+  [ "$(grep -A4 'private PackageInfo mayFakeSignature' $SRC/frameworks/base/services/core/java/com/android/server/pm/ComputerEngine.java | grep -c 'return pi;')" -ge 1 ] && ! grep -q 'permissions.contains("android.permission.FAKE_PACKAGE_SIGNATURE")' $SRC/frameworks/base/services/core/java/com/android/server/pm/ComputerEngine.java && ok "any-signature spoofing removed in the source" || bad "any-signature spoofing is still in the source"
+fi
+limit=$((2352*1048576)); size=$(stat -c %s "$P/system.img"); echo "note  system.img $((size/1048576)) MiB; room in super while the stock product partition stays: $(( (limit-size)/1048576 )) MiB (negative: free space first)"
+
 echo "== $fail failed"; exit $([ $fail = 0 ] && echo 0 || echo 1)
