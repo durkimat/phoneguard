@@ -1232,6 +1232,8 @@ Owner request: keep this in view when designing and building. Not scheduled.
 
 **AARE (possible later, for the car).** https://github.com/prototux/AARE, GPL-3.0, Kotlin, active: an open reimplementation of the phone side of Android Auto, with no Play Services. It works with CoMaps, OrganicMaps, OsmAnd and any AndroidX Car App Library app. The owner may use it in the car later.
 
+**Waze, alongside AARE (owner, 2026-12-03; side use case, stays here with AARE).** A possible supplement for driving, not part of Phone Guard's main purpose (walking, places, public transport). Waze has no walking mode. To check if this is taken up: whether it runs on our microG build, and whether it works with AARE (not in AARE's list above; unverified).
+
 **Design constraints to keep true in current work**
 1. Do not break what AARE needs: USB accessory/host, Bluetooth and Wi-Fi staying on while driving, location, foreground services. The idle-app closer already skips apps with a foreground-service notification (`IdleReaper.busyPackages`); keep that true for navigation and AARE. "Radios sleep when locked" must never drop a car connection.
 2. A future "Car" mode (maps, music and AARE allowed, location on, screen-off allowed) should be expressible with the existing per-mode matrix: no new mechanism, so keep the per-mode keys flexible.
