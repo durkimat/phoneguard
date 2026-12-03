@@ -55,6 +55,8 @@ class Manager:
                 {"friendly_name": f"Phone Guard {view['name']}", "icon": "mdi:cellphone-lock",
                  # nested attributes lose false/0/null, so the card reads one JSON string
                  "data": json.dumps(view)},
+                # the whole setup is read live by the card only: kept out of the history database (about 20 MB a day)
+                state_info={"unrecorded_attributes": frozenset({"data"})},
             )
             fix = view.get("fix")
             if fix:  # the phone's own position reports become a tracker the person can use
