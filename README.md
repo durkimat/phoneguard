@@ -22,7 +22,7 @@ Phone Guard turns the Qin J36, a small Android phone with real keys, into a chil
 
 ### About the published phone image
 
-The [image release](https://github.com/durkimat/phoneguard/releases/tag/image-20261114) that the installer downloads dates from **14 November 2026**. It is provided for J36 owners, for personal use, while licensing questions are still open ([licensing](docs/licensing.md)), and may be withdrawn.
+The newest [image release](https://github.com/durkimat/phoneguard/releases/tag/image-20261115-ims44), which is the one the installer downloads, dates from **15 November 2026**. It is provided for J36 owners, for personal use, while licensing questions are still open ([licensing](docs/licensing.md)), and may be withdrawn.
 
 It is **older than the current code**. The Phone Guard app and the companion can be updated from the parent page, but changes to the phone's system, including later security updates and the newer network location service, are not in it. For those you currently need to [build the image yourself](docs/build-it-yourself.md), which takes a Linux machine with about 300 GB of free disk and several hours.
 

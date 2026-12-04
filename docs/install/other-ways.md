@@ -21,10 +21,6 @@ The [Start page](../getting-started.md) has one guide per operating system. This
 
 For people comfortable with Linux and a very large build (about 300 GB of disk and several hours): [build-it-yourself](../build-it-yourself.md).
 
-## Home Assistant
-
-Home Assistant users can manage the phone with the integration in `ha/` instead of the wizard ([ha/README.md](../../ha/README.md)).
-
 ## If something goes wrong
 
 [Troubleshooting](troubleshooting.md), and the [recovery guide](../recovery-guide.md) if a flash fails. Stop and read it before trying again.

@@ -1,6 +1,6 @@
 # Family setup: your own Phone Guard companion
 
-This guide takes you from nothing to a child's phone managed from your own phone, with no Home Assistant and no service run by the Phone Guard project. Allow about 30 minutes the first time.
+This guide takes you from nothing to a child's phone managed from your own phone, with no service run by the Phone Guard project. Allow about 30 minutes the first time.
 
 > **Status.** The setup tool described here is a working prototype, tested on a Qin J36 with a real Cloudflare account. It is run from source with Node.js today; a one-file download for Windows, Linux and macOS is planned. The tool does not flash the phone yet: the phone must already be running the Phone Guard image (see [Before you start](#before-you-start)). Items marked *not yet* are listed under [Known limits](#known-limits).
 
@@ -27,7 +27,7 @@ Passwords and tokens for connected services (Spotify, later email) are locked in
 
 You need:
 
-1. **A Qin J36 running the Phone Guard image.** If it is still a stock phone, start with [Start here](getting-started.md): it covers unlocking the bootloader, flashing and first start, then brings you back here. The image is published as a [GitHub release](https://github.com/durkimat/phoneguard/releases/tag/image-20261114) for J36 owners (personal use; the licence questions are still being answered, see [licensing](licensing.md)); the [installer](../installer/README.md) downloads it for you. You can also build it yourself: the recipe is in `build/` and [build-it-yourself](build-it-yourself.md), and flashing is described in [recovery-guide](recovery-guide.md). Building takes a Linux machine with about 300 GB of disk and several hours.
+1. **A Qin J36 running the Phone Guard image.** If it is still a stock phone, start with [Start here](getting-started.md): it covers unlocking the bootloader, flashing and first start, then brings you back here. The image is published as a [GitHub release](https://github.com/durkimat/phoneguard/releases/tag/image-20261115-ims44) for J36 owners (personal use; the licence questions are still being answered, see [licensing](licensing.md)); the [installer](../installer/README.md) downloads it for you. You can also build it yourself: the recipe is in `build/` and [build-it-yourself](build-it-yourself.md), and flashing is described in [recovery-guide](recovery-guide.md). Building takes a Linux machine with about 300 GB of disk and several hours.
 2. **A computer** (Windows, Linux or macOS) with [Node.js](https://nodejs.org) 20 or newer and `git`.
 3. **A free Cloudflare account.** Sign up at <https://dash.cloudflare.com/sign-up>. You do not need a domain or a payment card.
 4. **Your own smartphone** with a camera and a normal browser.
@@ -214,7 +214,7 @@ Other everyday jobs:
 * The tool does not flash the phone (*not yet*).
 * Sign-in to Cloudflare uses a key you create from a link rather than a "Sign in" button (*not yet*).
 * If you lose your private link, there is no recovery flow yet (*not yet*): re-run setup to create a new companion and pair the phones again.
-* Changes reach a phone at its next check-in, about 15 minutes (Home Assistant could nudge a phone with a notification; Cloudflare has no push yet).
+* Changes reach a phone at its next check-in, about 15 minutes (sooner while the phone is in use); there is no push yet.
 * Email and calendars are set up from the wizard or the parent page, but the phone has to be running a build that picks them up (an older build ignores them). Calendars are view only, with no write-back to Google; Microsoft mail addresses are not supported yet.
 * The timetable, Spotify and WhatsApp linking work today (WhatsApp is a guided hand-off).
 * Location history has no named places (home, school) or alerts yet; they are planned.
