@@ -16,15 +16,13 @@ Phone Guard turns the Qin J36, a small Android phone with real keys, into a chil
 
 ## Getting started
 
-1. **Put Phone Guard on the phone:** [getting started](docs/getting-started.md) (Windows, macOS or Linux). It erases the phone.
+1. **Put Phone Guard on the phone:** [getting started](docs/getting-started.md) (Windows, macOS or Linux). It erases the phone. See the note below about the image.
 2. **Create your companion and pair the phone:** [family setup guide](docs/family-setup.md). Allow about half an hour; you need a computer with Node.js and a free Cloudflare account.
 3. **Day to day:** [using the phone](docs/day-to-day.md), [signing in to the parent page](docs/sign-in.md), [updating](docs/updating.md).
 
-### About the published phone image
+### The phone image: no download at the moment
 
-The newest [image release](https://github.com/durkimat/phoneguard/releases/tag/image-20261115-ims44), which is the one the installer downloads, dates from **15 November 2026**. It is provided for J36 owners, for personal use, while licensing questions are still open ([licensing](docs/licensing.md)), and may be withdrawn.
-
-It is **older than the current code**. The Phone Guard app and the companion can be updated from the parent page, but changes to the phone's system, including later security updates and the newer network location service, are not in it. For those you currently need to [build the image yourself](docs/build-it-yourself.md), which takes a Linux machine with about 300 GB of free disk and several hours.
+Earlier image releases have been withdrawn while a new one is prepared. Until then, [build the image yourself](docs/build-it-yourself.md): it takes a Linux machine with about 300 GB of free disk and several hours. The installer's download option will find nothing for now.
 
 ## Privacy, in short
 

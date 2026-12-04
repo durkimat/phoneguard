@@ -27,7 +27,7 @@ Passwords and tokens for connected services (Spotify, later email) are locked in
 
 You need:
 
-1. **A Qin J36 running the Phone Guard image.** If it is still a stock phone, start with [Start here](getting-started.md): it covers unlocking the bootloader, flashing and first start, then brings you back here. The image is published as a [GitHub release](https://github.com/durkimat/phoneguard/releases/tag/image-20261115-ims44) for J36 owners (personal use; the licence questions are still being answered, see [licensing](licensing.md)); the [installer](../installer/README.md) downloads it for you. You can also build it yourself: the recipe is in `build/` and [build-it-yourself](build-it-yourself.md), and flashing is described in [recovery-guide](recovery-guide.md). Building takes a Linux machine with about 300 GB of disk and several hours.
+1. **A Qin J36 running the Phone Guard image.** If it is still a stock phone, start with [Start here](getting-started.md): it covers unlocking the bootloader, flashing and first start, then brings you back here. There is no image download at the moment: earlier releases have been withdrawn while a new one is prepared (see also [licensing](licensing.md)). Build it yourself: the recipe is in `build/` and [build-it-yourself](build-it-yourself.md), and flashing is described in [recovery-guide](recovery-guide.md). Building takes a Linux machine with about 300 GB of disk and several hours.
 2. **A computer** (Windows, Linux or macOS) with [Node.js](https://nodejs.org) 20 or newer and `git`.
 3. **A free Cloudflare account.** Sign up at <https://dash.cloudflare.com/sign-up>. You do not need a domain or a payment card.
 4. **Your own smartphone** with a camera and a normal browser.

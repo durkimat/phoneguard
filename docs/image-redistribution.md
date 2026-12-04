@@ -1,5 +1,7 @@
 # What stops us publishing the image (scoping, 2026-11-14)
 
+**Update 2026-12-05:** all image releases (image-20261114 to image-20261115-ims44) have been withdrawn; the links below no longer work.
+
 Read-only analysis of image `ims38` (`system.img`, 2,352,816,128 bytes, ext4, Android 14, userdebug) and the build inputs. Not legal advice. Companion to [licensing.md](licensing.md).
 
 **Update 2026-11-14 (owner's decision):** the image **is now published** as a GitHub release, [image-20261114](https://github.com/durkimat/phoneguard/releases/tag/image-20261114) (`system.img.gz` + `SHA256SUMS`), for owners of the J36 and personal use, while the TrebleDroid and Qin/MediaTek licence questions are being answered. It contains the 27 proprietary files described above. **To withdraw:** delete the release (or its assets) on GitHub Releases; copies already downloaded cannot be recalled. Release notes: [releases/image-20261114.md](releases/image-20261114.md).

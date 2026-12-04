@@ -1,5 +1,7 @@
 # Install Phone Guard on a Qin J36
 
+> **No image download at the moment (December 2026).** Earlier image releases have been withdrawn while a new one is prepared. Until then you need to [build the image yourself](build-it-yourself.md).
+
 Pick your computer's system and follow that guide from the top. Each guide is a single list of numbered steps.
 
 - **[Windows](install/windows.md)**

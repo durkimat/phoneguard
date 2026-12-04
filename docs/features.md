@@ -138,6 +138,7 @@ A private web page, running in your own free Cloudflare account. No app to insta
 Phone Guard is a **working prototype** made by a parent, not a product from a shop.
 
 - It runs on **one phone, the Qin J36**, and needs its own software installed on it: unlocking and flashing, which can go wrong and voids any warranty.
+- There is **no ready-made download of that software at the moment**; a new one is being prepared.
 - The parent page takes about half an hour to set up.
 - **WhatsApp** is connected in an unofficial way that WhatsApp's terms do not allow. The linked account could be limited or banned. It is optional.
 - Location is only as good as the phone can manage: indoors it can be well out.

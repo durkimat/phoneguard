@@ -1,5 +1,7 @@
 # Get the image and check it (step 3)
 
+> **No image download at the moment (December 2026).** Earlier image releases have been withdrawn while a new one is prepared. Until then you need to [build the image yourself](../build-it-yourself.md).
+
 The image is published as a **release on this repository's GitHub page** (releases whose name starts with `image-`). It is two files:
 
 - `system.img.gz`, the Phone Guard system, compressed (the unpacked image is about 2.3 GB),
