@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, existsSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { cmpVer, parseReleaseJson } from "../worker/src/hub/store.js";
+import { cleanImageApps } from "../worker/src/hub/image-apps.js";
 import { releaseBundle, RELEASES, RELEASE_DIRECT } from "./engine.mjs";
 
 const REPO = "durkimat/phoneguard";
@@ -17,7 +18,7 @@ const OUT = new URL("./dist/release/", import.meta.url).pathname;
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 const die = (m) => { console.error("\nSTOPPED: " + m); process.exit(1); };
 
-export async function plan({ apk, tag, notes, companionOnly = false, published = undefined, bundleInfo, bundleCode, tagExists = false, force = false }) {
+export async function plan({ apk, tag, notes, companionOnly = false, published = undefined, bundleInfo, bundleCode, tagExists = false, force = false, imageApps = [] }) {
   const problems = [], files = [];
   if (companionOnly) { if (!tag) problems.push("--tag is needed for a companion-only release (for example v0.5.1)."); }
   else {
@@ -39,8 +40,10 @@ export async function plan({ apk, tag, notes, companionOnly = false, published =
   if (!companionOnly && apk && existsSync(apk)) { const data = readFileSync(apk); apkInfo = { version: tag.slice(1), name: basename(apk), size: data.length, url: `https://github.com/${REPO}/releases/download/${tag}/${basename(apk)}`, sha256: sha(data) }; files.push({ name: basename(apk), data }, { name: basename(apk) + ".sha256", data: Buffer.from(`${apkInfo.sha256}  ${basename(apk)}\n`) }); }
   else if (!companionOnly && apk) problems.push(`${apk} was not found.`);
   if (companionOnly && published?.url && published.sha256) apkInfo = { name: published.url.split("/").pop(), size: published.size, url: published.url, sha256: published.sha256, version: published.version };   // keep offering the newest phone app
+  const apps = cleanImageApps(imageApps);
+  if (apps.length !== imageApps.length) problems.push(`image-apps.json has ${imageApps.length - apps.length} entr(ies) the companion would ignore (unknown app, address not allowed, or a missing or bad field).`);
   // release.json: everything a parent's page needs to know about this release in one small file (read through GitHub's download link, not the API)
-  files.push({ name: "release.json", data: Buffer.from(JSON.stringify({ tag, html_url: `https://github.com/${REPO}/releases/tag/${tag}`, notes: notesText.slice(0, 600), apk: apkInfo, companion: info }, null, 2) + "\n") });
+  files.push({ name: "release.json", data: Buffer.from(JSON.stringify({ tag, html_url: `https://github.com/${REPO}/releases/tag/${tag}`, notes: notesText.slice(0, 600), apk: apkInfo, companion: info, imageApps: apps }, null, 2) + "\n") });
   return { tag, problems, files, info, notes: notesText };
 }
 
@@ -53,8 +56,9 @@ if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith
   if (published) { try { const prev = parseReleaseJson(await (await fetch(RELEASE_DIRECT + "release.json")).json()); if (prev?.url) Object.assign(published, { version: prev.version, url: prev.url, size: prev.size, sha256: prev.sha256 }); } catch { /* no phone app in the newest release */ } }   // for a companion-only release to carry forward
   const notes = arg("--notes-file") ? readFileSync(arg("--notes-file"), "utf8") : arg("--notes") ?? "";
   const tag = arg("--tag") ?? undefined;
+  const imageApps = JSON.parse(readFileSync(new URL("../image-apps.json", import.meta.url), "utf8"));
   const tagCheck = (t) => t && spawnSync("gh", ["release", "view", t, "-R", REPO], { encoding: "utf8" }).status === 0;
-  let r = await plan({ apk, tag, notes, companionOnly, published, bundleInfo, bundleCode, tagExists: false }); if (r.tag && tagCheck(r.tag)) r = await plan({ apk, tag: r.tag, notes, companionOnly, published, bundleInfo, bundleCode, tagExists: true });
+  let r = await plan({ apk, tag, notes, companionOnly, published, bundleInfo, bundleCode, tagExists: false, imageApps }); if (r.tag && tagCheck(r.tag)) r = await plan({ apk, tag: r.tag, notes, companionOnly, published, bundleInfo, bundleCode, tagExists: true, imageApps });
   if (!notes.trim()) r.problems.push("Add release notes with --notes \"...\" or --notes-file <file>.");
   console.log(`\nRelease ${r.tag ?? "(no tag yet)"}\n  companion ${bundleInfo.version} (schema ${bundleInfo.schema})${published ? `, published: ${published.info.version}` : ""}`);
   for (const f of r.files) console.log(`  ${f.name}  ${f.data.length} bytes`);

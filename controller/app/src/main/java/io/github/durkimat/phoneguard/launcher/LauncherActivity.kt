@@ -499,6 +499,10 @@ class LauncherActivity : Activity() {
             i.removeExtra("pg_update_demo"); val p = v.split(';')
             if (p.size == 5) io.github.durkimat.phoneguard.AppInstaller.debugRun(this, io.github.durkimat.phoneguard.core.AppCmd(p[0], "update", packageName, p[4], p[1], p[2], p[3].toLongOrNull() ?: 0))
         }
+        i.getStringExtra("pg_appupdate_demo")?.let { v -> // "id;package;address;sha256;size"
+            i.removeExtra("pg_appupdate_demo"); val p = v.split(';')
+            if (p.size == 5) io.github.durkimat.phoneguard.AppInstaller.debugRun(this, io.github.durkimat.phoneguard.core.AppCmd(p[0], "appupdate", p[1], p[1], p[2], p[3], p[4].toLongOrNull() ?: 0))
+        }
         if (i.getStringExtra("pg_home_demo") != null) { i.removeExtra("pg_home_demo"); demoHome = true }
         i.getStringExtra("pg_art_demo")?.let { kind ->
             i.removeExtra("pg_art_demo"); io.github.durkimat.phoneguard.music.Spectrum.showDemo()

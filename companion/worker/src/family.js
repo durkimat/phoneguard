@@ -365,6 +365,7 @@ export class Family extends DurableObject {
         if (sub === "apps/command" && body.kind === "storeinstall") { const c = H.queueStoreInstall(h.ch, h.rt, String(body.pkg), now); h.ch.spotify_try = now; return done({ command: c }); }
         if (sub === "apps/command" && body.kind === "install") { const c = H.queueStore(h.ch, h.rt, now); return done({ command: c }); }
         if (sub === "apps/command") { const c = H.queueApp(h.ch, body.kind, String(body.pkg), String(body.name ?? ""), now, body); return done({ command: c }); }
+        if (sub === "apps/update") { const c = H.queueImageUpdate(h.ch, h.rt, this.latest(), opts, String(body.pkg), now); return done({ command: c }); }
         if (sub === "apps/command/cancel") { H.cancelApp(h.ch, String(body.id)); return done(); }
         if (sub === "update") { const c = H.queueUpdate(h.ch, h.rt, this.latest(), opts, now, body.override ?? null); return done({ command: c }); }
         if (sub === "copy") { const src = this.load(String(body.from)); if (!src || body.from === did) throw new Error("choose a different phone to copy from"); const parts = H.copySettings(src.ch, h.ch, body.parts ?? [], now, opts); return done({ copied: parts }); }

@@ -12,6 +12,7 @@ import android.os.BatteryManager
 import android.os.Environment
 import android.os.StatFs
 import io.github.durkimat.phoneguard.core.AppCmd
+import io.github.durkimat.phoneguard.core.ImageApps
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -25,7 +26,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Two jobs for a parent, sent in the settings from HA: updating Phone Guard itself ("Update this phone") and removing an app the parent does
  * not want ("Remove" on the app's row). As device owner it does both silently. It waits for Wi-Fi, enough battery and storage; downloads over https; checks the SHA-256 HA sent; and installs through the
- * package installer (Android itself refuses an update signed by a different key). Each job is done once and its result goes back to
+ * package installer (Android itself refuses an update signed by a different key). It also updates the few apps that come inside the phone's image ([ImageApps]). Each job is done once and its result goes back to
  * the parent: the phone checks in as soon as there is one, and as soon as an update of itself changes stage ([UpdateStatus]). The one other app it installs is the Aurora Store, pinned by address and checksum in [StoreApp] (owner decision 2026-11-15); any other app is refused, and people install their own apps with Aurora while HA only decides who sees them.
  * Protected apps (phone, messages, settings, Home Assistant and Phone Guard itself) can never be removed.
  */
@@ -174,6 +175,7 @@ object AppInstaller {
             when {
                 cmd.kind == "update" && cmd.pkg == c.packageName -> install(c, cmd)
                 cmd.kind == "install" -> installStore(c, cmd)
+                cmd.kind == "appupdate" -> updateImageApp(c, cmd)
                 cmd.kind == "storeinstall" -> StoreInstall.run(c, cmd) { status, detail -> record(c, cmd.id, status, detail) }
                 cmd.kind == "remove" && (cfg == null || cmd.pkg in Protected.all(c, cfg) || cmd.pkg == c.packageName) -> record(c, cmd.id, "failed", "protected app")
                 cmd.kind == "remove" -> remove(c, cmd)
@@ -225,7 +227,17 @@ object AppInstaller {
         PendingIntent.getBroadcast(c, id.hashCode(), Intent(c, InstallResultReceiver::class.java).setAction(ACTION).putExtra("job", id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender
 
-    private fun install(c: Context, cmd: AppCmd) {
+    /** A newer version of one of the image's own apps ([ImageApps]). The file is looked at before it is handed to Android. */
+    private fun updateImageApp(c: Context, cmd: AppCmd) {
+        ImageApps.refusal(cmd)?.let { record(c, cmd.id, "failed", it); return }
+        val installed = ImageAppState.info(c, cmd.pkg)?.longVersionCode ?: run { record(c, cmd.id, "failed", "that app is not on this phone"); return }
+        install(c, cmd) { apk ->
+            val file = c.packageManager.getPackageArchiveInfo(apk.path, 0)
+            ImageApps.fileRefusal(cmd, file?.packageName, file?.longVersionCode ?: 0L, installed)
+        }
+    }
+
+    private fun install(c: Context, cmd: AppCmd, check: (File) -> String? = { null }) {
         val ownUpdate = cmd.pkg == c.packageName
         var following: UpdateStatus? = null
         if (ownUpdate) {
@@ -235,6 +247,7 @@ object AppInstaller {
         }
         var shown = 0
         val apk = download(c, cmd) { pct -> following?.let { if (pct >= shown + 5 || (pct == 100 && shown != 100)) { shown = pct; save(c, it.copy(percent = pct)) } } } ?: return
+        check(apk)?.let { record(c, cmd.id, "failed", it); apk.delete(); return }
         try {
             val pi = c.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)

@@ -6,6 +6,7 @@ import * as RD from "./radios.js";
 import * as LW from "./location-watch.js";
 import * as LT from "./location-tries.js";
 import { validPkg, isNewer } from "./store.js";
+import { IMAGE_APPS, imageAppsFor, imageUpdate } from "./image-apps.js";
 
 // The one app store a parent can install from here. The address and checksum are pinned in this file: a caller can never choose them.
 /** Apps the phone fetches itself through the app store (Aurora): it opens the store page and presses Install. Needs a phone app that reports `storeInstall`. */
@@ -252,6 +253,17 @@ export function queueUpdate(ch, rt, latest, options, nowMs, override = null) {
   return queueApp(ch, "update", OWN_PACKAGE, "Phone Guard " + latest.version, nowMs, { url: latest.url, sha256: latest.sha256, size: latest.size ?? 0 });
 }
 
+/** Queues the newer version of one of the image's own apps (hub/image-apps.js): only what the release lists, never an address sent by the page. */
+export function queueImageUpdate(ch, rt, latest, options, pkg, nowMs, newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 12)) {
+  if (!options?.updates_enabled) fail("updates are switched off (the switch is in the Updates and removals section)");
+  const e = imageUpdate(rt, latest, pkg);
+  if (!e) fail("there is no update ready for that app on this phone");
+  const cmds = (ch.commands ??= []);
+  if (cmds.some((c) => c.kind === "appupdate" && c.pkg === pkg)) fail("that is already waiting for the phone");
+  const cmd = { id: newId(), kind: "appupdate", pkg, name: `${IMAGE_APPS[pkg].name} ${e.versionName}`.slice(0, 60), url: e.url, sha256: e.sha256, size: e.size, at: nowMs };
+  cmds.push(cmd); return cmd;
+}
+
 // ---- sealed secrets, email and calendars ------------------------------------------------------------------------------
 
 export const SECRET_NAME = /^[a-z][a-z0-9_.]{0,39}$/;
@@ -371,7 +383,7 @@ export function view(ch, rt, options, latest, nowMs) {
     apps: rt.apps.map((a) => ({ ...a })), pending_apps: rt.apps.filter((a) => !known.has(a.pkg)).map((a) => ({ ...a })),
     usage: rt.usage ?? {}, labels: rt.labels ?? {},
     app_commands: (ch.commands ?? []).map((c) => ({ id: c.id, kind: c.kind, pkg: c.pkg, name: c.name, progress: updateProgress(c, rt.state) })), app_log: [...(ch.app_log ?? [])].reverse().slice(0, 8),
-    update: updateFor(rt, latest, options),
+    update: updateFor(rt, latest, options), image_apps: imageAppsFor(rt, latest, options),
     power: PW.summarize(rt.power ?? [], nowMs), reaped: PW.summarizeReaped(rt.reaped ?? [], nowMs), radios: RD.summarize(rt.radios ?? [], rt.last_seen, nowMs),
     lock: { sent: ch.lock ?? null, phone: rt.state?.lock ?? null },
     store: { name: STORE_APPS["com.aurora.store"].name, version: STORE_APPS["com.aurora.store"].version, installed: rt.apps.some((a) => a.pkg === "com.aurora.store"), waiting: (ch.commands ?? []).some((c) => c.kind === "install" && c.pkg === "com.aurora.store"), auto: options?.app_store_auto !== false },
