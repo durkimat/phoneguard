@@ -1641,3 +1641,12 @@ and control of other sessions ("play on"), whether casting means Jellyfin's own 
   switched off by resting did not reconnect in deep sleep; the 90 s radio window did not cover a 90 s search and its sending. See docs/location.md.
 - Not yet known: whether the J36 has a working source of approximate position indoors; the battery cost of longer searches and of Wi-Fi left on.
 
+
+## Ideas from 1bit, a minimalist-phone app for adults (owner: add to backlog, 2026-12-05)
+
+Source: https://1bitapp.com (text of the site and manual; its screens were not looked at). Ideas only, none of its artwork or pixel designs.
+1. A child's **Today** page: events, what to bring, rain later, new messages; at most one quiet notice a day, set by the parent.
+2. **A buzz at each turn** in Navigate, so walking directions work with the phone in a pocket.
+3. **Mix your own two colours** for the Nokia-style themes, refusing pairs that cannot be read.
+4. **Live theme preview:** D-pad left and right previews on the real screen, OK keeps it.
+5. A pixel-art weather scene; a split-flap timer; letting the child hide menu rows within what a parent allows.
