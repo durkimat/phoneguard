@@ -1650,3 +1650,7 @@ Source: https://1bitapp.com (text of the site and manual; its screens were not l
 3. **Mix your own two colours** for the Nokia-style themes, refusing pairs that cannot be read.
 4. **Live theme preview:** D-pad left and right previews on the real screen, OK keeps it.
 5. A pixel-art weather scene; a split-flap timer; letting the child hide menu rows within what a parent allows.
+
+## New public image (owner, 2026-12-05: come back to this; old image releases withdrawn)
+- **Boot logo and animation:** replace the current ones as the default with a new design; look at letting a user supply their own.
+- Image for others to install: ask permission for USB debugging (and consider it off until switched on), ship the current app, have the installer make room safely, test a fresh install, then publish.
