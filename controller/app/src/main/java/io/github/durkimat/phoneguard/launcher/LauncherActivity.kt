@@ -66,12 +66,25 @@ class LauncherActivity : Activity() {
     private var calmStarted = false
     private val calmHealthy = Runnable { if (skinKind == "calm") keepGuard(calmGuard().healthy()) }
 
+    /** Has this app crashed or stopped responding since [t]? A restart of the phone, an update or being closed is neither. */
+    private fun crashedSince(t: Long): Boolean {
+        return try {
+            getSystemService(android.app.ActivityManager::class.java).getHistoricalProcessExitReasons(packageName, 0, 32).any {
+                it.timestamp >= t && it.processName == packageName && it.reason in intArrayOf(android.app.ApplicationExitInfo.REASON_CRASH,
+                    android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, android.app.ApplicationExitInfo.REASON_ANR, android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE)
+            }
+        } catch (_: Exception) { true }
+    }
+
     /** The theme to show for a chosen one: calm cards stands down to Nokia if it has been going wrong. The choice itself is kept. */
     private fun usable(theme: String): String {
         if (Themes.byId(theme).skin != "calm") return theme
         var g = calmGuard()
         if (!calmStarted && !g.blocked) {
-            calmStarted = true; g = g.started(); keepGuard(g)
+            calmStarted = true
+            g = g.sinceLast(crashedSince(prefs().getLong("calm_guard_started", 0L))).started()
+            prefs().edit().putLong("calm_guard_started", System.currentTimeMillis()).apply()
+            keepGuard(g)
             if (!g.blocked) ui.postDelayed(calmHealthy, io.github.durkimat.phoneguard.calm.CalmGuard.HEALTHY_AFTER_MS)
         }
         return if (g.blocked) Themes.DEFAULT else theme

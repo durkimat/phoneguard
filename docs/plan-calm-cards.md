@@ -48,7 +48,7 @@ Update the status here as stages land.
 **2026-11-29: stages 1 to 4 built and tried in the emulator** (not on the J36). How calm cards is put together: it is a `Chrome` over the same painted
 screens as Nokia and Mac (`calm/CalmChrome.kt`), so positions are shared and every screen takes on its colours; the picture work is plain Kotlin
 (`calm/Glass.kt`, `CalmPlan.kt`, tested for 4.5 : 1 on every pixel of the glass); transitions replay recorded frames (`CalmMotion.kt`). If it fails while
-drawing, or three starts in a row do not last 30 seconds, the phone shows Nokia until the theme is chosen again or the app is updated (`CalmGuard.kt`).
+drawing, or the app crashes or hangs in three starts in a row before 30 seconds are up (from 0.6.16; before that any three cut-short starts counted), the phone shows Nokia until the theme is chosen again or the app is updated (`CalmGuard.kt`).
 The parent enforces it through "Look of the phone", and "Plain wallpaper" is a per-mode setting in the companion (the Home Assistant hub has the theme
 in its lists but not the per-mode setting).
 Stage 5: the gallery, stickers, camera, calls, ringing alarms, the power menu, the lock cover and volume bar all take the wallpaper's colours

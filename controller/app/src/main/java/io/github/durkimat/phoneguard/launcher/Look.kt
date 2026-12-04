@@ -1,7 +1,9 @@
 package io.github.durkimat.phoneguard.launcher
 
 import android.content.Context
+import io.github.durkimat.phoneguard.BuildConfig
 import io.github.durkimat.phoneguard.Store
+import io.github.durkimat.phoneguard.calm.CalmGuard
 import io.github.durkimat.phoneguard.core.ParentLook
 
 /**
@@ -48,7 +50,18 @@ data class Look(val theme: String, val font: String, val menuStyle: String, val 
             )
         }
 
-        /** What is shown now: the phone's own choices with the parent's laid over them. */
-        fun current(c: Context): Look = resolve(own(c), Store.config(c)?.look)
+        /** [look] as the phone is really showing it: while calm cards is standing down after trouble ([CalmGuard]), Nokia, as on the home screen. */
+        fun shown(look: Look, guard: CalmGuard): Look = if (look.skin == "calm" && guard.blocked) look.copy(theme = Themes.DEFAULT) else look
+
+        private fun guard(c: Context): CalmGuard {
+            val p = c.createDeviceProtectedStorageContext().getSharedPreferences("launcher", Context.MODE_PRIVATE)
+            return CalmGuard(p.getString("calm_guard_version", "") ?: "", p.getInt("calm_guard_strikes", 0)).forVersion(BuildConfig.VERSION_NAME)
+        }
+
+        /**
+         * What the screens outside the launcher (the power menu, calls, alarms, the camera...) are to look like: the phone's own choices with the
+         * parent's laid over them, and the same fallback as the home screen. The launcher itself works this out with [resolve], as it keeps the guard.
+         */
+        fun current(c: Context): Look = shown(resolve(own(c), Store.config(c)?.look), guard(c))
     }
 }
