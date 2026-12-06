@@ -219,6 +219,7 @@ export async function downloadImage(dir, { fetchImpl = fetch, out = () => {}, re
   if (!rel) throw new Error("No image has been published yet. Ask the project owner for the image kit (docs/install/get-the-image.md).");
   const need = ["system.img.gz", "SHA256SUMS"], assets = need.map((n) => rel.assets.find((a) => a.name === n));
   if (assets.some((a) => !a)) throw new Error(`The release ${rel.tag_name} is missing ${need.filter((_, i) => !assets[i]).join(" and ")}.`);
+  const pe = rel.assets.find((a) => a.name === "product_empty.img"); if (pe) assets.push(pe);   // small; needed only on a phone still carrying its original apps
   if (freeBytes(dir) < assets[0].size + reserve) throw new Error("There is not enough free disk space for the download and the unpacked image (about 5 GB).");
   out(`Downloading ${rel.tag_name}: ${rel.name ?? ""}`);
   for (const [i, a] of assets.entries()) {
@@ -257,9 +258,16 @@ export async function backup(t, dir, { manifest = null, wait = { fastboot: async
 }
 
 // The ONLY partitions this installer writes. Order matters: fastbootd first, then room, then the image, then a clean start.
-export function flashSteps({ systemBytes, keepData }) {
+// A stock phone keeps about 2.3 GB of its own apps in a "product" partition, which leaves no room for our image. Our image does not use it, so
+// when it is that big it is shrunk to 64 MiB and an empty filesystem is written there (the phone still mounts it). Skipped when already small.
+export const PRODUCT_SMALL = 64 * 1024 * 1024;
+export function flashSteps({ systemBytes, keepData, shrinkProduct = false }) {
   const steps = [
     { title: "Restart the phone into its flashing mode", hint: "it shows a text menu: do not touch it", args: ["reboot", "fastboot"], wait: 8, expect: ["is-userspace", "yes"] },
+    ...(shrinkProduct ? [
+      { title: "Empty the phone's old apps partition to make room", hint: "a few seconds; the original apps are in your backup", args: ["resize-logical-partition", "product_a", String(PRODUCT_SMALL)] },
+      { title: "Write an empty apps partition", hint: "a few seconds", args: ["flash", "product_a", "product_empty.img"] },
+    ] : []),
     { title: "Make room for the image", hint: "a few seconds", args: ["resize-logical-partition", "system_a", String(systemBytes)] },
     { title: "Write the system image", hint: "about 2 minutes; do not unplug the phone", args: ["flash", "system_a", "system.img"] },
   ];
@@ -272,9 +280,21 @@ export async function flash(t, kit, { keepData, ask, out = () => {}, wait = { fa
   const img = join(kit, "system.img"), bytes = statSync(img).size;
   if (!t.dryRun) { const pre = getvar(t, "unlocked"); if (pre !== "yes") throw new Error(`The bootloader is not unlocked (fastboot says unlocked: ${pre || "unknown"}).`); }
   await ask(keepData ? "This REPLACES the system image and KEEPS your data." : "This REPLACES the system image and ERASES everything on the phone.");
-  const plan = flashSteps({ systemBytes: bytes, keepData });
-  for (const [n, s] of plan.entries()) {
-    const args = s.args.map((x) => (x === "system.img" ? img : x));
+  // Only a stock phone needs the product partition emptied; asked of the phone itself, which cannot be done before it is in flashing mode.
+  const empty = join(kit, "product_empty.img");
+  let plan = flashSteps({ systemBytes: bytes, keepData });
+  for (let n = 0; n < plan.length; n++) {
+    let s = plan[n];
+    if (n === 1 && !t.dryRun) {
+      const size = Number(getvar(t, "partition-size:product_a") || NaN);
+      if (Number.isFinite(size) && size > PRODUCT_SMALL * 2) {
+        if (!existsSync(empty)) throw new Error("This phone still has its original apps partition, which has to be emptied first, but product_empty.img is not in the kit folder. Download the kit again.");
+        out(`\nThe phone's old apps partition is ${(size / 1024 ** 2).toFixed(0)} MiB and has to be emptied to make room.`);
+        plan = flashSteps({ systemBytes: bytes, keepData, shrinkProduct: true }); // same first step; the new ones follow it
+        s = plan[n];
+      }
+    }
+    const args = s.args.map((x) => (x === "system.img" ? img : x === "product_empty.img" ? empty : x));
     out(`\nStep ${n + 1} of ${plan.length}: ${s.title}${s.hint ? ` (${s.hint})` : ""}`);
     const r = await t.fastbootLive(args, { mutates: true, timeout: args[0] === "flash" ? 40 * 60_000 : 5 * 60_000, onLine: (l) => { if (!t.dryRun && /sending|writing|erasing|resizing|rebooting|okay|finished|failed/i.test(l)) out("    " + l); } });
     if (!r.ok && !r.dry) throw new Error(`${s.title} failed: ${r.out.trim().slice(0, 300)}`);

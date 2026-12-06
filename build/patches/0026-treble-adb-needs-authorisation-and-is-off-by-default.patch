@@ -1,0 +1,33 @@
+# repo: device/phh/treble
+# Phone Guard: USB debugging is off until the owner turns it on, and then needs the owner to authorise each computer.
+# The upstream defaults were ro.adb.secure=0 (no authorisation) and adb on from first boot.
+diff --git a/base.mk b/base.mk
+index 43e261b..2dd5a2d 100644
+--- a/base.mk
++++ b/base.mk
+@@ -33,13 +33,13 @@ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+ 	ro.build.version.all_codenames=$(PLATFORM_VERSION_ALL_CODENAMES) \
+ 	ro.build.version.release=$(PLATFORM_VERSION) \
+ 	ro.build.version.security_patch=$(PLATFORM_SECURITY_PATCH) \
+-	ro.adb.secure=0 \
++	ro.adb.secure=1 \
+ 	ro.logd.auditd=true \
+ 	ro.logd.kernel=true \
+ 
+ #Huawei HiSuite (also other OEM custom programs I guess) it's of no use in AOSP builds
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+-	persist.sys.usb.config=adb \
++	persist.sys.usb.config=none \
+ 	ro.cust.cdrom=/dev/null
+ 
+ #VNDK config files
+diff --git a/system.prop b/system.prop
+index f3c0c45..4717bab 100644
+--- a/system.prop
++++ b/system.prop
+@@ -1,4 +1,4 @@
+-ro.adb.secure=0
++ro.adb.secure=1
+ #Some devices have sdcardfs kernel panicing on 8.0
+ #Disable for everyone for the moment
+ ro.sys.sdcardfs=0

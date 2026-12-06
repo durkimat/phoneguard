@@ -39,6 +39,16 @@ if [ -n "$ov" ]; then
   echo "$dump" | grep -q 'privacy/location_indicators_enabled=false' && ! echo "$dump" | grep -q 'privacy/location_indicators_enabled=true' && ok "indicator flag is false" || bad "indicator flag is not false in $(basename "$ov")"
 else bad "no SimpleDeviceConfig overlay found"; fi
 
+echo "-- USB debugging, app version, boot animation"
+grep -qx 'ro.adb.secure=1' "$S/build.prop" && ok "USB debugging needs authorisation (ro.adb.secure=1)" || bad "ro.adb.secure is not 1 in build.prop"
+grep -rqsE '^(ro\.adb\.secure=0|persist\.sys\.usb\.config=adb)' "$S/build.prop" "$S/system_ext/etc/build.prop" "$S/product/etc/build.prop" "$S/default.prop" 2>/dev/null && bad "adb is still on by default or unauthenticated" || ok "adb is not on by default"
+if [ -n "${PG_APP_VERSION:-}" ]; then
+  got=$($AAPT dump badging "$S/priv-app/PhoneGuard/PhoneGuard.apk" 2>/dev/null | grep -m1 -o "versionName='[^']*'" | cut -d"'" -f2)
+  [ "$got" = "$PG_APP_VERSION" ] && ok "Phone Guard app $got" || bad "Phone Guard app is $got, wanted $PG_APP_VERSION"
+else echo "note  Phone Guard app $($AAPT dump badging "$S/priv-app/PhoneGuard/PhoneGuard.apk" 2>/dev/null | grep -m1 -o "versionName='[^']*'")"; fi
+ba=$(find "$S" -name bootanimation.zip | head -1)
+if [ -n "$ba" ] && [ -f /src/phoneguard-build/branding/bootanimation.zip ]; then cmp -s "$ba" /src/phoneguard-build/branding/bootanimation.zip && ok "boot animation is ours" || bad "boot animation differs from branding/bootanimation.zip"; else bad "no bootanimation.zip in the image"; fi
+
 echo "-- calls and Phone Guard"
 for f in priv-app/ImsService/ImsService.apk priv-app/MtkCapCtrl/MtkCapCtrl.apk priv-app/MtkGbaService/MtkGbaService.apk priv-app/MtkTelephonyAssist/MtkTelephonyAssist.apk \
          system_ext/priv-app/MtkCarrierConfig/MtkCarrierConfig.apk system_ext/priv-app/SimpleDeviceConfig/SimpleDeviceConfig.apk lib64/libccci_util_sys.so \
