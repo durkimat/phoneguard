@@ -1,0 +1,53 @@
+<!doctype html><meta charset="utf-8">
+<!-- Phone Guard boot animation, drawn as a function of time: draw(t). A tangle is drawn, settles into a line that becomes the stem of a sprout, the mess fades,
+     the sprout sways alone, then the shield is drawn and the name fades in; after that light passes round the shield and along the name, forever (a 6.8 s loop with no seam).
+     render.mjs turns it into frames. Fonts: Inter (SIL OFL), in the app's assets. --><style>
+@font-face{font-family:IN;src:url(../../../controller/app/src/main/assets/fonts/Inter.ttf);font-weight:100 900}
+body{margin:0;background:#000}</style><div id="s"></div><script>
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), sm=(x)=>{x=clamp(x);return x*x*(3-2*x)}, seg=(t,a,b)=>sm((t-a)/(b-a));
+const C={bg:"#0a1018",mess:"#9fb7c7",head:"#cfe9e4",line:"#9fb7c7",shield:"#cfe0ea",leafA:"#7fd1c7",leafB:"#cfe9e4",stem:"#9fb7c7",fill:"#7fd1c7",name:"PHONE GUARD",color:"#a9bfce"};
+const DY=-12, Y=440+DY, TOP=276+DY;
+function strand(k){ // messy on the left, calm on the right, ending at the foot of the stem (it is never shrunk: it only fades)
+  const pts=[],N=120;
+  for(let i=0;i<=N;i++){const s=i/N,c=Math.pow(1-sm(s*1.05),2),ph=k*1.7;
+    pts.push([40+190*s+34*c*Math.cos(s*34+ph),Y+62*c*Math.sin(s*30+ph)*(k?0.9:1)]);}
+  pts[N]=[212,Y];
+  for(let a=0;a<=10;a++){const q=a/10*Math.PI/2;pts.push([212+28*Math.sin(q),Y-28+28*Math.cos(q)]);}
+  return pts;}
+const leaf=(side,x,y,s,fill,rot)=>'<g transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+') rotate('+rot.toFixed(2)+') scale('+(side*s)+' '+s+')"><path d="M0 0 C42 2 56 -30 50 -54 C12 -56 -2 -32 0 0 Z" fill="'+fill+'"/></g>';
+function draw(t){
+  const q=((t-12.0)%6.8+6.8)%6.8/6.8, ramp=(window.NOSHEEN?0:seg(t,11.6,12.6)), reveal=seg(t,0.3,3.2), stemP=seg(t,3.2,4.2), fade=seg(t,3.4,8.6), sh=seg(t,8.6,11.0), nm=seg(t,10.0,12.2);
+  const grow=(a)=>seg(t,a,a+1.1), sway=seg(t,4.4,6.4)*(2.6*Math.sin((t-4.4)/3.4*2*Math.PI));
+  let g="";
+  for(let k=0;k<3;k++){
+    const pts=strand(k), n=pts.length, last=Math.floor(reveal*(n-1));
+    for(let i=1;i<=last;i++){const u=i/(n-1), outside=pts[i][0]<192;
+      const op=(outside?clamp(1-(fade*1.5-u*0.5)):1)*(k?0.55:1); if(op<=0.01)continue;
+      g+='<line x1="'+pts[i-1][0].toFixed(1)+'" y1="'+pts[i-1][1].toFixed(1)+'" x2="'+pts[i][0].toFixed(1)+'" y2="'+pts[i][1].toFixed(1)+'" stroke="'+(k?C.mess:C.line)+'" stroke-opacity="'+op.toFixed(2)+'" stroke-width="'+(k?4:6.5)+'" stroke-linecap="round"/>';}
+    if(k===0&&reveal<1&&reveal>0){const h=pts[last];g+='<circle cx="'+h[0]+'" cy="'+h[1]+'" r="9" fill="'+C.head+'"/><circle cx="'+h[0]+'" cy="'+h[1]+'" r="22" fill="'+C.head+'" opacity=".18"/>';}
+  }
+  const S='M240 '+(212+DY)+' C292 '+(232+DY)+' 338 '+(236+DY)+' 338 '+(236+DY)+' V'+(332+DY)+' C338 '+(410+DY)+' 292 '+(460+DY)+' 240 '+(486+DY)+' C188 '+(460+DY)+' 142 '+(410+DY)+' 142 '+(332+DY)+' V'+(236+DY)+' C142 '+(236+DY)+' 188 '+(232+DY)+' 240 '+(212+DY)+' Z';
+  g+='<path d="'+S+'" fill="'+C.fill+'" fill-opacity="'+(0.1*sh).toFixed(3)+'" stroke="'+C.shield+'" stroke-width="7" stroke-linejoin="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="'+((1-sh)*100).toFixed(2)+'" stroke-opacity="'+clamp(sh*4).toFixed(2)+'"/>';
+  if(ramp>0.01){
+    g+='<path d="'+S+'" fill="none" stroke="#ffffff" stroke-width="13" stroke-linecap="round" pathLength="100" stroke-dasharray="15 85" stroke-dashoffset="'+(-(q*100)).toFixed(2)+'" opacity="'+(0.35*ramp).toFixed(2)+'" filter="url(#bl)"/>';
+    g+='<path d="'+S+'" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="11 89" stroke-dashoffset="'+(-(q*100)-1.5).toFixed(2)+'" opacity="'+(0.9*ramp).toFixed(2)+'"/>';
+  }
+  // the stem bends like a living one: the bend grows towards the tip, the wave of the breeze reaches the top a little after the base, and each leaf adds its own flutter
+  const H=Y-28-TOP, A=seg(t,4.4,6.4)*11.0, ph=(t-4.4)/3.4*2*Math.PI;
+  const off=(u)=>A*Math.pow(u,1.7)*(0.8*Math.sin(ph-1.1*u)+0.25*Math.sin(2*ph-2.0*u+0.7));
+  const pt=(u)=>[240+off(u),Y-28-H*u], slope=(u)=>Math.atan2(off(Math.min(1,u+0.02))-off(Math.max(0,u-0.02)),H*0.04)*180/Math.PI;
+  const flut=(i,amp)=>amp*seg(t,4.6,6.6)*(Math.sin(ph*1+i*1.9)+0.4*Math.sin(2*ph+i*0.8+1.0));
+  let sg='';
+  if(stemP>0){const top=Math.min(1,stemP);let d='';for(let i=0;i<=24;i++){const u=top*i/24,p=pt(u);d+=(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1);}
+    sg+='<path d="'+d+'" fill="none" stroke="'+C.line+'" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>';
+    if(stemP<1){const hp=pt(top);sg+='<circle cx="'+hp[0]+'" cy="'+hp[1]+'" r="9" fill="'+C.head+'"/><circle cx="'+hp[0]+'" cy="'+hp[1]+'" r="22" fill="'+C.head+'" opacity=".18"/>';}}
+  // leaves, biggest at the bottom and smaller towards the top; the bud at the very top is the smallest
+  const L=[[-1,32,1.0,C.leafA],[1,54,0.94,C.leafB],[-1,78,0.84,C.leafA],[1,100,0.74,C.leafB],[-1,122,0.63,C.leafA],[1,140,0.53,C.leafB]];
+  L.forEach((l,i)=>{const e=grow(4.2+i*0.5); if(e<=0.01)return; const u=clamp((l[1]-28)/(H+28*0),0.03,1)*1.0, p=pt(Math.min(1,u)); sg+=leaf(l[0],p[0],p[1],l[2]*e,l[3],slope(Math.min(1,u))+flut(i,3.4));});
+  const bud=grow(4.2+6*0.5); if(bud>0.01){const p=pt(1); sg+='<g transform="translate('+p[0].toFixed(1)+' '+(p[1]+3).toFixed(1)+') rotate('+(slope(1)+flut(6,2.2)).toFixed(2)+') scale('+(0.46*bud)+')"><path d="M0 0 C-24 -16 -18 -46 0 -66 C18 -46 24 -16 0 0 Z" fill="'+C.leafB+'"/></g>';}
+  g+=sg;
+  g+='<text x="240" y="'+(560+DY)+'" text-anchor="middle" font-family="IN" font-size="23" fill="url(#tg)" opacity="'+nm.toFixed(2)+'" style="letter-spacing:0.34em" font-weight="300">'+C.name+'</text>';
+  const hx=420-340*seg(q,0.42,0.82), defs='<defs><filter id="bl" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter><linearGradient id="tg" gradientUnits="userSpaceOnUse" x1="'+(hx-70)+'" y1="0" x2="'+(hx+70)+'" y2="0"><stop offset="0" stop-color="'+C.color+'"/><stop offset=".5" stop-color="'+(ramp>0.5&&q>0.42&&q<0.88?"#ffffff":C.color)+'"/><stop offset="1" stop-color="'+C.color+'"/></linearGradient></defs>';
+  document.getElementById("s").innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 640" width="480" height="640">'+defs+'<rect width="480" height="640" fill="'+C.bg+'"/>'+g+'</svg>';
+}
+</script>

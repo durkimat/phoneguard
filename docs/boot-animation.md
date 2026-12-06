@@ -1,5 +1,7 @@
 # Boot animation (2026-11-13)
 
+> **Current design (December 2026):** the default boot animation and boot logo are the Phone Guard mark: a tangle that settles into a line, becomes a sprout, and is sheltered by a shield, with the name, then light passing round the shield. It is drawn by `build/bootanimation/phone-guard/` (`index.html` draws any moment; `render.mjs` makes the frames, `bootanimation.zip` and the still `logo-still.png`; it needs Playwright with Chromium, ImageMagick and `zip`). The intro (12 s) plays once, then a 6.8 s part repeats with no seam until the phone has started. `build/tools/make_logo_bin.py` puts the still into the `logo` partition image. The older character animation below is kept only as history; its generator (`gen.py`) is still here.
+
 Character: a cartoon of the owner (grey spiky hair, glasses, light stubble, orange scarf, brown duffel coat). Sequence 1: walks on from the right in a follow spot, turns, dances Y-M-C-A, turns, walks off left. Sequence 2: walks on from the left with a magnifying glass, magnifies one eye (hazel green) which looks around, turns, walks off right. 35 s loop, 15 fps, 480 x 640.
 
 ## Files (build/bootanimation/)
