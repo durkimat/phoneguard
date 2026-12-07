@@ -4,8 +4,8 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 
 ## Agreed, not started
 
-### Over-the-air updates: first success 2026-12-07; what is left
-A signed update built by `build/tools/make-ota.sh` applied, booted slot B, merged and survived a restart on the J36. Left: (1) the installer and flash scripts write `system_a` only; after an update the live slot may be B, so they must follow the current slot (do this before anyone relies on them); (2) update back B to A; (3) prove a bad update returns to the old system without a PC, and consider not confirming a boot until Phone Guard itself is healthy; (4) the companion announces and the phone downloads, checks and applies; (5) fix the `pg_provision` `stat` denials logged every 10 s.
+### Over-the-air updates: the mechanism is proven (2026-12-07); what is left
+Proven on the J36: update A to B and B to A with data kept; a deliberately broken update restarted 7 times and returned to the old slot by itself (patch 0029); installer and flash script follow the live slot. Left: (1) an update where Android never finishes starting, or starts but Phone Guard does not work: a watchdog, and do not mark the boot successful until Phone Guard says it is healthy; (2) the companion announces an update, the phone downloads over Wi-Fi, checks and applies it, and reports success or fallback; (3) where the 1.1 GB file is hosted; (4) fix the `pg_provision` `stat` denials. Not coverable: failures in the stock first-stage boot code, and vendor/firmware updates.
 
 ### Review the permissive SELinux domains (added 2026-12-07)
 The image ships permissive: `ueventd`, `tkcore`, `phhsu_daemon`, `backuptool` (all from TrebleDroid), `su` (userdebug) and, ours, `kernel` (needed for update boots, build/sepolicy/pg_ota.te). Check whether the four TrebleDroid ones can be enforced or removed, `phhsu_daemon` (root) first; consider a `user` build for release.
