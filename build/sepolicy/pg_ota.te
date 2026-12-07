@@ -1,0 +1,7 @@
+# Over-the-air updates on this phone's Android 12 boot image (seen in expdb on the J36, 2026-12-07).
+# Booting an updated slot, the stock first-stage snapuserd serves the new system through dm-user while still in the kernel domain. Android 14's init
+# loads this policy before it relaunches snapuserd in its own domain, and the kernel here is already enforcing, so without this every read of
+# /system fails and the phone drops to the bootloader: "avc: denied { write } comm=snapuserd tcontext=dm_user_device".
+allow kernel dm_user_device:chr_file rw_file_perms;
+allow kernel dm_device:chr_file rw_file_perms;
+allow kernel dm_device:blk_file rw_file_perms;
