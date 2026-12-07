@@ -4,6 +4,9 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 
 ## Agreed, not started
 
+### Review the permissive SELinux domains (added 2026-12-07)
+The image ships permissive: `ueventd`, `tkcore`, `phhsu_daemon`, `backuptool` (all from TrebleDroid), `su` (userdebug) and, ours, `kernel` (needed for update boots, build/sepolicy/pg_ota.te). Check whether the four TrebleDroid ones can be enforced or removed, `phhsu_daemon` (root) first; consider a `user` build for release.
+
 ### Home Assistant, through the Cloudflare companion (added 2026-12-07): scope after the OTA update work
 Bring HA support back, but not the old way (HA as the phone's backend). The phone keeps reporting only to the Cloudflare companion; an HA integration talks to the companion over a secured API to pull settings and data (including location, like other devices reporting into HA), and to offer control and reporting from HA. No two-way reporting from the phone. HA is a niche need, so it must stay optional and add nothing for families without it. To scope: which data and controls, how HA authenticates (a separate revocable key, least privilege, what happens with sealed secrets), push or poll, rate and cost limits on the free Cloudflare plan, and what in `ha/` can be reused.
 
