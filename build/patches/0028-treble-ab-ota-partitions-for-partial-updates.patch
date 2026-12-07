@@ -1,0 +1,15 @@
+# repo: device/phh/treble
+# Phone Guard: over-the-air updates. update_engine needs ro.product.ab_ota_partitions to do a partial (system-only) update.
+--- a/base.mk
++++ b/base.mk
+@@ -213,6 +213,10 @@
+ PRODUCT_PRODUCT_PROPERTIES += \
+ 	ro.setupwizard.mode=OPTIONAL \
+ 
++# Phone Guard: update_engine needs to know the device's A/B partitions for a partial (system-only) update. All three live in super.
++PRODUCT_PRODUCT_PROPERTIES += \
++	ro.product.ab_ota_partitions=system,vendor,product
++
+ # AOSP overlays
+ PRODUCT_PACKAGES += \
+     NavigationBarMode2ButtonOverlay

@@ -49,6 +49,10 @@ else echo "note  Phone Guard app $($AAPT dump badging "$S/priv-app/PhoneGuard/Ph
 ba=$(find "$S" -name bootanimation.zip | head -1)
 if [ -n "$ba" ] && [ -f /src/phoneguard-build/branding/bootanimation.zip ]; then cmp -s "$ba" /src/phoneguard-build/branding/bootanimation.zip && ok "boot animation is ours" || bad "boot animation differs from branding/bootanimation.zip"; else bad "no bootanimation.zip in the image"; fi
 
+echo "-- over-the-air updates"
+grep -rqs '^ro.product.ab_ota_partitions=system,vendor,product' "$S/product/etc/build.prop" "$S/build.prop" && ok "update_engine is told the A/B partitions" || bad "ro.product.ab_ota_partitions is missing"
+cmp -s "$S/etc/security/otacerts.zip" /dev/null && bad "otacerts.zip is empty" || ok "otacerts.zip present"
+
 echo "-- calls and Phone Guard"
 for f in priv-app/ImsService/ImsService.apk priv-app/MtkCapCtrl/MtkCapCtrl.apk priv-app/MtkGbaService/MtkGbaService.apk priv-app/MtkTelephonyAssist/MtkTelephonyAssist.apk \
          system_ext/priv-app/MtkCarrierConfig/MtkCarrierConfig.apk system_ext/priv-app/SimpleDeviceConfig/SimpleDeviceConfig.apk lib64/libccci_util_sys.so \
