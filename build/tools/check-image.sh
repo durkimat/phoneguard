@@ -53,7 +53,10 @@ echo "-- over-the-air updates"
 grep -rqs '^ro.product.ab_ota_partitions=system,vendor,product' "$S/product/etc/build.prop" "$S/build.prop" && ok "update_engine is told the A/B partitions" || bad "ro.product.ab_ota_partitions is missing"
 cmp -s "$S/etc/security/otacerts.zip" /dev/null && bad "otacerts.zip is empty" || ok "otacerts.zip present"
 
-grep -qE '\(allow kernel[^ ]* dm_user_device[^ ]* \(chr_file \([^)]*write' "$S"/system_ext/etc/selinux/system_ext_sepolicy.cil && ok "policy lets the first-stage snapuserd serve an update" || bad "no kernel -> dm_user_device write rule: an updated slot would not boot"
+grep -qxF '(typepermissive kernel)' "$S"/system_ext/etc/selinux/system_ext_sepolicy.cil && ok "kernel domain is permissive: an updated slot can boot" || bad "kernel domain is not permissive: an updated slot would not boot"
+# TrebleDroid already ships these four permissive (found 2026-12-07); anything else new is a mistake.
+perm=$(grep -o '(typepermissive [a-z_0-9]*)' "$S"/system_ext/etc/selinux/system_ext_sepolicy.cil | awk '{print $2}' | tr -d ')' | sort | tr '\n' ' ')
+[ "$perm" = "backuptool kernel phhsu_daemon tkcore ueventd " ] && ok "permissive domains are the expected ones: $perm" || bad "unexpected permissive domains: $perm"
 
 echo "-- calls and Phone Guard"
 for f in priv-app/ImsService/ImsService.apk priv-app/MtkCapCtrl/MtkCapCtrl.apk priv-app/MtkGbaService/MtkGbaService.apk priv-app/MtkTelephonyAssist/MtkTelephonyAssist.apk \
