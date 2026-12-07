@@ -1,0 +1,17 @@
+# repo: build/make
+# Phone Guard: the GSI system_ext properties said ro.adb.secure=0, and the build then added persist.sys.usb.config=adb to match.
+diff --git a/target/board/gsi_system_ext.prop b/target/board/gsi_system_ext.prop
+index 780aadc0ae..3234b86d95 100644
+--- a/target/board/gsi_system_ext.prop
++++ b/target/board/gsi_system_ext.prop
+@@ -1,8 +1,8 @@
+ # GSI always generate dex pre-opt in system image
+ ro.cp_system_other_odex=0
+ 
+-# GSI always disables adb authentication
+-ro.adb.secure=0
++# Phone Guard: adb authentication stays on
++ro.adb.secure=1
+ 
+ # GSI disables non-AOSP nnapi extensions on product partition
+ ro.nnapi.extensions.deny_on_product=true
