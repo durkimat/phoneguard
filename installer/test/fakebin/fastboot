@@ -5,11 +5,13 @@ case "$1" in
   devices) [ -n "$FAKE_FASTBOOT" ] && printf 'ABC123\tfastboot\n' ;;
   getvar) case "$2" in
     unlocked) echo "unlocked: $(cat "$FAKE_LOG.unlocked" 2>/dev/null || echo "${FAKE_UNLOCKED:-yes}")" >&2 ;;
-    partition-size:product_a) echo "partition-size:product_a: ${FAKE_PRODUCT_SIZE:-0x4000000}" >&2 ;;
+    partition-size:product_*) echo "$2: ${FAKE_PRODUCT_SIZE:-0x4000000}" >&2 ;;
     is-userspace) echo "is-userspace: ${FAKE_USERSPACE:-yes}" >&2 ;;
+    current-slot) echo "current-slot: ${FAKE_SLOT:-a}" >&2 ;;
+    snapshot-update-status) echo "snapshot-update-status: ${FAKE_SNAPSHOT:-none}" >&2 ;;
     all) echo "(bootloader) product: j36" >&2 ;;
   esac ;;
   flashing) if [ "$2" = unlock ]; then [ -n "$FAKE_FAIL_UNLOCK" ] && { echo "FAILED (remote: 'unlock not allowed')" >&2; exit 1; }; [ -z "$FAKE_UNLOCK_NOOP" ] && echo yes > "$FAKE_LOG.unlocked"; fi ;;
-  flash) echo "Sending sparse 'system_a' 1/2 (262140 KB)  OKAY [  7.6s]" >&2; echo "Writing 'system_a'  OKAY [  4.0s]" >&2; [ -n "$FAKE_FAIL_FLASH" ] && { echo "FAILED (remote: error)" >&2; exit 1; } ;;
+  flash) echo "Sending sparse '$2' 1/2 (262140 KB)  OKAY [  7.6s]" >&2; echo "Writing '$2'  OKAY [  4.0s]" >&2; [ -n "$FAKE_FAIL_FLASH" ] && { echo "FAILED (remote: error)" >&2; exit 1; } ;;
 esac
 exit 0

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Phone Guard installer: preflight, backup, verify, flash. Works on Windows, Linux and macOS with Node 20+.
 //   node pg-install.mjs [check|unlock|backup|download|verify|flash|all] [--kit DIR] [--backup-dir DIR] [--dry-run] [--yes] [--skip-backup] [--keep-data]
-// It only ever writes system_a, userdata and md_udc (see FLASH_STEPS). It never touches the radio, identity or boot partitions.
+// It only ever writes system_<slot> (the A/B slot the phone is running from, a or b), product_<slot> when it must be emptied, userdata and md_udc (see flashSteps). It never touches the radio, identity or boot partitions.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { openSync, readSync, closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync, statSync, statfsSync, appendFileSync, readdirSync, rmSync, chmodSync } from "node:fs";
@@ -261,19 +261,29 @@ export async function backup(t, dir, { manifest = null, wait = { fastboot: async
 // A stock phone keeps about 2.3 GB of its own apps in a "product" partition, which leaves no room for our image. Our image does not use it, so
 // when it is that big it is shrunk to 64 MiB and an empty filesystem is written there (the phone still mounts it). Skipped when already small.
 export const PRODUCT_SMALL = 64 * 1024 * 1024;
-export function flashSteps({ systemBytes, keepData, shrinkProduct = false }) {
+export function flashSteps({ systemBytes, keepData, shrinkProduct = false, slot = "a" }) {
   const steps = [
     { title: "Restart the phone into its flashing mode", hint: "it shows a text menu: do not touch it", args: ["reboot", "fastboot"], wait: 8, expect: ["is-userspace", "yes"] },
     ...(shrinkProduct ? [
-      { title: "Empty the phone's old apps partition to make room", hint: "a few seconds; the original apps are in your backup", args: ["resize-logical-partition", "product_a", String(PRODUCT_SMALL)] },
-      { title: "Write an empty apps partition", hint: "a few seconds", args: ["flash", "product_a", "product_empty.img"] },
+      { title: "Empty the phone's old apps partition to make room", hint: "a few seconds; the original apps are in your backup", args: ["resize-logical-partition", `product_${slot}`, String(PRODUCT_SMALL)] },
+      { title: "Write an empty apps partition", hint: "a few seconds", args: ["flash", `product_${slot}`, "product_empty.img"] },
     ] : []),
-    { title: "Make room for the image", hint: "a few seconds", args: ["resize-logical-partition", "system_a", String(systemBytes)] },
-    { title: "Write the system image", hint: "about 2 minutes; do not unplug the phone", args: ["flash", "system_a", "system.img"] },
+    { title: "Make room for the image", hint: "a few seconds", args: ["resize-logical-partition", `system_${slot}`, String(systemBytes)] },
+    { title: "Write the system image", hint: "about 2 minutes; do not unplug the phone", args: ["flash", `system_${slot}`, "system.img"] },
   ];
   if (!keepData) steps.push({ title: "Erase the phone's user data", hint: "a few seconds", args: ["erase", "userdata"] }, { title: "Erase /metadata (md_udc on this phone)", hint: "a few seconds", args: ["erase", "md_udc"] });
   steps.push({ title: "Restart the phone", hint: "its first start takes a few minutes", args: ["reboot"] });
   return steps;
+}
+
+// Which A/B slot the phone is running from, and refuses while a system update is part-way through. Writing the other slot would
+// not bring back a phone that boots from this one (after an over-the-air update the phone runs from b, and only the _b partitions exist).
+export function currentSlot(t) {
+  const raw = getvar(t, "current-slot"), slot = raw.startsWith("_") ? raw.slice(1) : raw;
+  if (slot !== "a" && slot !== "b") throw new Error(`The phone's current slot could not be read (fastboot said: ${raw || "nothing"}). Nothing was written. Start the phone normally, put it back in flashing mode and run again.`);
+  const snap = getvar(t, "snapshot-update-status");
+  if (snap && snap !== "none") throw new Error(`A system update is part-way through (snapshot-update-status: ${snap}). Start the phone normally, let it finish, then try again. Nothing was written.`);
+  return slot;
 }
 
 export async function flash(t, kit, { keepData, ask, out = () => {}, wait = { fastboot: async () => true } }) {
@@ -285,14 +295,20 @@ export async function flash(t, kit, { keepData, ask, out = () => {}, wait = { fa
   let plan = flashSteps({ systemBytes: bytes, keepData });
   for (let n = 0; n < plan.length; n++) {
     let s = plan[n];
-    if (n === 1 && !t.dryRun) {
-      const size = Number(getvar(t, "partition-size:product_a") || NaN);
-      if (Number.isFinite(size) && size > PRODUCT_SMALL * 2) {
-        if (!existsSync(empty)) throw new Error("This phone still has its original apps partition, which has to be emptied first, but product_empty.img is not in the kit folder. Download the kit again.");
-        out(`\nThe phone's old apps partition is ${(size / 1024 ** 2).toFixed(0)} MiB and has to be emptied to make room.`);
-        plan = flashSteps({ systemBytes: bytes, keepData, shrinkProduct: true }); // same first step; the new ones follow it
-        s = plan[n];
+    if (n === 1) {   // the phone is in fastbootd and nothing has been written yet: decide the slot and the product shrink once, then build the plan once
+      let slot = "a", shrinkProduct = false;
+      if (!t.dryRun) {
+        slot = currentSlot(t);
+        const size = Number(getvar(t, `partition-size:product_${slot}`) || NaN);
+        if (Number.isFinite(size) && size > PRODUCT_SMALL * 2) {
+          if (!existsSync(empty)) throw new Error("This phone still has its original apps partition, which has to be emptied first, but product_empty.img is not in the kit folder. Download the kit again.");
+          out(`\nThe phone's old apps partition is ${(size / 1024 ** 2).toFixed(0)} MiB and has to be emptied to make room.`);
+          shrinkProduct = true;
+        }
       }
+      if (slot !== "a") out(`The phone is running from slot ${slot}, so that is the one written.`);
+      plan = flashSteps({ systemBytes: bytes, keepData, shrinkProduct, slot });
+      s = plan[n];
     }
     const args = s.args.map((x) => (x === "system.img" ? img : x === "product_empty.img" ? empty : x));
     out(`\nStep ${n + 1} of ${plan.length}: ${s.title}${s.hint ? ` (${s.hint})` : ""}`);
