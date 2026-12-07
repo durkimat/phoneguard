@@ -66,11 +66,13 @@ curl.exe -LO https://raw.githubusercontent.com/durkimat/phoneguard/main/installe
 - *You'll know it worked when:* every line says `OK`.
 
 ### 10. Flash the phone
-- Recommended on a phone you care about: first back up its IMEI and radio data. It is a separate job (about 30 minutes) that this installer does **not** do: [how to do it](../recovery-guide.md). If that data is lost, the phone cannot connect to the mobile network.
+- The image is experimental and has not yet been installed from scratch on a phone. Read the note at the top of [getting started](../getting-started.md) first.
+- Strongly recommended before you erase a phone you care about: first back up its IMEI and radio data. It is a separate job (about 30 minutes) that this installer does **not** do: [how to do it](../recovery-guide.md). If that data is lost, the phone cannot connect to the mobile network.
 - Type `node pg-install.mjs all` and press Enter.
 - It checks the phone, saves a list of the phone's settings and apps, checks the image, and asks you to type `yes` twice: once about the IMEI backup, once before it writes anything.
 - **What you will see:**
-  - Numbered stages in the terminal ("Step 1 of 6", and so on), with fastboot's own progress lines.
+  - Numbered stages in the terminal ("Step 1 of 6", and so on; 8 stages on a phone still carrying its original apps), with fastboot's own progress lines.
+  - On a phone still carrying its original apps, the installer first empties its `product` partition (the original apps are in the backup). This step has only been tested against a simulated phone.
   - The phone restarts into a **text menu** (its flashing mode). **Do not touch the menu**: the installer controls it.
   - The whole flash takes about 3 to 5 minutes, and the phone then restarts by itself.
 - Do not unplug the phone or let the computer sleep until it says `Done`.
@@ -78,6 +80,7 @@ curl.exe -LO https://raw.githubusercontent.com/durkimat/phoneguard/main/installe
 
 ### 11. Wait for the first start
 - Leave the phone alone for about 5 minutes: the first start is slow. Do not interrupt it.
+- USB debugging is switched off after the first start. You only need it again to use the computer with the phone: turn it on as in step 4 and tap **Allow** when asked.
 - *You'll know it worked when:* the phone shows its first-run screen.
 
 ### 12. Choose how to use the phone
@@ -104,10 +107,10 @@ npm start
 - Work through the wizard's steps. The optional ones (Spotify, email, calendars, WhatsApp) have a **Skip** button.
 - If you use Spotify, the child's phone needs the Spotify app: [installing Spotify on the phone](spotify-app.md).
 - The wizard guide shows each step: [family-setup.md](../family-setup.md).
-- *You'll know it worked when:* the wizard says **All set**.
+- *You'll know it worked when:* the wizard says **Setup finished**.
 
 ### 15. Set the timetable
-- Open your private parent link on your own phone and add the school and night times.
+- Open your private parent link on your own phone (the wizard shows it as a QR code: scan it with your phone's camera) and add the school and night times.
 - [Everyday controls](../family-setup.md#everyday-controls).
 
 ---

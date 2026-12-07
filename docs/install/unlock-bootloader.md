@@ -17,11 +17,11 @@ The bootloader decides which system software the phone may start. A locked one r
    It uses the `adb` and `fastboot` it found (or downloaded), restarts the phone into its bootloader, asks you to type `yes`, and runs the unlock.
 4. The phone asks you to confirm (usually the volume keys choose and the power key confirms). Confirm. The phone erases itself and restarts; this takes a few minutes.
 5. The phone shows a warning screen each time it starts from now on. That is normal for an unlocked phone.
-6. Turn USB debugging back on if the erase switched it off (it does on a phone running its original software), and check with `node pg-install.mjs check`.
+6. Turn USB debugging back on if the erase switched it off (it does on a phone running its original software), tap **Allow** when the phone asks about the computer, and check with `node pg-install.mjs check`. USB debugging is switched off again after the image's first start.
 
 ### By hand
 
-The same thing with the tools directly (use `./platform-tools/` in front of `adb` and `fastboot`, or `platform-tools\\` on Windows, if the installer downloaded them):
+The same thing with the tools directly (use `./platform-tools/` in front of `adb` and `fastboot`, or `platform-tools\` on Windows, if the installer downloaded them):
 
 ```
 adb reboot bootloader

@@ -6,7 +6,8 @@ The [Start page](../getting-started.md) has one guide per operating system. This
 
 - The installer's checks, its download of `adb` and `fastboot`, and its image download have been run against a real J36 on Linux.
 - The image itself has been flashed to a real J36 over a previous test image (with and without a wipe), and both editions have been tested on it: pairing a Family phone, locking and unlocking it from the parent side, boosting it, releasing it to Open, switching an Open phone to Family (erase), and choosing Open from fresh.
-- Not yet run: the flash on a phone straight from stock firmware, Windows and macOS (tested with simulated phones only), and the Windows USB driver help ([Windows USB help](windows-usb.md)).
+- The published image has not yet been installed from scratch on a phone: the same system was tested by updating a J36 that already had it. The step that empties a stock phone's `product` partition has been tested against a simulated phone only.
+- Not yet run: the installer's flash from stock firmware on a real phone, Windows and macOS (tested with simulated phones only), and the Windows USB driver help ([Windows USB help](windows-usb.md)).
 - Not yet tested end to end: WhatsApp linking, email and calendars on a real account, and a PIN on an Open phone.
 - Calendar, Spotify and the other wizard steps are described in [family-setup](../family-setup.md), including [known limits](../family-setup.md#known-limits).
 

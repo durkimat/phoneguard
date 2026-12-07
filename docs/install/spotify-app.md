@@ -21,7 +21,7 @@ The Spotify section of your parent page shows both halves: whether Spotify is co
 
 In the setup wizard's **Spotify** step (or any time you run the wizard again), press **Install it for me**.
 
-You need: the child's phone **plugged into this computer** with USB debugging on, **on Wi-Fi**, and `adb` on this computer (running `node pg-install.mjs check` in the phoneguard folder downloads it). It takes about 5 minutes and you do not need to touch the phone.
+You need: the child's phone **plugged into this computer** with USB debugging on (it is off after the first start: turn it on again in Developer options and allow this computer when the phone asks), **on Wi-Fi**, and `adb` on this computer (running `node pg-install.mjs check` in the phoneguard folder downloads it). It takes about 5 minutes and you do not need to touch the phone.
 
 What it does, so nothing is a surprise:
 1. Downloads Aurora Store from F-Droid and checks it against a fixed checksum, then installs it on the phone.

@@ -2,7 +2,10 @@
 
 | Symptom | What to try |
 |---|---|
-| `adb devices` shows nothing | Another USB cable (some only charge) or port; USB debugging on; unplug and replug; allow the computer on the phone's screen. |
+| `adb devices` shows nothing | Another USB cable (some only charge) or port; USB debugging on; unplug and replug; allow the computer on the phone's screen. USB debugging is switched off after the image's first start, so turn it on again (Settings, System, Developer options). |
+| `node pg-install.mjs download` says no image has been published yet | Look on the repository's Releases page for a release whose tag starts with `image-`. If there is none, the image is not out yet: see [getting the image](get-the-image.md). |
+| The installer says `product_empty.img` is not in the kit folder | The phone still has its original apps, and the file is needed to empty them. Run `node pg-install.mjs download` again in the same folder. |
+| The installer says a system update is part-way through | Start the phone normally, let the update finish, then put the phone back in flashing mode and run again. Nothing was written. |
 | `adb devices` says `unauthorized` | Look at the phone and tap **Allow** (tick "always allow"). |
 | `fastboot devices` shows nothing | Check the phone really is in fastboot mode (`adb reboot bootloader`); try another cable or port. On Windows see [Windows USB help](windows-usb.md); on Linux see the udev note in [computer setup](computer-setup.md#linux-if-the-phone-is-not-seen). |
 | `adb` or `fastboot` "not found" | Run `node pg-install.mjs check`: it offers to download them from Google. Or use `./platform-tools/adb` from the folder next to the installer. |
