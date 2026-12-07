@@ -3,13 +3,18 @@
 # Runs on the build container. Needs the host tools: `bash /src/build-otatools.sh` (make otatools-package) and unzipped to $TOOLS.
 #   bash make-ota.sh [OUT_ZIP]            default /artifacts/ota-work/ota-$(date).zip
 # update_engine drops the whole partition group of the target slot and rebuilds it from the payload, so EVERY partition in super must be in it:
-# our system, the phone's own stock vendor (VENDOR_IMG, from a backup of this phone model) and the empty product image. Nothing here touches a phone.
+# our system, vendor and the empty product image. VENDOR_IMG (from a backup of this phone model) is only read to describe the copy. Nothing here touches a phone.
 set -euo pipefail
 P=$(ls -d /out/target/product/*/ | head -1); W=${W:-/artifacts/ota-work}; TOOLS=${TOOLS:-$W/otatools}
 OUT=${1:-$W/ota-$(date -u +%Y%m%d-%H%M).zip}
 GROUP_SIZE=${GROUP_SIZE:-5366611968}   # main_a / main_b maximum on the J36 (lpdump)
 VENDOR_IMG=${VENDOR_IMG:-$W/vendor.img}; PRODUCT_IMG=${PRODUCT_IMG:-/out/product_empty.img}
 for f in "$VENDOR_IMG" "$PRODUCT_IMG"; do [ -f "$f" ] || { echo "missing $f" >&2; exit 1; }; done
+# The host tools: `make installclean` in a system build removes otatools.zip, so build and unpack them again when missing.
+if [ ! -x "$TOOLS/bin/delta_generator" ]; then
+  [ -f "$P/otatools.zip" ] || bash /src/build-otatools.sh
+  rm -rf "$TOOLS"; mkdir -p "$TOOLS"; (cd "$TOOLS" && unzip -q "$P/otatools.zip")
+fi
 export PATH=/src/lineage-21/prebuilts/jdk/jdk17/linux-x86/bin:$TOOLS/bin:$PATH
 T=$W/tf; rm -rf "$T" "$W/tf.zip"; mkdir -p "$T"/{META,IMAGES,SYSTEM,SYSTEM_EXT/etc,VENDOR,PRODUCT/etc}
 ln -s "$VENDOR_IMG" "$T/IMAGES/vendor.img"; ln -s "$PRODUCT_IMG" "$T/IMAGES/product.img"
@@ -41,5 +46,26 @@ virtual_ab_compression=true
 virtual_ab_compression_method=gz
 EOT
 (cd "$T" && zip -q -0 -r "$W/tf.zip" META SYSTEM SYSTEM_EXT VENDOR PRODUCT IMAGES)   # no -y: the image link is followed
-ota_from_target_files --partial "system vendor product" -k /src/keys-pg/releasekey --max_threads 8 "$W/tf.zip" "$OUT"
+# The stock vendor is NOT shipped: it is "copied" from the phone's own current slot (a delta of vendor against the identical vendor, so the payload
+# holds copy instructions and a hash only; a phone with any other vendor refuses the update). The "old build" given to the tool therefore contains
+# the vendor image and no other: a partition with no old image is sent whole, so the update does not depend on the phone's system or product.
+rm -f "$W/tf-source.zip"; cp "$W/tf.zip" "$W/tf-source.zip"; zip -q -d "$W/tf-source.zip" IMAGES/system.img IMAGES/product.img
+ota_from_target_files --partial "system vendor product" -i "$W/tf-source.zip" -k /src/keys-pg/releasekey --max_threads 8 "$W/tf.zip" "$OUT"
+rm -f "$W/tf-source.zip"
+# Proof that nothing of the vendor partition is in the file: every vendor operation must be a copy from the phone (no data bytes).
+rm -rf "$W/xcheck"; unzip -q "$OUT" payload.bin -d "$W/xcheck"
+PYTHONPATH=/src/lineage-21/system/update_engine/scripts python3 - "$W/xcheck/payload.bin" <<'PY'
+import sys
+from update_payload import Payload
+p = Payload(open(sys.argv[1], "rb")); p.Init()
+for q in p.manifest.partitions:
+    data = sum(o.data_length for o in q.operations)
+    types = sorted({int(o.type) for o in q.operations})
+    print(q.partition_name, "bytes shipped:", data, "operation types:", types, "needs source:", q.HasField("old_partition_info"))
+    if q.partition_name == "vendor" and (data or not q.HasField("old_partition_info")):
+        sys.exit("vendor data is in the payload: do not publish this file")
+    if q.partition_name != "vendor" and q.HasField("old_partition_info"):
+        sys.exit(q.partition_name + " depends on what is on the phone: it should be sent whole")
+PY
+rm -rf "$W/xcheck"
 (cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" | tee "$OUT.sha256")
