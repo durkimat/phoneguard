@@ -4,6 +4,9 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 
 ## Agreed, not started
 
+### Retro ringtones (owner, 2026-12-07)
+Owner suggests the retro ringtones linked from https://www.reddit.com/r/dumbphones/s/ojGieHzVKc (not readable by tooling; owner to paste the links). Check each sound's licence before shipping any: well-known makers' tones are usually copyrighted. Fall back to making our own in the same style, or let the user add their own files.
+
 ### Over-the-air updates: the mechanism is proven (2026-12-07); what is left
 Proven on the J36: update A to B and B to A with data kept; a deliberately broken update restarted 7 times and returned to the old slot by itself (patch 0029); installer and flash script follow the live slot. Left: (1) an update where Android never finishes starting, or starts but Phone Guard does not work: a watchdog, and do not mark the boot successful until Phone Guard says it is healthy; (2) the companion announces an update, the phone downloads over Wi-Fi, checks and applies it, and reports success or fallback; (3) where the 1.1 GB file is hosted; (4) fix the `pg_provision` `stat` denials. Not coverable: failures in the stock first-stage boot code, and vendor/firmware updates.
 
