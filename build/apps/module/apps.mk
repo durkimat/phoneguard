@@ -8,8 +8,13 @@ PRODUCT_COPY_FILES += vendor/phoneguard/apps/pg-timing.rc:system/etc/init/pg-tim
 ifneq ($(wildcard vendor/phoneguard/apps/phoneguard.apk),)
 PRODUCT_PACKAGES += PhoneGuard
 PRODUCT_COPY_FILES += vendor/phoneguard/apps/privapp-permissions-phoneguard.xml:system/etc/permissions/privapp-permissions-phoneguard.xml \
-    vendor/phoneguard/apps/default-permissions-phoneguard.xml:system/etc/default-permissions/default-permissions-phoneguard.xml
+    vendor/phoneguard/apps/default-permissions-phoneguard.xml:system/etc/default-permissions/default-permissions-phoneguard.xml \
+    vendor/phoneguard/apps/pg-hidden-api.xml:system/etc/sysconfig/pg-hidden-api.xml
 endif
+
+# System updates: restart a phone that never finishes starting (docs/system-updates.md)
+PRODUCT_COPY_FILES += vendor/phoneguard/apps/pg-bootwatch.rc:system/system_ext/etc/init/pg-bootwatch.rc \
+    vendor/phoneguard/apps/pg-bootwatch.sh:system/system_ext/bin/pg-bootwatch.sh
 
 # First-boot device-owner provisioning (script + init service; sepolicy in build/sepolicy/pg_provision.te).
 PRODUCT_COPY_FILES += \

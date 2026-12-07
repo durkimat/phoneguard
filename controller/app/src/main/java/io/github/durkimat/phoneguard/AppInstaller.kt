@@ -142,7 +142,9 @@ object AppInstaller {
         val jobs = Store.config(app)?.appCommands.orEmpty()
         // an update that was waiting and is no longer asked for (the parent cancelled it) is not waiting any more
         status(app)?.let { s -> if ((s.phase == Phase.WAITING || s.phase == Phase.DOWNLOADING) && jobs.none { it.id == s.job } && !running.get()) save(app, null) }
-        if (jobs.isEmpty() || !running.compareAndSet(false, true)) return
+        // a system update takes a long time and ends after a restart, so it runs on its own (SystemUpdater)
+        SystemUpdater.tick(app, jobs.firstOrNull { it.kind == "sysupdate" }?.extra, { id -> prefs(app).getString("r_$id", null) != null }, { id, s, d -> record(app, id, s, d) }, { report(app) })
+        if (jobs.none { it.kind != "sysupdate" } || !running.compareAndSet(false, true)) return
         Thread { try { process(app) } catch (e: Exception) { Log.log(app, "app jobs: ${e.javaClass.simpleName}") } finally { running.set(false) } }.start()
     }
 
@@ -164,6 +166,7 @@ object AppInstaller {
         confirmSelfInstall(c)
         for (cmd in jobs) {
             if (cmd.id.isEmpty() || p.getString("r_${cmd.id}", null) != null) continue // done already
+            if (cmd.kind == "sysupdate") continue // SystemUpdater
             if (selfInstall(c)?.job == cmd.id) continue // handed to Android: waiting to see it
             val ownUpdate = cmd.kind == "update" && cmd.pkg == c.packageName
             val wait = whyWait(c, cmd) ?: if (cmd.kind == "storeinstall") StoreInstall.whyWait(c) else null

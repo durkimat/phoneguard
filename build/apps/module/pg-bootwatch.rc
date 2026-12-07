@@ -1,0 +1,11 @@
+# Phone Guard: an updated system that starts but never finishes starting would sit there for ever. Restarting counts as a failed try, and after
+# a few of those the bootloader goes back to the old system. On a system that has already been accepted this is just one more restart.
+service pg_bootwatch /system_ext/bin/pg-bootwatch.sh
+    user root
+    group root
+    seclabel u:r:pg_provision:s0
+    oneshot
+    disabled
+
+on boot
+    start pg_bootwatch

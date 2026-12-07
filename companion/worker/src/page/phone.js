@@ -294,10 +294,22 @@ export async function phoneScreen(ctx, did) {
 
   // ---- updates and removals ------------------------------------------------------------------------------------------------
   const stUp = status(), U = v.update;
+  // the whole system (a new image, installed beside the old one): what runs, what is offered, and how an install is going
+  const SY = v.system_update, sysBusy = Boolean(SY?.queued || (SY?.status && !["done", "failed"].includes(SY.status.state)));
+  const sysDate = (b) => new Date(b * 1000).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
+  const sysWords = (t) => t.state === "downloading" ? `Downloading the system update: ${t.pct}%` : t.state === "waiting" ? `Waiting for ${t.detail || "Wi-Fi or power"}.`
+    : t.state === "installing" ? `Installing the system update: ${t.pct}%` : t.state === "restart" ? "Installed. It will restart when the phone is idle." : t.state === "done" ? "System update installed." : `System update failed${t.detail ? ": " + t.detail : "."}`;
+  const sysSec = SY ? [h("h3", {}, "System software"),
+    h("p", {}, `This phone runs the system from ${sysDate(SY.current.build)}, security level ${SY.current.securityPatch || "unknown"}.`),
+    SY.available ? h("p", {}, `A newer system is available: ${SY.available.label}, security level ${SY.available.securityPatch}.`) : h("p", { class: "mut" }, "No newer system is listed for this phone."),
+    SY.available && !sysBusy ? h("button", { disabled: !v.options?.updates_enabled, on: { click: () => { if (confirm(`The phone downloads about ${Math.round(SY.available.size / 1e6)} MB over Wi-Fi, installs in the background and restarts by itself when it is not being used. If the new system does not start, it goes back to the old one.`)) act("/system/update", {}, stUp, "System update queued for the phone.").then(redraw, () => {}); } } }, "Install system update") : null,
+    SY.queued && !SY.status ? h("p", { class: "mut" }, "Waiting for the phone (within a minute or so if it is in use, otherwise about 15 minutes).") : null,
+    SY.status ? h("p", SY.status.state === "failed" ? { class: "bad" } : {}, sysWords(SY.status)) : null] : [];
   const jobs = h("div", {}, ...v.app_commands.map((c) => h("div", { class: "row" }, `${c.kind === "remove" ? "Remove" : "Update"} ${c.name}: ${c.progress ? `${c.progress} (as of ${ago(v.device.last_seen)})` : "waiting for the phone (within a minute or so if it is in use, otherwise about 15 minutes)"}`, h("button", { on: { click: () => act("/apps/command/cancel", { id: c.id }, stUp).then(redraw, () => {}) } }, "Cancel"))), ...v.app_log.map((e) => h("div", { class: e[3] === "done" ? "ok" : "bad" }, `${new Date(e[0]).toLocaleString()}: ${e[2]} ${e[1]}: ${e[3]}${e[4] ? " (" + e[4] + ")" : ""}`)));
   const updates = sec("Updates and removals", h("label", { class: "fld chk" }, check(fam.updates_enabled, async (c) => { try { await api("/options", "POST", { updates_enabled: c }); redraw(); } catch (e) { stUp("bad", e.message); } }), h("span", {}, "Allow updating Phone Guard from here", h("small", {}, "Off until you switch it on, so nobody presses it by accident."))),
     h("p", { class: "mut" }, companionLine(fam.companion?.version, fam.latest?.companion?.version, fam.latest?.checked ? ago(fam.latest.checked) : "")),
     U ? h("p", {}, phoneAppLine(U.installed, U.version, U.available, fam.latest?.checked ? ago(fam.latest.checked) : "") + " ", U.available ? (U.ready ? h("button", { class: "pri", disabled: !U.enabled, on: { click: () => { if (confirm(`Update Phone Guard to ${U.version} on this phone?`)) act("/update", {}, stUp, "Update queued for the phone.").then(redraw, () => {}); } } }, "Update this phone") : "(no checksum published yet)") : null) : h("p", { class: "mut" }, "Looking for the newest release…"),
+    ...sysSec,
     ...(v.image_apps?.length ? [h("h3", {}, "Apps that come with the phone's software"), ...v.image_apps.map((a) => h("div", { class: "row" }, `${a.name} ${a.installed}: ${a.available ? `${a.available} is available` : "no newer version listed"}`,
       a.available ? h("button", { disabled: !a.enabled, on: { click: () => { if (confirm(`Update ${a.name} to ${a.available} on this phone?`)) act("/apps/update", { pkg: a.pkg }, stUp, "Update queued for the phone.").then(redraw, () => {}); } } }, "Update") : null))] : []),
     jobs, stUp.el);

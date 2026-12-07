@@ -58,6 +58,10 @@ grep -qxF '(typepermissive kernel)' "$S"/system_ext/etc/selinux/system_ext_sepol
 perm=$(grep -o '(typepermissive [a-z_0-9]*)' "$S"/system_ext/etc/selinux/system_ext_sepolicy.cil | awk '{print $2}' | tr -d ')' | sort | tr '\n' ' ')
 [ "$perm" = "backuptool kernel phhsu_daemon tkcore ueventd " ] && ok "permissive domains are the expected ones: $perm" || bad "unexpected permissive domains: $perm"
 
+for f in system_ext/etc/init/pg-bootwatch.rc system_ext/bin/pg-bootwatch.sh etc/sysconfig/pg-hidden-api.xml; do has "$f"; done
+grep -q 'ACCESS_CACHE_FILESYSTEM' "$S/etc/permissions/privapp-permissions-phoneguard.xml" && ok "the app may use the update folder" || bad "ACCESS_CACHE_FILESYSTEM is not granted"
+grep -qE '\(allow priv_app[^ ]* update_engine_service' "$S"/system_ext/etc/selinux/system_ext_sepolicy.cil && ok "the app may reach update_engine" || bad "no priv_app -> update_engine rule"
+
 echo "-- calls and Phone Guard"
 for f in priv-app/ImsService/ImsService.apk priv-app/MtkCapCtrl/MtkCapCtrl.apk priv-app/MtkGbaService/MtkGbaService.apk priv-app/MtkTelephonyAssist/MtkTelephonyAssist.apk \
          system_ext/priv-app/MtkCarrierConfig/MtkCarrierConfig.apk system_ext/priv-app/SimpleDeviceConfig/SimpleDeviceConfig.apk lib64/libccci_util_sys.so \

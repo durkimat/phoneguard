@@ -8,6 +8,7 @@ import * as BD from "./hub/badge.js";
 import * as FW from "./hub/follow.js";
 import * as PW from "./hub/power.js";
 import * as LT from "./hub/location-tries.js";
+import { cleanSystemUpdate } from "./hub/system-update.js";
 import { parseRelease, parseReleaseJson, parseSha256Text, parseCompanionInfo } from "./hub/store.js";
 import { migrate } from "./migrations.js";
 import { DAILY_CAP, MODES as VOICE_MODES } from "./voice.js";
@@ -20,6 +21,17 @@ const V = 1;
 const TOKEN_TTL_MS = 10 * 60 * 1000;
 const MAX_PAIR_TRIES = 3;
 const json = (o, status = 200) => Response.json(o, { status });
+// The newest system image: the newest published release tagged image-... that has system-update.json. A failed fetch keeps what was known before; a list with no such release drops it.
+async function systemImage(head, known) {
+  let list; try { const r = await fetch("https://api.github.com/repos/durkimat/phoneguard/releases?per_page=30", { headers: { accept: "application/vnd.github+json", ...head } }); if (!r.ok) return known; list = await r.json(); } catch { return known; }
+  if (!Array.isArray(list)) return known;
+  const asset = (x) => (Array.isArray(x?.assets) ? x.assets.find((a) => a?.name === "system-update.json") : null);
+  const found = list.filter((x) => x && !x.draft && !x.prerelease && String(x.tag_name ?? "").startsWith("image-") && asset(x))
+    .sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? "")))[0];
+  if (!found) return null;
+  const url = asset(found).browser_download_url; if (typeof url !== "string" || !url.startsWith("https://")) return known;
+  try { const f = await fetch(url, { headers: head }); if (!f.ok) return known; return cleanSystemUpdate(await f.json()); } catch { return known; }
+}
 
 export class Family extends DurableObject {
   constructor(ctx, env) {
@@ -301,6 +313,7 @@ export class Family extends DurableObject {
           if (rel.companion_url?.startsWith("https://")) { const c = await fetch(rel.companion_url, { headers: head }); rel.companion = c.ok ? parseCompanionInfo(await c.json().catch(() => null)) : null; }
           if (rel.sha256_url?.startsWith("https://")) { const t = await fetch(rel.sha256_url, { headers: head }); rel.sha256 = t.ok ? parseSha256Text(await t.text()) : ""; }
         }
+        rel.system = await systemImage(head, this.latest()?.system ?? null);   // its own failures never stop the app check above
         rel.checked = Date.now();
         this.sql.exec("INSERT OR REPLACE INTO meta VALUES ('latest', ?)", JSON.stringify(rel)); return json(rel);
       } catch (e) { return json({ error: "could not reach GitHub: " + e.message }, 502); }
@@ -366,6 +379,7 @@ export class Family extends DurableObject {
         if (sub === "apps/command" && body.kind === "install") { const c = H.queueStore(h.ch, h.rt, now); return done({ command: c }); }
         if (sub === "apps/command") { const c = H.queueApp(h.ch, body.kind, String(body.pkg), String(body.name ?? ""), now, body); return done({ command: c }); }
         if (sub === "apps/update") { const c = H.queueImageUpdate(h.ch, h.rt, this.latest(), opts, String(body.pkg), now); return done({ command: c }); }
+        if (sub === "system/update") { const c = H.queueSystemUpdate(h.ch, h.rt, this.latest(), opts, now); return done({ command: c }); }
         if (sub === "apps/command/cancel") { H.cancelApp(h.ch, String(body.id)); return done(); }
         if (sub === "update") { const c = H.queueUpdate(h.ch, h.rt, this.latest(), opts, now, body.override ?? null); return done({ command: c }); }
         if (sub === "copy") { const src = this.load(String(body.from)); if (!src || body.from === did) throw new Error("choose a different phone to copy from"); const parts = H.copySettings(src.ch, h.ch, body.parts ?? [], now, opts); return done({ copied: parts }); }

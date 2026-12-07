@@ -228,7 +228,7 @@ data class Config(
                 appCommands = (o.optJSONArray("appCommands") ?: JSONArray()).let { a ->
                     (0 until a.length()).mapNotNull { i ->
                         val x = a.optJSONObject(i) ?: return@mapNotNull null
-                        AppCmd(x.optString("id"), x.optString("kind"), x.optString("pkg"), x.optString("name"), x.optString("url"), x.optString("sha256"), x.optLong("size", 0))
+                        AppCmd(x.optString("id"), x.optString("kind"), x.optString("pkg"), x.optString("name"), x.optString("url"), x.optString("sha256"), x.optLong("size", 0), if (x.optString("kind") == "sysupdate") x.toString() else "")
                     }
                 },
                 look = o.optJSONObject("look")?.let { l ->
@@ -269,7 +269,8 @@ data class Config(
 data class ParentLook(val theme: String? = null, val font: String? = null, val menuStyle: String? = null, val accent: Int? = null, val opts: Map<String, String> = emptyMap())
 
 /** One job from HA for the app installer: install (or update) an app from a download address, or remove one. */
-data class AppCmd(val id: String, val kind: String, val pkg: String, val name: String, val url: String, val sha256: String, val size: Long)
+/** [extra] is the whole command for kinds with more fields (sysupdate). */
+data class AppCmd(val id: String, val kind: String, val pkg: String, val name: String, val url: String, val sha256: String, val size: Long, val extra: String = "")
 
 /** Extra time with a chosen mode. Applied as a union with the scheduled mode, so it never reduces access. */
 data class Boost(val mode: String, val until: Long)

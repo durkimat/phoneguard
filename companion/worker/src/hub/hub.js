@@ -7,6 +7,7 @@ import * as LW from "./location-watch.js";
 import * as LT from "./location-tries.js";
 import { validPkg, isNewer } from "./store.js";
 import { IMAGE_APPS, imageAppsFor, imageUpdate } from "./image-apps.js";
+import { reportedSystem, systemAvailable, systemUpdateFor } from "./system-update.js";
 
 // The one app store a parent can install from here. The address and checksum are pinned in this file: a caller can never choose them.
 /** Apps the phone fetches itself through the app store (Aurora): it opens the store page and presses Install. Needs a phone app that reports `storeInstall`. */
@@ -264,6 +265,16 @@ export function queueImageUpdate(ch, rt, latest, options, pkg, nowMs, newId = ()
   cmds.push(cmd); return cmd;
 }
 
+/** Queues the whole system update for this phone (hub/system-update.js): only the one the release lists, for the same device and vendor. */
+export function queueSystemUpdate(ch, rt, latest, options, nowMs, newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 12)) {
+  if (!options?.updates_enabled) fail("updates are switched off (the switch is in the Updates and removals section)");
+  const a = systemAvailable(rt?.state, latest); if (!a) fail("there is no system update for this phone");
+  const cmds = (ch.commands ??= []);
+  if (cmds.some((c) => c.kind === "sysupdate")) fail("the system update is already waiting for the phone");
+  const u = latest.system, cmd = { id: newId(), kind: "sysupdate", name: `System update ${u.label}`.trim().slice(0, 60), url: u.url, size: u.size, sha256: u.sha256, payloadOffset: u.payloadOffset, payloadSize: u.payloadSize, headers: u.headers, build: u.build, device: u.device, vendor: u.vendor, at: nowMs };
+  cmds.push(cmd); return cmd;
+}
+
 // ---- sealed secrets, email and calendars ------------------------------------------------------------------------------
 
 export const SECRET_NAME = /^[a-z][a-z0-9_.]{0,39}$/;
@@ -328,6 +339,7 @@ export function mergeUsage(rt, usage) {
 export function mergeSync(ch, rt, payload, nowMs) {
   rt.last_seen = nowMs;
   rt.state = payload.state && typeof payload.state === "object" ? payload.state : {};
+  const sys = reportedSystem(rt.state); if (sys) rt.state.system = sys; else delete rt.state.system;   // only the cleaned system report is kept
   rt.apps = Array.isArray(payload.apps) ? payload.apps.filter((a) => a && typeof a.pkg === "string").map((a) => ({ pkg: a.pkg, label: String(a.label ?? a.pkg).slice(0, 80), hidden: Boolean(a.hidden) })) : [];
   if (typeof payload.cfgh === "string") rt.cfgh = payload.cfgh;
   mergeUsage(rt, payload.usage);
@@ -383,7 +395,7 @@ export function view(ch, rt, options, latest, nowMs) {
     apps: rt.apps.map((a) => ({ ...a })), pending_apps: rt.apps.filter((a) => !known.has(a.pkg)).map((a) => ({ ...a })),
     usage: rt.usage ?? {}, labels: rt.labels ?? {},
     app_commands: (ch.commands ?? []).map((c) => ({ id: c.id, kind: c.kind, pkg: c.pkg, name: c.name, progress: updateProgress(c, rt.state) })), app_log: [...(ch.app_log ?? [])].reverse().slice(0, 8),
-    update: updateFor(rt, latest, options), image_apps: imageAppsFor(rt, latest, options),
+    update: updateFor(rt, latest, options), image_apps: imageAppsFor(rt, latest, options), system_update: systemUpdateFor(rt, latest, ch.commands ?? []),
     power: PW.summarize(rt.power ?? [], nowMs), reaped: PW.summarizeReaped(rt.reaped ?? [], nowMs), radios: RD.summarize(rt.radios ?? [], rt.last_seen, nowMs),
     lock: { sent: ch.lock ?? null, phone: rt.state?.lock ?? null },
     store: { name: STORE_APPS["com.aurora.store"].name, version: STORE_APPS["com.aurora.store"].version, installed: rt.apps.some((a) => a.pkg === "com.aurora.store"), waiting: (ch.commands ?? []).some((c) => c.kind === "install" && c.pkg === "com.aurora.store"), auto: options?.app_store_auto !== false },

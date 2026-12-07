@@ -69,3 +69,24 @@ for q in p.manifest.partitions:
 PY
 rm -rf "$W/xcheck"
 (cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" | tee "$OUT.sha256")
+# What the companion reads to offer this file (docs/system-updates.md). TAG is the GitHub release it will be attached to.
+TAG=${TAG:-image-$(date -u +%Y%m%d)}
+python3 - "$OUT" "$TAG" "$P/system/build.prop" "$T/VENDOR/build.prop" <<'PY'
+import sys, json, zipfile, hashlib, time
+out, tag, sysprop, venprop = sys.argv[1:]
+def prop(f, k): return next(l.split("=", 1)[1].strip() for l in open(f) if l.startswith(k + "="))
+z = zipfile.ZipFile(out)
+meta = dict(l.split("=", 1) for l in z.read("META-INF/com/android/metadata").decode().split("\n") if "=" in l)
+files = {e.split(":")[0]: [int(x) for x in e.split(":")[1:]] for e in meta["ota-streaming-property-files"].strip().split(",")}
+h = hashlib.sha256()
+with open(out, "rb") as f:
+    for block in iter(lambda: f.read(1 << 20), b""): h.update(block)
+build = int(prop(sysprop, "ro.build.date.utc"))
+d = {"format": 1, "build": build, "label": time.strftime("%-d %B %Y", time.gmtime(build)), "securityPatch": prop(sysprop, "ro.build.version.security_patch"),
+     "device": meta["pre-device"].strip(), "vendor": prop(venprop, "ro.vendor.build.fingerprint"),
+     "url": f"https://github.com/durkimat/phoneguard/releases/download/{tag}/phoneguard-update.zip",
+     "size": __import__("os").path.getsize(out), "sha256": h.hexdigest(), "payloadOffset": files["payload.bin"][0], "payloadSize": files["payload.bin"][1],
+     "headers": [l for l in z.read("payload_properties.txt").decode().split("\n") if l]}
+path = out.rsplit("/", 1)[0] + "/system-update.json"
+json.dump(d, open(path, "w"), indent=1); print("wrote", path)
+PY

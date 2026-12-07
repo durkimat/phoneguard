@@ -193,6 +193,7 @@ object Link {
             .put("wa", JSONObject().put("linked", io.github.durkimat.phoneguard.whatsapp.WhatsApp.linked(c)).put("status", io.github.durkimat.phoneguard.whatsapp.WhatsApp.status).put("setup", io.github.durkimat.phoneguard.whatsapp.SetupRunner.report(c)))
         state.put("updates", UpdateRunner.report(c))
         AppInstaller.status(c)?.let { state.put("update", it.toJson()) } // where an update of Phone Guard has got to
+        SystemUpdater.report(c)?.let { state.put("system", it) } // the system image: what it runs, and any update of it
         state.put("locSources", LocationReporter.sourcesNow(c)) // which ways of finding a position this phone has
         state.put("usageAllowed", Usage.allowed(c)).put("canOverlay", TouchBlocker.canDraw(c)).put("canSilence", SoundEnforcer.canSilence(c))
             .put("lockdown", JSONObject().put("launcher", eff.lockdown.launcher).put("touch", eff.lockdown.touch)
