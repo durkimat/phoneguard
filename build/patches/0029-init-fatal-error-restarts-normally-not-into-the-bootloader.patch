@@ -1,0 +1,16 @@
+# repo: system/core
+# Phone Guard: over-the-air safety. A fatal init error restarts the phone instead of leaving it in the bootloader, so the slot retry count runs down.
+diff --git a/init/reboot_utils.cpp b/init/reboot_utils.cpp
+index 547b1869f..e76a4efca 100644
+--- a/init/reboot_utils.cpp
++++ b/init/reboot_utils.cpp
+@@ -37,7 +37,8 @@
+ namespace android {
+ namespace init {
+ 
+-static std::string init_fatal_reboot_target = "bootloader";
++// Phone Guard: restart normally, not into the bootloader, so a system update that cannot start is retried and then abandoned for the old slot.
++static std::string init_fatal_reboot_target = "";
+ static bool init_fatal_panic = false;
+ 
+ // this needs to read the /proc/* files directly because it is called before
