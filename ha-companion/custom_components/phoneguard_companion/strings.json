@@ -1,0 +1,53 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Phone Guard",
+        "description": "Enter the HTTPS address of your companion and an access key. Create the key on the Phone Guard parent page under Settings, Home Assistant.",
+        "data": {
+          "address": "Companion address",
+          "access_key": "Access key"
+        },
+        "data_description": {
+          "address": "For example https://name.workers.dev",
+          "access_key": "Starts with pgk_. A read-only key is enough to see phones, but not to change modes."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Phone Guard access key",
+        "description": "The access key for {address} was rejected. Enter a new key from the Phone Guard parent page.",
+        "data": {
+          "access_key": "Access key"
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Enter the HTTPS address of your companion, for example https://name.workers.dev",
+      "invalid_auth": "The access key was rejected.",
+      "cannot_connect": "Could not reach the companion. Check the address and your connection.",
+      "unknown": "Something went wrong. Try again."
+    },
+    "abort": {
+      "already_configured": "This companion is already set up.",
+      "reauth_successful": "Access key updated."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "last_seen": {
+        "name": "Last seen"
+      },
+      "current_mode": {
+        "name": "Current mode"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Mode"
+      }
+    }
+  }
+}
