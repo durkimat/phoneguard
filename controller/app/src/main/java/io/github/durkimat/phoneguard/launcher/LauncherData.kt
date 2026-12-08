@@ -293,8 +293,9 @@ object LauncherData {
         val k = key(address)
         var newest = 0L
         try {
-            c.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf("address", "date"), null, null, "date DESC LIMIT 400")?.use { cur ->
-                while (cur.moveToNext()) if (key(cur.getString(0).orEmpty()) == k) newest = maxOf(newest, cur.getLong(1))
+            c.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf("address", "date"), null, null, "date DESC")?.use { cur ->
+                var n = 0
+                while (n++ < SMS_ROWS && cur.moveToNext()) if (key(cur.getString(0).orEmpty()) == k) newest = maxOf(newest, cur.getLong(1))
             }
         } catch (_: Exception) { }
         newest = maxOf(newest, Clock.now())
@@ -319,9 +320,9 @@ object LauncherData {
         try {
             c.contentResolver.query(
                 CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.CACHED_NAME, CallLog.Calls.TYPE, CallLog.Calls.DATE),
-                null, null, CallLog.Calls.DATE + " DESC LIMIT 50",
+                null, null, CallLog.Calls.DATE + " DESC",   // no LIMIT here: see convos()
             )?.use { cur ->
-                while (cur.moveToNext()) {
+                while (out.size < 50 && cur.moveToNext()) {
                     val number = cur.getString(0).orEmpty()
                     val type = when (cur.getInt(2)) { CallLog.Calls.OUTGOING_TYPE -> 2; CallLog.Calls.MISSED_TYPE, CallLog.Calls.REJECTED_TYPE -> 3; else -> 1 }
                     val name = names[key(number)] ?: cur.getString(1)?.takeIf { it.isNotBlank() } ?: number.ifBlank { "Unknown" }
@@ -365,15 +366,19 @@ object LauncherData {
         prefs(c).edit().putString("sent", arr.toString()).apply()
     }
 
+    private const val SMS_ROWS = 400
+
     /** All conversations, newest first. Reads the phone's texts plus the ones we sent. */
     fun convos(c: Context, contacts: List<Contact>): List<Convo> {
         class Raw(val address: String, val msg: Msg, val unread: Boolean)
         val raws = ArrayList<Raw>()
         try {
             c.contentResolver.query(
-                Telephony.Sms.CONTENT_URI, arrayOf("address", "body", "date", "type", "read"), null, null, "date DESC LIMIT 400",
+                // Only a plain sort order: Android's text store refuses anything more (such as LIMIT) from an app that is not the texting app.
+                Telephony.Sms.CONTENT_URI, arrayOf("address", "body", "date", "type", "read"), null, null, "date DESC",
             )?.use { cur ->
-                while (cur.moveToNext()) {
+                var n = 0
+                while (n++ < SMS_ROWS && cur.moveToNext()) {
                     val addr = cur.getString(0) ?: continue
                     val type = cur.getInt(3)
                     raws.add(Raw(addr, Msg(cur.getString(1).orEmpty(), cur.getLong(2), type != 1), type == 1 && cur.getInt(4) == 0 && cur.getLong(2) > seenSms(c, addr)))
