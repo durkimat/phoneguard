@@ -199,7 +199,8 @@ class LauncherActivity : Activity() {
         model.stickersAvailable = !assets.list("stickers").isNullOrEmpty()
         model.voiceOn = voiceAllowed()
         loadClock()
-        dirty.getAndUpdate { it or D.INFO or D.APPS } // the mode, packages and connections may have changed while another app was in front
+        // texts and calls too: a read made just after the phone started can come back short, and nothing else would ask again until a new one arrived
+        dirty.getAndUpdate { it or D.INFO or D.APPS or D.CONVOS or D.CALLS } // the mode, packages and connections may have changed while another app was in front
         refresh()
         pendingDial?.let { model.startDial(it); pendingDial = null; refresh() }
         pendingVoice?.let { pendingVoice = null; voiceAction(it) }
@@ -726,6 +727,8 @@ class LauncherActivity : Activity() {
         var bits = dirty.getAndSet(0)
         if (bits == 0) return
         if (bits and D.CONTACTS != 0) bits = bits or D.CALLS or D.CONVOS or D.WA // names come from the contacts
+        if (bits and D.SCREEN != 0 && model.screen == Screen.INBOX) bits = bits or D.CONVOS // opening Messages or the call log reads them afresh
+        if (bits and D.SCREEN != 0 && model.screen == Screen.CALLLOG) bits = bits or D.CALLS
         loading = true
         val screen = model.screen
         val provider = model.provider
