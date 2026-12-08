@@ -65,6 +65,16 @@ table.soft{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}table
 .approws{padding:0 14px}.approw{flex-wrap:wrap;row-gap:6px}.approw .pbody{flex:1 1 0;min-width:0}.approw .pbody small{display:block}.approw .chev{order:1}.approw .pills{order:2;flex:1 1 100%;display:flex;gap:4px;flex-wrap:wrap;padding-left:46px}
 .pill.on{background:var(--acc);color:var(--bg)}.pill.off{background:transparent;border:1px dashed var(--line);color:var(--mut)}
 .tile.tap{min-height:44px}.alert{margin-top:10px}
+/* companion 0.19.0: the Rules week (a bar per day), its legend, and the services cards */
+.wk{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.wrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:8px;padding:4px 6px;min-height:40px;color:var(--fg)}
+.wrow:hover,.wrow:focus-visible{border-color:var(--acc)}
+.wday{width:2.6em;flex:none;color:var(--mut);font-size:14px}
+.wbar{position:relative;flex:1;height:18px;background:var(--line);border-radius:4px;overflow:hidden}
+.wseg{position:absolute;top:0;height:100%;display:block}
+.wlegend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin:6px 0}
+.wlegend .sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.svc{display:flex;gap:12px;align-items:center;margin:8px 0}.svc .pbody{flex:1;min-width:0}
 </style></head>
 <body><main><h1>Phone Guard</h1><div id="app" aria-live="polite"></div></main>
 <script type="module" src="/app.js"></script></body></html>

@@ -35,5 +35,5 @@ export function phoneLine({ lockSet = false, timeLocal = false } = {}) {
   return `Screen lock ${lockSet ? "set" : "not set"} · time ${timeLocal ? "can be set on the phone" : "from the network"}`;
 }
 
-/** Where a "still to set up" item opens: a home-screen area and its name. */
-export const todoArea = (tab) => (tab === "timetable" ? "rules" : "services");
+/** Where a "still to set up" item opens: a home-screen area, or one service's page (services/whatsapp, ...). */
+export const todoArea = (tab) => (tab === "timetable" ? "rules" : tab === "services" ? "services" : `services/${tab}`);

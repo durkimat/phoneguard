@@ -66,9 +66,10 @@ async function render() {
   if (invite) return $app.append(addDeviceView());
   if (!key) return $app.append(signIn());
   try {
-    const [waiting, phones, fam] = await Promise.all([api("/pairings"), api("/devices"), api("/options")]);
+    const [waiting, listed, fam] = await Promise.all([api("/pairings"), api("/devices"), api("/options")]);
+    const phones = [...listed].sort((a, b) => String(a.name).localeCompare(String(b.name)) || String(a.did).localeCompare(String(b.did)));
     if (my !== seq) return;
-    if (deepSpotify) { const d = phones.find((x) => x.did === deepSpotify); deepSpotify = null; if (d) { section_ = "devices"; devDid = d.did; devArea = ""; } }
+    if (deepSpotify) { const d = phones.find((x) => x.did === deepSpotify); deepSpotify = null; if (d) { section_ = "devices"; devDid = d.did; devArea = "services/music"; } }   // the sign-in came back: the Music page shows the connection
     onHome = section_ === "family"; familyWaiting = waitingKey(waiting);
     const views = onHome ? await viewsOf(phones) : {};
     if (my !== seq) return;
@@ -96,7 +97,8 @@ async function refreshHome() {
   if (!family?.el.isConnected) return render();
   homeLooked = Date.now();
   try {
-    const [waiting, phones, fam] = await Promise.all([api("/pairings"), api("/devices"), api("/options")]);
+    const [waiting, listed, fam] = await Promise.all([api("/pairings"), api("/devices"), api("/options")]);
+    const phones = [...listed].sort((a, b) => String(a.name).localeCompare(String(b.name)) || String(a.did).localeCompare(String(b.did)));
     if (!onHome || !family?.el.isConnected) return;
     if (waitingKey(waiting) !== familyWaiting || !phones.length) return render();
     family.update(phones, alertsFor(phones));

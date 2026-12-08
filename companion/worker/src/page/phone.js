@@ -15,6 +15,7 @@ import { PROVIDERS, UNSUPPORTED, providerFor } from "/providers.js";
 import { followControls } from "/follow-controls.js";
 import { appRows, appGroups, storePackages, toggleList, overnightSettings, overnightHandles, overnightWith, pendingOf } from "/apps-model.js";
 import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea } from "/phone-model.js";
+import { MODE_GROUPS, modeRow, modeOn, groupSummary, weekRuns, weekRowText, modeColours, tamperSummary, copyDay } from "/rules-model.js";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const RESTRICTIONS = [
@@ -26,17 +27,7 @@ const RESTRICTIONS = [
   ["no_control_apps", "Block uninstall, force stop and clear data", "For every app, which also stops you doing it on the phone.", false],
   ["no_install_unknown_sources", "Block installing apps from unknown sources", "", false],
 ];
-const LOC_EVERY = [[0, "Live"], [1, "1 min"], [5, "5 min"], [10, "10 min"], [15, "15 min"], [30, "30 min"], [60, "1 hour"], [240, "4 hours"], [1440, "Daily"]];
-const MODE_ROWS = [
-  ["Grey screen", "gray", "bool"], ["Home screen", "launcher", [["default", "Normal"], ["nokia", "Nokia screens"]]], ["Touchscreen works", "touch", "bool"], ["Pull-down shade works", "shade", "bool"],
-  ["Sound", "sound", [["normal", "Normal"], ["vibrate", "Vibrate"], ["silent", "Silent"]]], ["WhatsApp checks", "wa", [["off", "Off"], ["open", "When opened"], ["30", "Every 30 min"], ["60", "Hourly"]]],
-  ["WhatsApp app", "wa_app", [["auto", "Auto"], ["simple", "Our screens"], ["full", "Real app"]]], ["Internet radio", "radio", [["any", "Any station"], ["presets", "My list only"], ["off", "Off"]]],
-  ["Radios sleep when locked", "radios_sleep", "bool"], ["Radios go off after the phone is locked", "radios_after_sec", [[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]]], ["Mobile data left on the home screen", "data_widget", "bool"], ["Incoming calls allowed", "inbound", "bool"], ["Camera offered", "camera", "bool"], ["Plain wallpaper, whatever was chosen (calm cards)", "plain_wall", "bool"], ["Voice typing (microphone in text boxes)", "voice_typing", "bool"], ["Voice commands", "voice_cmds", "bool"], ["Navigate (maps and journeys; keeps the phone's location on, without changing what is reported to you)", "where_to", "bool"], ["Alarms and timer allowed (they stay silent when off)", "alarms", "bool"],
-  ["Location", "location", [["off", "Off"], ["network", "Low accuracy (no GPS)"], ["gps", "GPS (best available)"]]], ["Location every", "loc_every", LOC_EVERY],
-  ["Notifications", "notes", [["show", "Listed"], ["off", "Cleared"]]], ["Locked to allowed apps", "kiosk", "bool"],
-  ["Close apps once the screen has been off", "screen_off_min", [[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"], [0, "Never"]]], ["Close idle apps after", "idle_min", [[0, "Never"], [5, "5 min"], [10, "10 min"], [30, "30 min"], [60, "1 hour"]]],
-  ["Allow new apps automatically", "auto_new", "bool"],
-];
+const RECOMMENDED = RESTRICTIONS.filter((r) => r[3]).map((r) => r[0]);   // the set "Back to the recommended set" returns to
 const OWN_PACKAGE = "io.github.durkimat.phoneguard";
 const SOFT_BUSY = new Set(["queued", "waiting", "downloading", "installing", "restart"]);
 const NOTHING = /no update ready|no system update/;   // refused because nothing is listed for this phone: show the fresh state, not an error
@@ -44,6 +35,7 @@ const LOG_UPDATE = ["update", "appupdate", "sysupdate"];
 const closedSet = new Set();   // sections the parent closed stay closed after a redraw (everything else is open)
 let coreTimer = 0;   // the one timer that refreshes Core software while something is under way (see refreshCore)
 let appFilter = "all";   // the Apps page's filter chip ("all" or a mode), kept while the parent is in the app
+let ruleModeSel = "";   // the mode whose settings the Rules page lists (its chip)
 let trackChoosing = false;   // the "Track now" choice of minutes is open (see followControls)
 const colourOf = (s) => COLOURS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLOURS.length];
 export const AREAS = { mode: "Mode now", location: "Location", screen: "Screen time", battery: "Battery", rules: "Rules", apps: "Apps", services: "Services", software: "Software", phone: "Phone" };
@@ -119,40 +111,94 @@ export async function phoneScreen(ctx, did, area = "") {
     areaRow("Phone", phoneLine({ lockSet: !!v.lock?.phone?.set, timeLocal: !!v.time_local }), "phone"));
 
   // ---- Mode now: override, boost, holiday -------------------------------------------------------------------------------------
-  const stOv = status(), stBoost = status(), stHol = status();
+  const stOv = status(), stBoost = status();
   const ovSel = select([["auto", "Follow the timetable"], ...modeIds.map((m) => [m, `Force ${mname(m)}`])], v.override ?? "auto", async (val) => { await act("/override", { mode: val }, stOv, val === "auto" ? "Back to the timetable." : `Forced to ${mname(val)}.`).then(redraw, () => {}); });
   let bMode = modeIds.includes("day") ? "day" : modeIds[0];
   const boostSel = select(modeIds.map((m) => [m, mname(m)]), bMode, (x) => (bMode = x));
   const bBtn = (min, text) => h("button", { on: { click: () => act("/boost", { mode: bMode, minutes: min }, stBoost, "Boost set.").then(redraw, () => {}) } }, text);
-  const from = h("input", { type: "date", value: v.holiday?.from ?? "", "aria-label": "Holiday from" }), until = h("input", { type: "date", value: v.holiday?.until ?? "", "aria-label": "Holiday until" });
+  const holidayLine = h("p", { class: "mut" }, "Holiday: ", v.holiday?.from && v.holiday?.until ? `${v.holiday.from} to ${v.holiday.until}` : "none set", " ", h("a", { href: "#devices", on: { click: (e) => { e.preventDefault(); to("rules/holiday"); } } }, "Change in Rules"));
   const right = sec("Right now",
     field("Mode", ovSel, "Forcing a mode stays until you choose the timetable again."), stOv.el,
     h("div", { class: "fld" }, h("span", {}, "Boost", h("small", {}, "Give a mode for a while, then return to the timetable. Pressing again adds time, up to 3 hours.")), h("div", { class: "row" }, boostSel, bBtn(15, "+15 min"), bBtn(30, "+30 min"), bBtn(60, "+1 hour"), v.boost ? h("button", { on: { click: () => act("/boost/cancel", {}, stBoost, "Boost cancelled.").then(redraw, () => {}) } }, "Cancel boost") : null)), stBoost.el,
-    h("div", { class: "fld" }, h("span", {}, "Holiday", h("small", {}, "School/work becomes Day on these dates, including the end date.")), h("div", { class: "row" }, from, "to", until, h("button", { on: { click: () => act("/holiday", { from: from.value, until: until.value }, stHol, "Holiday saved.").then(redraw, () => {}) } }, "Save"), v.holiday ? h("button", { on: { click: () => act("/holiday", {}, stHol, "Holiday cleared.").then(redraw, () => {}) } }, "Clear") : null)), stHol.el);
+    holidayLine);
 
-  // ---- Rules: the timetable, mode settings, restrictions -------------------------------------------------------------------------
-  const week = Object.fromEntries(DAYS.map((_, i) => [String(i + 1), structuredClone(v.week[String(i + 1)] ?? [])])), stTt = status(), ttBox = h("div", {});
-  const drawTt = () => ttBox.replaceChildren(...DAYS.map((name, i) => { const id = String(i + 1);
-    return h("div", { class: "card" }, h("strong", {}, name), week[id].map((b, bi) => h("div", { class: "row" },
-      h("input", { type: "time", value: hm(b[0]), "aria-label": name + " start", on: { change: (e) => { b[0] = toMin(e.target.value); } } }), "to",
-      h("input", { type: "time", value: hm(b[1] >= 1440 ? 1439 : b[1]), "aria-label": name + " end", on: { change: (e) => { b[1] = toMin(e.target.value); } } }),
+  // ---- Rules: the week (a bar per day; tap one to change it), base and time zone, holiday, what each mode does, tamper protection -----
+  const colours = modeColours(modeIds), mnames = Object.fromEntries(modeIds.map((m) => [m, mname(m)]));
+  const weekFull = () => Object.fromEntries(DAYS.map((_, i) => [String(i + 1), structuredClone(v.week[String(i + 1)] ?? [])]));
+  const weekRows = h("div", { class: "wk" }, DAYS.map((name, i) => { const id = String(i + 1), blocks = v.week[id] ?? [];
+    return h("button", { class: "wrow", "aria-label": weekRowText(name, blocks, v.base, mnames), title: `Change ${name}`, on: { click: () => to(`rules/day/${id}`) } },
+      h("span", { class: "wday", "aria-hidden": "true" }, name.slice(0, 3)),
+      h("span", { class: "wbar", "aria-hidden": "true" }, weekRuns(blocks, v.base).map((r) => h("i", { class: r.gap ? "wseg gap" : "wseg", style: `left:${(r.from / 1440) * 100}%;width:${((r.to - r.from) / 1440) * 100}%;background:${colours[r.mode] ?? "#888"}` })))); }));
+  const legend = h("div", { class: "wlegend", "aria-hidden": "true" }, modeIds.map((m) => h("span", {}, h("i", { class: "sw", style: `background:${colours[m]}` }), mname(m))));
+  const weekCard = h("div", { class: "card" }, h("strong", {}, "The week"), weekRows, legend, h("p", { class: "mut small" }, `Tap a day to change it. Times are in ${v.tz}. A gap uses the base mode.`));
+  const stBase = status(), baseSel = select(modeIds.map((m) => [m, mname(m)]), v.base, () => {}), tz = h("input", { value: v.tz, "aria-label": "Time zone" });
+  // folded: set once, rarely changed
+  const baseCard = h("details", { class: "card" }, h("summary", {}, `Base mode and time zone: ${baseSel.selectedOptions[0]?.textContent ?? baseSel.value} · ${tz.value}`), field("Base mode", baseSel, "Used where no block covers the time."), field("Time zone", tz, "For example Europe/London"),
+    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ week: weekFull(), base: baseSel.value, tz: tz.value.trim() }, stBase, "Saved. The phone picks it up at its next check-in.") } }, "Save base and time zone")), stBase.el);
+  const holidayText = v.holiday?.from && v.holiday?.until ? `${v.holiday.from} to ${v.holiday.until}` : "None set";
+  const ruleMode = modeIds.includes(ruleModeSel) ? ruleModeSel : modeIds.includes("day") ? "day" : modeIds[0];
+  const modeChips = h("div", { class: "chips", role: "group", "aria-label": "Mode" }, modeIds.map((m) => h("button", { class: `chip${ruleMode === m ? " on" : ""}`, "aria-pressed": String(ruleMode === m), on: { click: () => { ruleModeSel = m; redraw(); } } }, mname(m))));
+  const rulesHome = () => [pageHead(AREAS.rules, ""), weekCard, baseCard,
+    h("div", { class: "card alist" }, areaRow("Holiday", holidayText, "rules/holiday")),
+    h("h2", {}, "What each mode does"), modeChips,
+    h("div", { class: "card alist" }, MODE_GROUPS.map((g) => areaRow(g.title, groupSummary(g.id, v.modes[ruleMode]), `rules/mode/${ruleMode}/${g.id}`))),
+    h("h2", {}, "More"), h("div", { class: "card alist" }, areaRow("Tamper protection", tamperSummary(v.restrictions, RECOMMENDED).text, "rules/tamper"))];
+
+  // one day: its blocks, copy to other days, Save (the whole week is sent, as the timetable always was)
+  const dayPage = (id) => {
+    const name = DAYS[Number(id) - 1], st = status(), box = h("div", {}), others = DAYS.map((d, i) => [String(i + 1), d]).filter(([k]) => k !== id), pick = Object.fromEntries(others.map(([k]) => [k, false]));
+    let draft = weekFull();
+    const blockRow = (b, bi) => h("div", { class: "row" },
+      h("input", { type: "time", value: hm(b[0]), "aria-label": name + " start", on: { change: (e) => { const t = toMin(e.target.value); if (Number.isFinite(t)) b[0] = t; } } }), "to",
+      h("input", { type: "time", value: hm(b[1] >= 1440 ? 1439 : b[1]), "aria-label": name + " end", on: { change: (e) => { const t = toMin(e.target.value); if (Number.isFinite(t)) b[1] = t; } } }),
       select(modeIds.map((m) => [m, mname(m)]), b[2], (x) => (b[2] = x), { "aria-label": name + " mode" }),
-      h("button", { "aria-label": "Remove block", on: { click: () => { week[id].splice(bi, 1); drawTt(); } } }, "Remove"))),
-      h("div", { class: "row" }, h("button", { on: { click: () => { week[id].push([0, 60, modeIds[0]]); drawTt(); } } }, "Add block"), i === 0 ? h("button", { on: { click: () => { for (let k = 2; k <= 5; k++) week[String(k)] = structuredClone(week["1"]); drawTt(); } } }, "Copy to Tue to Fri") : null)); }));
-  drawTt();
-  const baseSel = select(modeIds.map((m) => [m, mname(m)]), v.base, () => {}), tz = h("input", { value: v.tz, "aria-label": "Time zone" });
-  const timetable = sec("Timetable", h("p", { class: "mut" }, `Times are in ${v.tz}. A gap uses the base mode.`), field("Base mode", baseSel), field("Time zone", tz, "For example Europe/London"), ttBox,
-    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => { const days = Object.fromEntries(Object.entries(week).filter(([, b]) => b.length)), problems = checkPattern({ tz: tz.value, days }, v.modes); if (problems.length) return stTt("bad", "Please fix the timetable", problems); patchChild({ week: Object.fromEntries(Object.entries(week).map(([k, b]) => [k, b])), base: baseSel.value, tz: tz.value.trim() }, stTt, "Saved. The phone picks it up at its next check-in."); } } }, "Save timetable")), stTt.el);
+      h("button", { "aria-label": "Remove block", on: { click: () => { draft[id].splice(bi, 1); drawBlocks(); } } }, "Remove"));
+    const drawBlocks = () => box.replaceChildren(...(draft[id].length ? draft[id].map(blockRow) : [h("p", { class: "mut" }, "No blocks: the base mode is used all day.")]),
+      h("div", { class: "row" }, h("button", { on: { click: () => { draft[id].push([0, 60, modeIds[0]]); drawBlocks(); } } }, "Add block")));
+    drawBlocks();
+    const copied = (list) => `Copied to ${list.map((k) => DAYS[Number(k) - 1].slice(0, 3)).join(", ")}. Save to keep it.`;
+    const copyCard = h("div", { class: "card" }, h("strong", {}, "Copy to..."), h("p", { class: "mut" }, "Copying replaces the blocks of the days you tick. Save to keep it."),
+      h("div", { class: "row" }, others.map(([k, d]) => h("label", {}, check(false, (c) => (pick[k] = c)), " " + d.slice(0, 3)))),
+      h("div", { class: "row" }, h("button", { on: { click: () => { const list = Object.keys(pick).filter((k) => pick[k]); if (!list.length) return st("bad", "Tick the days to copy to."); draft = copyDay(draft, id, list); st("mut", copied(list)); drawBlocks(); } } }, "Copy to the ticked days"),
+        id === "1" ? h("button", { on: { click: () => { draft = copyDay(draft, id, ["2", "3", "4", "5"]); st("mut", copied(["2", "3", "4", "5"])); drawBlocks(); } } }, "Copy to Tue to Fri") : null));
+    return [pageHead(name, "rules"), h("div", { class: "card" }, h("p", { class: "mut" }, `Times are in ${v.tz}. A gap uses the base mode.`), box), copyCard,
+      h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => { const days = Object.fromEntries(Object.entries(draft).filter(([, b]) => b.length)), problems = checkPattern({ tz: v.tz, days }, v.modes); if (problems.length) return st("bad", "Please fix the timetable", problems); patchChild({ week: draft, base: v.base, tz: v.tz }, st, "Saved. The phone picks it up at its next check-in."); } } }, "Save")), st.el];
+  };
 
-  const setMode = (m, key, val) => { const modes = structuredClone(v.modes); modes[m][key] = val; patchChild({ modes }, stModes, "Saved."); };
-  const stModes = status();
-  const modeTable = h("table", { class: "mx" }, h("tr", {}, h("th", {}), modeIds.map((m) => h("th", {}, mname(m)))), ...MODE_ROWS.map(([label, key, kind]) => h("tr", { class: "opt" }, h("td", {}, label),
-    modeIds.map((m) => h("td", {}, kind === "bool" ? check(v.modes[m][key] ?? (key === "auto_new" ? false : true), (c) => setMode(m, key, c), { "aria-label": `${label} in ${mname(m)}` }) : select(kind, v.modes[m][key] ?? kind[0][0], (x) => setMode(m, key, typeof kind[0][0] === "number" ? Number(x) : x), { "aria-label": `${label} in ${mname(m)}`, disabled: key === "loc_every" && (v.modes[m].location ?? "off") === "off" ? true : null }))))));
-  const modes = sec("Mode settings", h("div", { class: "scroll" }, modeTable), h("p", { class: "mut" }, "Silent is total silence. Untick incoming calls and the phone hangs up on every call in that mode."), stModes.el);
+  // one mode's settings in one group: each control saves at once, sending the mode's whole settings with only that key changed (as the table did)
+  const modeGroupPage = (m, g) => {
+    const grp = MODE_GROUPS.find((x) => x.id === g), mode = v.modes[m], stG = status();
+    const setMode = (key, val) => { const modes = structuredClone(v.modes); modes[m][key] = val; patchChild({ modes }, stG, "Saved."); };
+    const controls = grp.keys.map((key) => { const [label, , kind] = modeRow(key);
+      if (kind === "bool") return h("label", { class: "fld chk" }, check(modeOn(mode, key), (c) => setMode(key, c), { "aria-label": `${label} in ${mnames[m]}` }), h("span", {}, label));
+      const ctl = select(kind, mode[key] ?? kind[0][0], (x) => setMode(key, typeof kind[0][0] === "number" ? Number(x) : x), { "aria-label": `${label} in ${mnames[m]}`, disabled: key === "loc_every" && (mode.location ?? "off") === "off" ? true : null });
+      return field(label, ctl); });
+    const note = g === "calls" ? h("p", { class: "mut" }, "Silent is total silence. Untick incoming calls and the phone hangs up on every call in that mode.")
+      : g === "apps" ? h("p", { class: "mut" }, "Which apps are allowed in this mode is on the Apps page. ", h("a", { href: "#devices", on: { click: (e) => { e.preventDefault(); to("apps"); } } }, "Open Apps")) : null;
+    return [pageHead(`${mnames[m]}: ${grp.title}`, "rules"), h("div", { class: "card" }, controls, note), stG.el];
+  };
 
-  const rOn = new Set(v.restrictions == null ? RESTRICTIONS.filter((r) => r[3]).map((r) => r[0]) : v.restrictions), stR = status();
-  const restr = sec("Phone restrictions", ...RESTRICTIONS.map(([key, label, hint]) => h("label", { class: "fld chk" }, check(rOn.has(key), (c) => (c ? rOn.add(key) : rOn.delete(key))), h("span", {}, label, hint ? h("small", {}, hint) : null))),
-    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ restrictions: [...rOn].sort() }, stR, "Saved.") } }, "Save restrictions"), h("button", { disabled: v.restrictions == null, on: { click: () => patchChild({ restrictions: null }, stR, "Back to the recommended set.") } }, "Back to the recommended set")), stR.el);
+  // Holiday and the tamper protection: pages of their own, opened from the Rules page (and the link on Mode now)
+  const holidayPage = () => {
+    const from = h("input", { type: "date", value: v.holiday?.from ?? "", "aria-label": "Holiday from" }), until = h("input", { type: "date", value: v.holiday?.until ?? "", "aria-label": "Holiday until" }), stHol = status();
+    return [pageHead("Holiday", "rules"), h("div", { class: "card" }, h("p", { class: "mut" }, "School/work becomes Day on these dates, including the end date."), h("div", { class: "row" }, from, "to", until),
+      h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => act("/holiday", { from: from.value, until: until.value }, stHol, "Holiday saved.").then(redraw, () => {}) } }, "Save"),
+        v.holiday ? h("button", { on: { click: () => act("/holiday", {}, stHol, "Holiday cleared.").then(redraw, () => {}) } }, "Clear") : null), stHol.el)];
+  };
+  const tamperPage = () => {
+    const rOn = new Set(v.restrictions == null ? RECOMMENDED : v.restrictions), stR = status();
+    return [pageHead("Tamper protection", "rules"), h("p", { class: "mut" }, "These stop your child undoing the controls on the phone. The recommended settings are the ones most families keep."),
+      h("div", { class: "card" }, RESTRICTIONS.map(([key, label, hint]) => h("label", { class: "fld chk" }, check(rOn.has(key), (c) => (c ? rOn.add(key) : rOn.delete(key))), h("span", {}, label, hint ? h("small", {}, hint) : null)))),
+      h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ restrictions: [...rOn].sort() }, stR, "Saved.") } }, "Save restrictions"), h("button", { disabled: v.restrictions == null, on: { click: () => patchChild({ restrictions: null }, stR, "Back to the recommended set.") } }, "Back to the recommended set")), stR.el];
+  };
+  const rulesContent = () => {
+    const [kind, a, b] = sub.split("/");
+    if (kind === "day" && /^[1-7]$/.test(a ?? "")) return dayPage(a);
+    if (kind === "mode" && modeIds.includes(a) && MODE_GROUPS.some((x) => x.id === b)) return modeGroupPage(a, b);
+    if (kind === "holiday") return holidayPage();
+    if (kind === "tamper") return tamperPage();
+    return rulesHome();
+  };
 
   // ---- Services: WhatsApp, Spotify (sign-in), email, calendars, radio, weather -------------------------------------------------
   const w = v.whatsapp, stW = status(), wAll = check(w.all, () => {}), wList = h("textarea", { rows: "4", "aria-label": "Allowed WhatsApp people and groups" }, (w.allowed ?? []).filter((x) => w.who !== "group" || !String(x).startsWith("g:")).join("\n")), wMin = h("input", { type: "number", min: 1, max: 60, value: w.perMinute, "aria-label": "Per minute" }), wDay = h("input", { type: "number", min: 1, max: 2000, value: w.perDay, "aria-label": "Per day" });
@@ -371,7 +417,7 @@ export async function phoneScreen(ctx, did, area = "") {
       h("p", { class: "mut" }, "Linking and who it talks to are under Services, WhatsApp.")),
     sec("Spotify", h("p", { class: appLine[0] }, appLine[1]), spFail,
       !sp.installed && !sp.waiting && sp.store && sp.can ? h("div", { class: "row" }, h("button", { on: { click: () => act("/apps/command", { kind: "storeinstall", pkg: "com.spotify.music" }, stApp, "Asked the phone to fetch Spotify.").then(redraw, () => {}) } }, "Put the Spotify app on the phone")) : null, stApp.el,
-      h("p", { class: "mut" }, "Connecting Spotify is under Services.")),
+      h("p", { class: "mut" }, "Connecting Spotify is under Services, Music.")),
   ];
 
   // Overnight updates: the apps the store installed are updated at a quiet time; the per-app switches are on each app's page
@@ -410,40 +456,72 @@ export async function phoneScreen(ctx, did, area = "") {
     lk && lk.supported === false ? h("p", { class: "mut" }, "This phone cannot be controlled from here (it is an Open phone). Its PIN is set on the phone only, and a forgotten PIN means erasing it.") : [
       field("New PIN", lockPin, "Numbers only. The phone asks for this to unlock."),
       h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => setLockOp("set") } }, "Set this PIN"), h("button", { on: { click: () => { if (confirm("Remove the PIN from this phone?")) setLockOp("clear"); } } }, "Remove the PIN"))], stLock.el);
-  const look = sec("Look of the phone", h("p", { class: "mut" }, "A choice here wins over the phone's own for that setting. Leave 'Phone's own' to let the phone decide."),
-    ...lookFields.map(([k, label]) => field(label, select([["", "Phone's own"], ...(LOOK[k] ?? LOOK.font)], lookVals[k] ?? "", (x) => (lookVals[k] = x)))), field("Accent colour", h("input", { type: "color", value: lookVals.accent || "#d42a1e", on: { change: (e) => (lookVals.accent = e.target.value) } })),
-    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ look: lookVals }, stLook, "Saved.") } }, "Save look"), h("button", { on: { click: () => patchChild({ look: null }, stLook, "The phone chooses its own look.") } }, "Let the phone choose")), stLook.el);
+  // ---- Phone: name and picture, appearance, screen lock, phone settings, manage, advanced: short rows, each a page ----------------
+  const lookSelect = (k, label) => field(label, select([["", "Phone's own"], ...(LOOK[k] ?? LOOK.font)], lookVals[k] ?? "", (x) => (lookVals[k] = x)));
+  const look = [h("p", { class: "mut" }, "A choice here wins over the phone's own for that setting. Leave 'Phone's own' to let the phone decide."),
+    ...lookFields.filter(([k]) => k === "theme").map(([k, label]) => lookSelect(k, label)),
+    field("Accent colour", h("input", { type: "color", value: lookVals.accent || "#d42a1e", on: { change: (e) => (lookVals.accent = e.target.value) } })),
+    h("details", { class: "hist" }, h("summary", {}, "Advanced"), ...lookFields.filter(([k]) => k !== "theme").map(([k, label]) => lookSelect(k, label))),
+    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ look: lookVals }, stLook, "Saved.") } }, "Save look"), h("button", { on: { click: () => patchChild({ look: null }, stLook, "The phone chooses its own look.") } }, "Let the phone choose")), stLook.el];
   const stPh = status();
-  const phoneSet = sec("Phone settings",
-    h("label", { class: "fld" }, h("span", {}, "Alarm volume on the phone"), select([["", "Phone chooses"], ...[1, 2, 3, 4, 5, 6, 7].map((n) => [n, String(n)])], v.alarm_volume ?? "", (x) => patchChild({ alarm_volume: x === "" ? null : Number(x) }, stPh, "Saved."))),
-    h("label", { class: "fld chk" }, check(v.time_local, (c) => patchChild({ time_local: c }, stPh, "Saved.")), h("span", {}, "Time can be set on the phone", h("small", {}, "Adds a Set time screen to the phone's Clock app. Off keeps the time from the network."))),
-    h("details", { class: "hist" }, h("summary", {}, "Advanced"),
-      h("label", { class: "fld chk" }, check(v.idle_dry_run, (c) => patchChild({ idle_dry_run: c }, stPh, "Saved.")), h("span", {}, "Power saver: only report, do not act", h("small", {}, "Shows what it would have closed without closing anything. While this is ticked the radios do not go off either.")))),
-    stPh.el);
+  const phoneSet = [h("label", { class: "fld" }, h("span", {}, "Alarm volume on the phone"), select([["", "Phone chooses"], ...[1, 2, 3, 4, 5, 6, 7].map((n) => [n, String(n)])], v.alarm_volume ?? "", (x) => patchChild({ alarm_volume: x === "" ? null : Number(x) }, stPh, "Saved."))),
+    h("label", { class: "fld chk" }, check(v.time_local, (c) => patchChild({ time_local: c }, stPh, "Saved.")), h("span", {}, "Time can be set on the phone", h("small", {}, "Adds a Set time screen to the phone's Clock app. Off keeps the time from the network."))), stPh.el];
+  const stAdv = status();
+  const advanced = [h("p", { class: "mut" }, "For checking the power saver. Nothing here is needed for normal use; the Battery page shows what it did."),
+    h("label", { class: "fld chk" }, check(v.idle_dry_run, (c) => patchChild({ idle_dry_run: c }, stAdv, "Saved.")), h("span", {}, "Power saver: only report, do not act", h("small", {}, "Shows what it would have closed without closing anything. While this is ticked the radios do not go off either."))), stAdv.el];
   const stBadge = status(), setBadge = (change, ok) => act("/badge", change, stBadge, ok).then(redraw, () => {});
   const picker = h("input", { type: "file", accept: "image/*", "aria-label": "Choose a picture", on: { change: async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
     try { await setBadge({ pic: await squarePicture(file) }, "Picture saved."); } catch { stBadge("bad", "That picture could not be read. Try a JPEG or PNG photo."); }
   } } });
-  const badgeSec = sec("Picture and colour", h("p", { class: "mut" }, "Shown on the family page and the map, so it is clear who is who. The picture is cut to a small square in your browser and kept in your own companion: it is not sent to the phone or to the map service. A second phone for the same person can have the same picture."),
+  const pictureSec = sec("Picture and colour", h("p", { class: "mut" }, "Shown on the family page and the map, so it is clear who is who. The picture is cut to a small square in your browser and kept in your own companion: it is not sent to the phone or to the map service. A second phone for the same person can have the same picture."),
     h("div", { class: "row" }, face({ ...v.badge, initials: initials(v.name) }, 64), picker, v.badge?.pic ? h("button", { on: { click: () => setBadge({ pic: null }, "Initials will be shown.") } }, "Use initials") : null),
     h("div", { class: "row", role: "group", "aria-label": "Colour" }, COLOURS.map((c, i) => h("button", { class: `swatch${v.badge?.colour === c ? " on" : ""}`, style: `--c:${c}`, "aria-label": `Colour ${i + 1}`, "aria-pressed": String(v.badge?.colour === c), on: { click: () => setBadge({ colour: c }, "Colour saved.") } }))),
     stBadge.el);
-
-  const stM = status(), nm = h("input", { value: v.name, "aria-label": "Phone name" }), others = all.filter((x) => x.did !== did), copyFrom = { id: others[0]?.did, parts: { timetable: true, holiday: false, restrictions: false, mode_options: false, whatsapp: false } };
-  const manage = sec("Manage this phone", field("Name", h("div", { class: "row" }, nm, h("button", { on: { click: () => act("/rename", { name: nm.value }, stM, "Renamed.").then(redraw, () => {}) } }, "Rename"))),
-    others.length ? h("div", { class: "fld" }, h("span", {}, "Copy settings from another phone", h("small", {}, "App lists are never copied: they depend on what is installed.")), select(others.map((x) => [x.did, x.name ?? x.model]), copyFrom.id, (x) => (copyFrom.id = x)),
-      h("div", { class: "row" }, Object.keys(copyFrom.parts).map((p) => h("label", {}, check(copyFrom.parts[p], (c) => (copyFrom.parts[p] = c)), " " + ({ timetable: "Timetable", holiday: "Holiday", restrictions: "Restrictions", mode_options: "Mode settings", whatsapp: "WhatsApp" })[p]))),
-      h("button", { on: { click: () => act("/copy", { from: copyFrom.id, parts: Object.keys(copyFrom.parts).filter((p) => copyFrom.parts[p]) }, stM, "Copied.").then(redraw, () => {}) } }, "Copy")) : null,
+  const stName = status(), nm = h("input", { value: v.name, "aria-label": "Phone name" });
+  const nameSec = [field("Name", h("div", { class: "row" }, nm, h("button", { on: { click: () => act("/rename", { name: nm.value }, stName, "Renamed.").then(redraw, () => {}) } }, "Rename"))), stName.el];
+  const stM = status(), others = all.filter((x) => x.did !== did), copyFrom = { id: others[0]?.did, parts: { timetable: true, holiday: false, restrictions: false, mode_options: false, whatsapp: false } };
+  const manageSec = [others.length ? h("div", { class: "fld" }, h("span", {}, "Copy settings from another phone", h("small", {}, "App lists are never copied: they depend on what is installed.")), select(others.map((x) => [x.did, x.name ?? x.model]), copyFrom.id, (x) => (copyFrom.id = x)),
+    h("div", { class: "row" }, Object.keys(copyFrom.parts).map((p) => h("label", {}, check(copyFrom.parts[p], (c) => (copyFrom.parts[p] = c)), " " + ({ timetable: "Timetable", holiday: "Holiday", restrictions: "Restrictions", mode_options: "Mode settings", whatsapp: "WhatsApp" })[p]))),
+    h("button", { on: { click: () => act("/copy", { from: copyFrom.id, parts: Object.keys(copyFrom.parts).filter((p) => copyFrom.parts[p]) }, stM, "Copied.").then(redraw, () => {}) } }, "Copy")) : h("p", { class: "mut" }, "There is no other phone to copy settings from."),
     h("div", { class: "row" }, h("button", { on: { click: () => { if (confirm("Release this phone? It will switch off all of Phone Guard's controls and stop being managed.")) act("/release", {}, stM, "The phone will be released at its next check-in.").catch(() => {}); } } }, "Release the phone"),
-      h("button", { on: { click: async () => { if (confirm("Forget this phone? It is removed from this page and can no longer check in. Release it first if you want it unlocked.")) { await act("/forget", {}, stM).catch(() => {}); go("devices"); } } } }, "Forget the phone")), stM.el);
+      h("button", { on: { click: async () => { if (confirm("Forget this phone? It is removed from this page and can no longer check in. Release it first if you want it unlocked.")) { await act("/forget", {}, stM).catch(() => {}); go("devices"); } } } }, "Forget the phone")), stM.el];
+  const lookName = (LOOK.theme ?? []).find(([k]) => k === v.look?.theme)?.[1] ?? "phone's own";
+  const phoneRows = () => [pageHead(AREAS.phone, ""), h("div", { class: "card alist" },
+    areaRow("Name and picture", `${v.name}, ${v.badge?.pic ? "with a picture" : "shown by initials"}`, "phone/name"),
+    areaRow("Appearance", `Theme: ${lookName} · accent: ${v.look?.accent ? "chosen" : "phone's own"}`, "phone/look"),
+    areaRow("Screen lock", lk?.set ? "PIN set" : lk ? "No PIN" : "Not reported yet", "phone/lock"),
+    areaRow("Phone settings", `Alarm volume ${v.alarm_volume ?? "chosen by the phone"} · time ${v.time_local ? "can be set on the phone" : "from the network"}`, "phone/settings"),
+    areaRow("Manage", "Copy settings from another phone, release or forget", "phone/manage"),
+    areaRow("Advanced", v.idle_dry_run ? "Power saver only reports" : "Power saver acts as normal", "phone/advanced"))];
+  const phoneContent = () => {
+    const parts = { name: [pageHead("Name and picture", "phone"), nameSec, pictureSec], look: [pageHead("Appearance", "phone"), ...look], lock: [pageHead("Screen lock", "phone"), lockSec],
+      settings: [pageHead("Phone settings", "phone"), ...phoneSet], manage: [pageHead("Manage this phone", "phone"), ...manageSec], advanced: [pageHead("Advanced", "phone"), ...advanced] };
+    return Object.hasOwn(parts, sub) ? parts[sub] : phoneRows();
+  };
+
+  // ---- Services: one card per service; its forms are on its own page (services/<name>) --------------------------------------------
+  const stations = (v.radio_stations ?? []).length, placed = v.location, calendars = v.calendars?.length ?? 0;
+  const servicePages = {
+    whatsapp: { title: "WhatsApp", on: !!st0.wa?.linked, state: st0.wa?.linked ? "Linked to WhatsApp" : "Not linked yet", body: () => [whatsapp] },
+    email: { title: "Email", on: !!v.email, state: v.email ? `Account ${v.email.address}` : "No email account yet", body: () => [emailSec] },
+    calendars: { title: "Calendars", on: calendars > 0, state: calendars ? `${calendars} shown on the phone` : "None yet", body: () => [calSec] },
+    music: { title: "Music", on: sp.connected || stations > 0, state: `${sp.connected ? "Spotify connected" : "Spotify not connected"} · ${stations ? `${stations} radio ${stations === 1 ? "station" : "stations"}` : "built-in UK radio list"}`, body: () => [spotify, radioSec] },
+    weather: { title: "Weather", on: !!placed, state: placed ? `Place set: ${placed.lat}, ${placed.lon}` : "No weather place", body: () => [weather] },
+  };
+  const servicesContent = () => {
+    if (Object.hasOwn(servicePages, sub)) { const s = servicePages[sub]; return [pageHead(s.title, "services"), ...s.body()]; }
+    return [pageHead(AREAS.services, ""), linkLine, ...Object.entries(servicePages).map(([key, s]) => h("div", { class: "card svc" },
+      h("div", { class: "pbody" }, h("strong", {}, s.title), h("div", { class: "mut" }, s.state)),
+      h("button", { class: s.on ? "" : "pri", on: { click: () => to(`services/${key}`) } }, s.on ? "Edit" : "Set up"))), ];
+  };
 
   // ---- what is still to set up (until the parent dismisses it), on the home screen ----------------------------------------------
   const todo = [];
   if (!Object.values(v.week ?? {}).some((d) => d?.length)) todo.push(["Timetable", "timetable", "Add the school and night times."]);
-  if (!st0.wa?.linked) todo.push(["WhatsApp", "services", "Link the child's WhatsApp."]);
-  if (!v.email) todo.push(["Email", "services", "Add the child's mail account."]);
-  if (!v.calendars?.length) todo.push(["Calendars", "services", "Add the family calendars."]);
+  if (!st0.wa?.linked) todo.push(["WhatsApp", "whatsapp", "Link the child's WhatsApp."]);
+  if (!v.email) todo.push(["Email", "email", "Add the child's mail account."]);
+  if (!v.calendars?.length) todo.push(["Calendars", "calendars", "Add the family calendars."]);
   let hideTodo = false; try { hideTodo = localStorage.getItem("pgTodoHidden") === "1"; } catch { /* private mode */ }
   const todoCard = todo.length && !hideTodo ? h("div", { class: "card" }, h("strong", {}, "Still to set up"), h("p", { class: "mut" }, "Optional, any time:"), ...todo.map(([name, tab, text]) => h("div", { class: "row" }, h("button", { class: "small", on: { click: () => to(todoArea(tab)) } }, name), h("span", { class: "mut" }, text))),
     h("div", { class: "row" }, h("button", { class: "small", on: { click: () => { try { localStorage.setItem("pgTodoHidden", "1"); } catch { /* private mode */ } todoCard.remove(); } } }, "Hide this"))) : null;
@@ -479,13 +557,13 @@ export async function phoneScreen(ctx, did, area = "") {
     location: [pageHead(AREAS.location, ""), whereCard, histSec],
     screen: [pageHead(AREAS.screen, ""), usage],
     battery: [pageHead(AREAS.battery, ""), battery],
-    rules: [pageHead(AREAS.rules, ""), timetable, modes, restr],
-    services: [pageHead(AREAS.services, ""), linkLine, whatsapp, spotify, emailSec, calSec, radioSec, weather],
     software: [pageHead(AREAS.software, ""), coreEl],
-    phone: [pageHead(AREAS.phone, ""), badgeSec, look, lockSec, phoneSet, manage],
   };
   let content;
   if (top === "apps") content = sub === "add" ? addPage : sub === "overnight" ? overnightPage : sub ? appPage(sub) : appsPage;
+  else if (top === "rules") content = rulesContent();
+  else if (top === "services") content = servicesContent();
+  else if (top === "phone") content = phoneContent();
   else content = pages[top] ?? home;
   app.replaceChildren(...content.filter(Boolean));
   if (top === "software" && coreBusy) refreshCore();
