@@ -1,12 +1,12 @@
 // Parent page: three sections (Family, Devices, Settings) under one bar. Family: one map, a tile per phone, and what needs a decision.
-// Devices: a phone chosen from the chips, its screen below. Settings: sign-in, the switches that apply to all phones, and the companion's version.
+// Devices: a phone chosen from the chips, its screen below (its areas and their pages are in the URL). Settings: sign-in, the switches that apply to all phones, and the companion's version.
 // All text from the server is set with textContent (phone names are untrusted).
 import { qrSvg } from "/qr.js";
 import { enrolPayload } from "/enrol.js";
 import { exchangeCode, storeRefreshToken } from "/spotify.js";
 import { h, ago, cmpVer, section, locationWarning, status, check, select, companionLine } from "/ui.js";
 import { supported, signInWithPasskey, addPasskey, addWithInvite } from "/passkey.js";
-import { phoneScreen, jumpPhone } from "/phone.js";
+import { phoneScreen } from "/phone.js";
 import { familyView } from "/family.js";
 import { trackScreen } from "/track-view.js";
 import { needsYou } from "/needs-model.js";
@@ -15,14 +15,15 @@ import { initials } from "/family-model.js";
 
 const $app = document.getElementById("app");
 const SECTIONS = [["family", "Family", "⌂"], ["devices", "Devices", "▯"], ["settings", "Settings", "⚙"]];
-const HASH = /#(family|devices|settings)(?:\/([a-z0-9]+))?$/;
+// #devices/<did>/<area>: the area is a home-screen area (rules, apps, ...) or a page inside one (apps/add, apps/<package>)
+const HASH = /#(family|devices|settings)(?:\/([a-z0-9]+)(?:\/([A-Za-z0-9_./-]+))?)?$/;
 
-let key = null, deepSpotify = null, welcome = false, invite = null, section_ = "family", devDid = null;
+let key = null, deepSpotify = null, welcome = false, invite = null, section_ = "family", devDid = null, devArea = "";
 let onHome = false;   // the family section is showing: the poll below brings it up to date
 try {
   const hsh = location.hash, m = /[#&]k=([\w-]+)/.exec(hsh); deepSpotify = /[#&]spotify=(\w+)/.exec(hsh)?.[1] ?? null;
   if (/[#&]welcome=1/.test(hsh)) { welcome = true; localStorage.removeItem("pgWelcomeDone"); }
-  const at = HASH.exec(hsh); if (at) { section_ = at[1]; devDid = at[2] ?? null; }
+  const at = HASH.exec(hsh); if (at) { section_ = at[1]; devDid = at[2] ?? null; devArea = at[3] ?? ""; }
   if (m) { localStorage.setItem("pgKey", m[1]); history.replaceState(null, "", location.pathname); }
   const iv = /[#&]add=([\w-]+)/.exec(hsh); if (iv) { invite = iv[1]; history.replaceState(null, "", location.pathname); }
   key = localStorage.getItem("pgKey");
@@ -36,18 +37,19 @@ async function api(path, method = "GET", body) {
   return j;
 }
 
-// Going to a section (or a phone) is a history step, so browser back returns to the section before. A redraw that finishes late does nothing.
-function go(sec, did, to = null) {
-  const before = section_; section_ = sec; if (did !== undefined) devDid = did;
-  if (to?.tab) jumpPhone(to.tab, to.focus);
-  const hash = "#" + sec + (sec === "devices" && devDid ? "/" + devDid : "");
-  if (location.hash !== hash) { try { history.pushState({ pg: 1, sec, did: devDid }, "", location.pathname + hash); } catch { /* private mode */ } }
-  if (sec !== before) window.scrollTo(0, 0);
+// Going to a section, a phone or one of its pages is a history step, so browser back returns to the page before. A redraw that finishes late does nothing.
+// [area] is "" for the phone's home screen; the URL records it, so reload and back work.
+function go(sec, did, area = "") {
+  const before = section_, beforeArea = devArea; section_ = sec; if (did !== undefined) devDid = did;
+  devArea = sec === "devices" ? area : "";
+  const hash = "#" + sec + (sec === "devices" && devDid ? "/" + devDid + (devArea ? "/" + devArea : "") : "");
+  if (location.hash !== hash) { try { history.pushState({ pg: 1, sec, did: devDid, area: devArea }, "", location.pathname + hash); } catch { /* private mode */ } }
+  if (sec !== before || devArea !== beforeArea) window.scrollTo(0, 0);
   render();
 }
 addEventListener("popstate", (e) => {
   const at = HASH.exec(location.hash); if (!e.state?.pg && location.hash && !at) return;   // another hash (an add-a-device link) is handled by hashchange; the first page is Family
-  if (e.state?.pg) { section_ = e.state.sec; devDid = e.state.did ?? null; } else { section_ = at?.[1] ?? "family"; devDid = at?.[2] ?? null; }
+  if (e.state?.pg) { section_ = e.state.sec; devDid = e.state.did ?? null; devArea = e.state.area ?? ""; } else { section_ = at?.[1] ?? "family"; devDid = at?.[2] ?? null; devArea = at?.[3] ?? ""; }
   render();
 });
 
@@ -66,7 +68,7 @@ async function render() {
   try {
     const [waiting, phones, fam] = await Promise.all([api("/pairings"), api("/devices"), api("/options")]);
     if (my !== seq) return;
-    if (deepSpotify) { const d = phones.find((x) => x.did === deepSpotify); deepSpotify = null; if (d) { section_ = "devices"; devDid = d.did; } }
+    if (deepSpotify) { const d = phones.find((x) => x.did === deepSpotify); deepSpotify = null; if (d) { section_ = "devices"; devDid = d.did; devArea = ""; } }
     onHome = section_ === "family"; familyWaiting = waitingKey(waiting);
     const views = onHome ? await viewsOf(phones) : {};
     if (my !== seq) return;
@@ -116,7 +118,7 @@ function needsItems(items) {
   return [h("h2", {}, "Needs you"), ...items.map((it) => it.kind === "pairing" ? pairingCard(it) : it.kind === "companion" ? companionCard(it) : needRow(it))];
 }
 function needRow(it) {
-  const go_ = () => go("devices", it.did, { tab: it.tab, focus: it.focus });
+  const go_ = () => go("devices", it.did, it.area);
   const [title, sub] = it.kind === "apps" ? [`${it.name}: ${it.labels.length === 1 ? "new app" : `${it.labels.length} new apps`} waiting`, `${it.labels.join(", ")}. Decide whether it may run.`]
     : [`${it.name}: software updates available`, `${it.names.join(", ")}. Update them from Core software.`];
   return h("div", { class: "card needrow", role: "button", tabindex: "0", on: { click: go_, keydown: (e) => { if (e.key === "Enter") go_(); } } },
@@ -182,7 +184,7 @@ function accountSection(title, open) {
 // The Devices section: a chip per phone (and Add), then the chosen phone's screen.
 function devicesPage(phones, fam) {
   const addSlot = h("div", { id: "add" }), add = () => addPhone(addSlot).catch((e) => alert(e.message));
-  if (phones.length && !phones.some((p) => p.did === devDid)) devDid = phones[0].did;
+  if (phones.length && !phones.some((p) => p.did === devDid)) { devDid = phones[0].did; devArea = ""; }
   const chips = h("div", { class: "chips", role: "group", "aria-label": "Phones" }, phones.map((p) => h("button", { class: `chip${p.did === devDid ? " on" : ""}`, "aria-pressed": String(p.did === devDid), on: { click: () => go("devices", p.did) } }, face({ ...p.badge, initials: initials(p.name || p.model) }, 22), p.name || p.model || "Phone")),
     h("button", { class: "chip", on: { click: add } }, "+ Add"));
   const out = [chips, addSlot];
@@ -191,7 +193,7 @@ function devicesPage(phones, fam) {
   else {
     const screen = h("div", { class: "phonescreen" });
     out.push(screen);
-    phoneScreen({ api, back: () => go("devices"), app: screen, go, track: (id, name, tz, slot) => trackScreen({ api, app: slot, back: () => go("devices", id) }, id, name, tz) }, devDid)
+    phoneScreen({ api, app: screen, go, track: (id, name, tz, slot) => trackScreen({ api, app: slot, back: () => go("devices", id) }, id, name, tz) }, devDid, devArea)
       .catch((e) => screen.replaceChildren(h("p", { class: "bad" }, e.message)));
   }
   return out;

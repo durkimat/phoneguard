@@ -52,6 +52,8 @@ for (const ph of PHONES) {
   if (ph.name === "Alex") {   // one phone reports its system and an image app: the Core software table shows them
     state.system = { build: 20261101, securityPatch: "2026-11-01", device: "demo", vendor: "demo", status: null };
     state.imageApps = [{ pkg: "com.android.webview", c: 500, v: "120.0", s: "a".repeat(64) }];
+    // the overnight updater's list: the apps the store installed (Spotify here), so they get the store note and the overnight switch
+    state.updates = { at: Date.now() - 3_600_000, why: "no Wi-Fi", lastWifi: Date.now() - 3_600_000, apps: [{ pkg: "com.spotify.music", name: "Spotify", version: "8.9.0" }], results: [] };
   }
   // the first report sets the app list as known; a later new app is what shows as waiting for a decision
   await sync({ state, apps: APPS[ph.name].map(([pkg, label]) => ({ pkg, label })), labels: Object.fromEntries(APPS[ph.name]), usage: ph.usage, loc: [fix(now - 600_000, AT[ph.name])] });

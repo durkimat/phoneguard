@@ -1,5 +1,6 @@
-// One phone's screen: what is happening now, the controls, the timetable, apps and modes, settings, Spotify, reports and phone management.
-// Every control calls one Worker endpoint and then redraws from the server's answer, so what is shown is always what the phone will be told.
+// One phone's screen. Its home (the area after the person chips) shows four tiles (mode, location, screen time, battery), a quick-action card,
+// and a list of areas: Rules, Apps, Services, Software, Phone. Each tile and area opens its own page, with a back arrow; the page is in the
+// URL (#devices/<did>/<area>), so browser back and reload work. Every control calls one Worker endpoint and then redraws from the server's answer.
 import { h, ago, hm, toMin, left, status, section, field, select, check, companionLine, locationWarning } from "/ui.js";
 import { describe, metres } from "/location-text.js";
 import { locationCard } from "/location-card.js";
@@ -11,6 +12,9 @@ import { LOOK } from "/look-options.js";
 import { makePkce, authorizeUrl, redirectUri } from "/spotify.js";
 import { seal } from "/seal.js";
 import { PROVIDERS, UNSUPPORTED, providerFor } from "/providers.js";
+import { followControls } from "/follow-controls.js";
+import { appRows, appGroups, storePackages, toggleList, overnightSettings, overnightHandles, overnightWith, pendingOf } from "/apps-model.js";
+import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea } from "/phone-model.js";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const RESTRICTIONS = [
@@ -33,59 +37,88 @@ const MODE_ROWS = [
   ["Close apps once the screen has been off", "screen_off_min", [[1, "1 min"], [2, "2 min"], [5, "5 min"], [10, "10 min"], [30, "30 min"], [0, "Never"]]], ["Close idle apps after", "idle_min", [[0, "Never"], [5, "5 min"], [10, "10 min"], [30, "30 min"], [60, "1 hour"]]],
   ["Allow new apps automatically", "auto_new", "bool"],
 ];
+const OWN_PACKAGE = "io.github.durkimat.phoneguard";
+const SOFT_BUSY = new Set(["queued", "waiting", "downloading", "installing", "restart"]);
+const NOTHING = /no update ready|no system update/;   // refused because nothing is listed for this phone: show the fresh state, not an error
+const LOG_UPDATE = ["update", "appupdate", "sysupdate"];
 const closedSet = new Set();   // sections the parent closed stay closed after a redraw (everything else is open)
-let openTab = "today";
-let pendingFocus = null;   // a section (by its title) to scroll to once the screen is drawn: set by a header tile or the family page
-export function jumpPhone(tab, focus) { openTab = tab; pendingFocus = focus ?? null; }
 let coreTimer = 0;   // the one timer that refreshes Core software while something is under way (see refreshCore)
+let appFilter = "all";   // the Apps page's filter chip ("all" or a mode), kept while the parent is in the app
+let trackChoosing = false;   // the "Track now" choice of minutes is open (see followControls)
+const colourOf = (s) => COLOURS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLOURS.length];
+export const AREAS = { mode: "Mode now", location: "Location", screen: "Screen time", battery: "Battery", rules: "Rules", apps: "Apps", services: "Services", software: "Software", phone: "Phone" };
 
-export async function phoneScreen(ctx, did) {
-  const { api, back, app, go } = ctx;
+export async function phoneScreen(ctx, did, area = "") {
+  const { api, go, app } = ctx;
   const v = await api(`/devices/${did}/view`), all = await api("/devices"), fam = await api("/options");
   const modeIds = Object.keys(v.modes), mname = (id) => v.modes[id]?.name ?? id;
+  const [top, ...restParts] = String(area).split("/"), sub = restParts.join("/");
   // Redrawing rebuilds the page, which would jump back to the top: keep the page and inner scroll boxes where they were.
   const redraw = async () => {
-    const y = window.scrollY, boxes = [...app.querySelectorAll(".scroll")].map((e) => [e.scrollTop, e.scrollLeft]), jumping = pendingFocus != null;
-    await phoneScreen(ctx, did);
+    const y = window.scrollY, boxes = [...app.querySelectorAll(".scroll")].map((e) => [e.scrollTop, e.scrollLeft]);
+    await phoneScreen(ctx, did, area);
     app.querySelectorAll(".scroll").forEach((e, i) => { if (boxes[i]) { e.scrollTop = boxes[i][0]; e.scrollLeft = boxes[i][1]; } });
-    if (!jumping) window.scrollTo(0, y);
+    window.scrollTo(0, y);
   };
-  // a header tile opens its tab and scrolls to the part that says more
-  const jumpTo = (tab, focus) => { openTab = tab; pendingFocus = focus ?? "tabs"; redraw(); };
-  const act = async (sub, body, st, ok = "Saved.") => { st?.("mut", "Saving..."); try { const r = await api(`/devices/${did}${sub}`, "POST", body); if (st) st("ok", ok); return r; } catch (e) { st?.("bad", e.message); throw e; } };
+  const act = async (subp, body, st, ok = "Saved.") => { st?.("mut", "Saving..."); try { const r = await api(`/devices/${did}${subp}`, "POST", body); if (st) st("ok", ok); return r; } catch (e) { st?.("bad", e.message); throw e; } };
   const patchChild = (patch, st, ok) => act("/child", { patch }, st, ok).then(redraw, () => {});
-  const sec = (title, ...kids) => { const el = section(title, !closedSet.has(title), ...kids); el.dataset.focus = title.replace(/ \(.*$/, ""); el.addEventListener("toggle", () => (el.open ? closedSet.delete(title) : closedSet.add(title))); return el; };
+  const sec = (title, ...kids) => { const el = section(title, !closedSet.has(title), ...kids); el.addEventListener("toggle", () => (el.open ? closedSet.delete(title) : closedSet.add(title))); return el; };
   const lbl = (pkg) => v.labels[pkg] ?? v.apps.find((a) => a.pkg === pkg)?.label ?? pkg;
+  // a home-screen area, or a page inside one (the URL records it)
+  const to = (a) => go("devices", did, a);
   // the switches that apply to every phone live in Settings: here a muted line says so, with a link
   const toSettings = (text) => h("p", { class: "mut" }, text, " ", h("a", { href: "#settings", on: { click: (e) => { e.preventDefault(); go("settings"); } } }, "Set for all phones in Settings"));
+  const pageHead = (title, back) => h("div", { class: "subhead" }, h("button", { class: "back", "aria-label": "Back", on: { click: () => to(back) } }, "‹"), h("h2", {}, `${v.name} · ${title}`));
+  const areaRow = (title, line, a) => h("div", { class: "arow", role: "button", tabindex: "0", on: { click: () => to(a), keydown: (e) => { if (e.key === "Enter") to(a); } } },
+    h("div", { class: "pbody" }, h("strong", {}, title), h("div", { class: "mut" }, line)), h("span", { class: "chev", "aria-hidden": "true" }, "›"));
 
-  // ---- header: the phone's status at a glance (what a parent looks at day to day) ----------------------------------------------
+  // ---- the phone's status at a glance (the home screen's tiles) -------------------------------------------------------------------
   const st0 = v.device.state ?? {}, fix = v.device.fix, pw = v.power ?? {};
   const hmin = (sec_) => (sec_ >= 3600 ? `${Math.floor(sec_ / 3600)} h ${Math.round((sec_ % 3600) / 60)} min` : `${Math.max(1, Math.round(sec_ / 60))} min`);
   let todayKey = ""; try { todayKey = new Date().toLocaleDateString("en-CA", { timeZone: v.tz || undefined }); } catch { todayKey = new Date().toLocaleDateString("en-CA"); }
   const dataGb = (b) => (b >= 1e9 ? `${Math.round(b / 1e8) / 10} GB` : `${Math.round(b / 1e6)} MB`), dataLeft = (d) => dataGb(Math.max(0, d.allowance - d.used));
   const todaySec = Object.values(v.usage?.[todayKey] ?? {}).reduce((x, y) => x + y, 0);
-  const tile = (label, value, sub, cls = "", to = null) => h("div", { class: "tile" + (to ? " tap" : ""), role: to ? "button" : null, tabindex: to ? "0" : null, title: to ? "Open " + label.toLowerCase() : null,
-    on: to ? { click: () => jumpTo(...to), keydown: (e) => { if (e.key === "Enter") jumpTo(...to); } } : undefined }, h("div", { class: "mut" }, label), h("div", { class: "tv " + cls }, value), sub ? h("div", { class: "mut" }, sub) : null);
-  const mapLink = (f) => h("a", { href: `https://www.openstreetmap.org/?mlat=${f[1]}&mlon=${f[2]}#map=16/${f[1]}/${f[2]}`, target: "_blank", rel: "noopener noreferrer" }, "Open the map");
+  const tileEl = (label, value, sub, cls, a) => h("div", { class: "tile tap", role: "button", tabindex: "0", title: "Open " + label.toLowerCase(), on: { click: () => to(a), keydown: (e) => { if (e.key === "Enter") to(a); } } },
+    h("div", { class: "mut" }, label), h("div", { class: "tv " + cls }, value), sub ? h("div", { class: "mut" }, sub) : null);
+  const mapLink = (f) => h("a", { href: `https://www.openstreetmap.org/?mlat=${f[1]}&mlon=${f[2]}#map=16/${f[1]}/${f[2]}`, target: "_blank", rel: "noopener noreferrer", on: { click: (e) => e.stopPropagation() } }, "Open the map");
   const late = v.location_alert ?? null;
   const locNow = v.modes[v.mode_now]?.location, wantsLocation = locNow === "gps" || locNow === "network";
   const locEvery = v.modes[v.mode_now]?.loc_every ?? 30;
   const here = describe({ fix, tries: v.device.tries, lastSeen: v.device.last_seen, expected: wantsLocation, every: locEvery });
   const tiles = h("div", { class: "tiles" },
-    tile("Now", mname(v.mode_now), v.override ? "forced, ignoring the timetable" : v.boost ? `boost for ${left(v.boost.until)} more` : "following the timetable", v.override ? "bad" : v.boost ? "ok" : "", ["today", "Right now"]),
-    tile("Battery", st0.battery != null ? `${st0.battery}%` : "unknown", pw.plugged ? "charging" : pw.hours_left ? `about ${pw.hours_left} h left` : "", st0.battery != null && st0.battery <= 15 && !pw.plugged ? "bad" : "", ["today", "Battery and power saver"]),
-    tile("Last seen", v.active_at && Date.now() - v.active_at < 150_000 ? "in use now" : ago(v.device.last_seen), v.device.version ? `Phone Guard ${v.device.version}${st0.owner === false ? ", not managed" : ""}` : "", "", ["phone"]),
-    h("div", { class: "tile tap", role: "button", tabindex: "0", title: "Open location", on: { click: () => jumpTo("today", "Location"), keydown: (e) => { if (e.key === "Enter") jumpTo("today", "Location"); } } }, h("div", { class: "mut" }, "Location"), h("div", { class: "tv " + (here.level === "bad" || late ? "bad" : "") }, here.short), h("div", { class: "mut" }, fix ? ["within ", metres(fix[3]), fix[3] > 100 ? " (approximate). " : ". ", mapLink(fix)] : wantsLocation ? "See Today, below" : "Switch on in Mode settings, Location")),
-    st0.data?.allowance > 0 ? tile("Mobile data", `${dataLeft(st0.data)} left`, `${dataGb(st0.data.used)} of ${dataGb(st0.data.allowance)} used`, st0.data.used >= st0.data.allowance * 0.9 ? "bad" : "") : null,
-    v.quota && (v.quota.voice.used || v.quota.geo.used || v.quota.tile.used) ? tile("Voice and maps today", `${v.quota.voice.used} of ${v.quota.voice.cap} voice`, `${v.quota.geo.used} of ${v.quota.geo.cap} searches and journeys, ${v.quota.tile.used} of ${v.quota.tile.cap} map pictures. Resets at 00:00 UTC.`, ["voice", "geo", "tile"].some((k) => v.quota[k].used >= v.quota[k].cap * 0.9) ? "bad" : "") : null,
-    tile("Screen time today", todaySec ? hmin(todaySec) : "none yet", "as reported by the phone", "", ["today", "Screen time"]),
-    tile("WhatsApp", st0.wa?.linked ? "Linked" : "Not linked", st0.wa?.linked ? "" : "Set up in the Services tab", "", ["services", "WhatsApp"]));
-  const header = h("div", {},
-    late ? h("p", { class: "alert", role: "status" }, h("strong", {}, "Location is not arriving. "), locationWarning(late, v.device.version, mname(late.mode))) : null,   // above the tiles: on a narrow screen it would otherwise be out of sight
-    tiles);
+    tileEl("Mode now", mname(v.mode_now), v.override ? "forced, ignoring the timetable" : v.boost ? `boost for ${left(v.boost.until)} more` : "following the timetable", v.override ? "bad" : v.boost ? "ok" : "", "mode"),
+    tileEl("Location", here.short, fix ? ["within ", metres(fix[3]), fix[3] > 100 ? " (approximate). " : ". ", mapLink(fix)] : wantsLocation ? "Map and history" : "Switch on in Rules, Mode settings", here.level === "bad" || late ? "bad" : "", "location"),
+    tileEl("Screen time", todaySec ? hmin(todaySec) : "none yet", "as reported by the phone", "", "screen"),
+    tileEl("Battery", st0.battery != null ? `${st0.battery}%` : "unknown", pw.plugged ? "charging" : pw.hours_left ? `about ${pw.hours_left} h left` : "", st0.battery != null && st0.battery <= 15 && !pw.plugged ? "bad" : "", "battery"));
+  // the rest of what the header used to show, as one muted line
+  const quotaUsed = v.quota && (v.quota.voice.used || v.quota.geo.used || v.quota.tile.used);
+  const facts = h("p", { class: "mut small facts" }, [
+    `Last seen ${v.active_at && Date.now() - v.active_at < 150_000 ? "in use now" : ago(v.device.last_seen)}`,
+    v.device.version ? `Phone Guard ${v.device.version}${st0.owner === false ? ", not managed" : ""}` : null,
+    st0.data?.allowance > 0 ? `Mobile data ${dataLeft(st0.data)} left (${dataGb(st0.data.used)} of ${dataGb(st0.data.allowance)} used)` : null,
+    quotaUsed ? `Voice and maps today: ${v.quota.voice.used} of ${v.quota.voice.cap} voice, ${v.quota.geo.used} of ${v.quota.geo.cap} searches and journeys, ${v.quota.tile.used} of ${v.quota.tile.cap} map pictures (resets at 00:00 UTC)` : null,
+    `WhatsApp ${st0.wa?.linked ? "linked" : "not linked (set up under Services)"}`].filter(Boolean).join(" · "));
+  const alertEl = late ? h("p", { class: "alert", role: "status" }, h("strong", {}, "Location is not arriving. "), locationWarning(late, v.device.version, mname(late.mode))) : null;
 
-  // ---- right now: override, boost, holiday -------------------------------------------------------------------------------
+  // ---- quick actions: +15 min of Day (or cancel the boost that is running), and Track now --------------------------------------
+  const stQ = status(), quickMode = modeIds.includes("day") ? "day" : modeIds[0];
+  const quick = () => {
+    const fc = followControls({ api, did, name: v.name, follow: v.follow, lastSeen: v.device.last_seen, version: v.device.version, choosing: trackChoosing, setChoosing: (on) => (trackChoosing = on), changed: redraw });
+    return h("div", { class: "card quick" }, h("div", { class: "row" },
+      v.boost ? h("button", { on: { click: () => act("/boost/cancel", {}, stQ, "Boost cancelled.").then(redraw, () => {}) } }, "Cancel boost")
+        : h("button", { on: { click: () => act("/boost", { mode: quickMode, minutes: 15 }, stQ, "Boost set.").then(redraw, () => {}) } }, `+15 min of ${mname(quickMode)}`),
+      ...fc.buttons), fc.status, stQ.el);
+  };
+
+  // ---- the home screen's area list: one line each --------------------------------------------------------------------------------
+  const areas = h("div", { class: "card alist" },
+    areaRow("Rules", rulesLine(v.week, mname(v.base)), "rules"),
+    areaRow("Apps", appsLine(v.apps.length, pendingOf(v).length), "apps"),
+    areaRow("Services", servicesLine({ whatsappLinked: !!st0.wa?.linked, email: !!v.email, calendars: v.calendars?.length ?? 0 }), "services"),
+    areaRow("Software", softwareLine(v.software?.rows ?? []), "software"),
+    areaRow("Phone", phoneLine({ lockSet: !!v.lock?.phone?.set, timeLocal: !!v.time_local }), "phone"));
+
+  // ---- Mode now: override, boost, holiday -------------------------------------------------------------------------------------
   const stOv = status(), stBoost = status(), stHol = status();
   const ovSel = select([["auto", "Follow the timetable"], ...modeIds.map((m) => [m, `Force ${mname(m)}`])], v.override ?? "auto", async (val) => { await act("/override", { mode: val }, stOv, val === "auto" ? "Back to the timetable." : `Forced to ${mname(val)}.`).then(redraw, () => {}); });
   let bMode = modeIds.includes("day") ? "day" : modeIds[0];
@@ -97,7 +130,7 @@ export async function phoneScreen(ctx, did) {
     h("div", { class: "fld" }, h("span", {}, "Boost", h("small", {}, "Give a mode for a while, then return to the timetable. Pressing again adds time, up to 3 hours.")), h("div", { class: "row" }, boostSel, bBtn(15, "+15 min"), bBtn(30, "+30 min"), bBtn(60, "+1 hour"), v.boost ? h("button", { on: { click: () => act("/boost/cancel", {}, stBoost, "Boost cancelled.").then(redraw, () => {}) } }, "Cancel boost") : null)), stBoost.el,
     h("div", { class: "fld" }, h("span", {}, "Holiday", h("small", {}, "School/work becomes Day on these dates, including the end date.")), h("div", { class: "row" }, from, "to", until, h("button", { on: { click: () => act("/holiday", { from: from.value, until: until.value }, stHol, "Holiday saved.").then(redraw, () => {}) } }, "Save"), v.holiday ? h("button", { on: { click: () => act("/holiday", {}, stHol, "Holiday cleared.").then(redraw, () => {}) } }, "Clear") : null)), stHol.el);
 
-  // ---- timetable -------------------------------------------------------------------------------------------------------
+  // ---- Rules: the timetable, mode settings, restrictions -------------------------------------------------------------------------
   const week = Object.fromEntries(DAYS.map((_, i) => [String(i + 1), structuredClone(v.week[String(i + 1)] ?? [])])), stTt = status(), ttBox = h("div", {});
   const drawTt = () => ttBox.replaceChildren(...DAYS.map((name, i) => { const id = String(i + 1);
     return h("div", { class: "card" }, h("strong", {}, name), week[id].map((b, bi) => h("div", { class: "row" },
@@ -111,42 +144,26 @@ export async function phoneScreen(ctx, did) {
   const timetable = sec("Timetable", h("p", { class: "mut" }, `Times are in ${v.tz}. A gap uses the base mode.`), field("Base mode", baseSel), field("Time zone", tz, "For example Europe/London"), ttBox,
     h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => { const days = Object.fromEntries(Object.entries(week).filter(([, b]) => b.length)), problems = checkPattern({ tz: tz.value, days }, v.modes); if (problems.length) return stTt("bad", "Please fix the timetable", problems); patchChild({ week: Object.fromEntries(Object.entries(week).map(([k, b]) => [k, b])), base: baseSel.value, tz: tz.value.trim() }, stTt, "Saved. The phone picks it up at its next check-in."); } } }, "Save timetable")), stTt.el);
 
-  // ---- apps and modes -----------------------------------------------------------------------------------------------------
-  const stApps = status();
-  const allowed = (m, pkg) => (v.modes[m].allow ?? []).includes(pkg);
-  const newApps = h("div", {}, ...v.pending_apps.map((a) => { const picks = Object.fromEntries(modeIds.map((m) => [m, false])), stN = status();
-    return h("div", { class: "card warn" }, h("strong", {}, `New app: ${a.label}`), h("div", { class: "mut" }, a.pkg), h("div", { class: "row" }, "Allow in:", modeIds.map((m) => h("label", {}, check(false, (c) => (picks[m] = c)), " " + mname(m)))),
-      h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => act("/apps/approve", { pkg: a.pkg, modes: modeIds.filter((m) => picks[m]) }, stN).then(redraw, () => {}) } }, "Approve"), h("button", { on: { click: () => act("/apps/dismiss", { pkg: a.pkg }, stN).then(redraw, () => {}) } }, "Leave blocked")), stN.el); }));
-  const matrix = h("table", { class: "mx" }, h("tr", {}, h("th", {}, "App"), modeIds.map((m) => h("th", {}, mname(m)))),
-    h("tr", {}, h("td", { class: "mut" }, "Select all"), modeIds.map((m) => h("td", {}, check(v.apps.length && v.apps.every((a) => allowed(m, a.pkg)), (c) => act("/apps/mode-all", { mode: m, allowed: c }, stApps, "Saved.").then(redraw, () => {}), { "aria-label": `Allow every app in ${mname(m)}` })))),
-    ...[...v.apps].sort((a, b) => a.label.localeCompare(b.label)).map((a) => h("tr", {}, h("td", {}, a.label, h("small", { class: "mut" }, " " + a.pkg), a.pkg === "io.github.durkimat.phoneguard" ? null : h("button", { class: "small", title: "Ask the phone to remove this app", on: { click: () => { if (confirm(`Remove ${a.label} from the phone?`)) act("/apps/command", { kind: "remove", pkg: a.pkg, name: a.label }, stApps, "Removal queued for the phone.").then(redraw, () => {}); } } }, "Remove")),
-      modeIds.map((m) => h("td", {}, check(allowed(m, a.pkg), (c) => act("/apps/mode", { pkg: a.pkg, mode: m, allowed: c }, stApps, "Saved.").then(redraw, () => {}), { "aria-label": `${a.label} in ${mname(m)}` }))))));
-  const apps = sec(`Apps and modes${v.pending_apps.length ? ` (${v.pending_apps.length} new)` : ""}`, newApps, v.apps.length ? h("div", { class: "scroll" }, matrix) : h("p", { class: "mut" }, "The phone has not reported its apps yet. They appear after its next check-in."), stApps.el);
-
-  // ---- mode settings ------------------------------------------------------------------------------------------------
-  const stModes = status();
   const setMode = (m, key, val) => { const modes = structuredClone(v.modes); modes[m][key] = val; patchChild({ modes }, stModes, "Saved."); };
+  const stModes = status();
   const modeTable = h("table", { class: "mx" }, h("tr", {}, h("th", {}), modeIds.map((m) => h("th", {}, mname(m)))), ...MODE_ROWS.map(([label, key, kind]) => h("tr", { class: "opt" }, h("td", {}, label),
     modeIds.map((m) => h("td", {}, kind === "bool" ? check(v.modes[m][key] ?? (key === "auto_new" ? false : true), (c) => setMode(m, key, c), { "aria-label": `${label} in ${mname(m)}` }) : select(kind, v.modes[m][key] ?? kind[0][0], (x) => setMode(m, key, typeof kind[0][0] === "number" ? Number(x) : x), { "aria-label": `${label} in ${mname(m)}`, disabled: key === "loc_every" && (v.modes[m].location ?? "off") === "off" ? true : null }))))));
   const modes = sec("Mode settings", h("div", { class: "scroll" }, modeTable), h("p", { class: "mut" }, "Silent is total silence. Untick incoming calls and the phone hangs up on every call in that mode."), stModes.el);
 
-  // ---- phone restrictions -------------------------------------------------------------------------------------------------
   const rOn = new Set(v.restrictions == null ? RESTRICTIONS.filter((r) => r[3]).map((r) => r[0]) : v.restrictions), stR = status();
   const restr = sec("Phone restrictions", ...RESTRICTIONS.map(([key, label, hint]) => h("label", { class: "fld chk" }, check(rOn.has(key), (c) => (c ? rOn.add(key) : rOn.delete(key))), h("span", {}, label, hint ? h("small", {}, hint) : null))),
     h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ restrictions: [...rOn].sort() }, stR, "Saved.") } }, "Save restrictions"), h("button", { disabled: v.restrictions == null, on: { click: () => patchChild({ restrictions: null }, stR, "Back to the recommended set.") } }, "Back to the recommended set")), stR.el);
 
-  // ---- WhatsApp, radio, Nokia menu -----------------------------------------------------------------------------------------
+  // ---- Services: WhatsApp, Spotify (sign-in), email, calendars, radio, weather -------------------------------------------------
   const w = v.whatsapp, stW = status(), wAll = check(w.all, () => {}), wList = h("textarea", { rows: "4", "aria-label": "Allowed WhatsApp people and groups" }, (w.allowed ?? []).filter((x) => w.who !== "group" || !String(x).startsWith("g:")).join("\n")), wMin = h("input", { type: "number", min: 1, max: 60, value: w.perMinute, "aria-label": "Per minute" }), wDay = h("input", { type: "number", min: 1, max: 2000, value: w.perDay, "aria-label": "Per day" });
-  // how the phone gets WhatsApp (setup) and who it talks to (who); the groups-only choice keeps the phone to groups the person managing it belongs to
   const wWho = w.who ?? (w.all ? "all" : "people"), wSetup = { v: w.setup ?? "smartphone", who: wWho }, wGroups = h("textarea", { rows: "3", "aria-label": "WhatsApp group names" }, (w.groups ?? []).join("\n")), wTag = check(w.tag_sent ?? (wWho === "group" && (w.setup ?? "smartphone") === "smartphone"), () => {});
-  const waState = v.device.state?.wa, ws = waState?.setup, off = waState?.setup?.official, stS = status(), stI = status();
+  const waState = v.device.state?.wa, stS = status(), stI = status();
   const setupWin = (patch, ok) => act("/child", { patch: { wa_setup: patch } }, stS, ok).then(redraw, () => {});
   const allowedNow = (v.wa_setup?.allowed_until ?? 0) > Date.now();
-  const simBox = h("div", {}, h("p", { class: "mut" }, "The phone gets the official WhatsApp, registered on its own SIM number. Phone Guard then links to it, hides it and keeps it quiet. Nothing is registered until a person on the phone starts the setup."),
-    off?.installed ? h("p", { class: "ok" }, "Official WhatsApp is on the phone" + (off.version ? " (version " + off.version + ")" : "") + ".") : h("div", { class: "row" }, h("button", { on: { click: () => act("/apps/command", { kind: "storeinstall", pkg: "com.whatsapp" }, stI, "Asked the phone to fetch WhatsApp.").then(redraw, () => {}) } }, "Install WhatsApp on the phone"), stI.el),
-    allowedNow ? h("p", { class: "ok" }, ws?.active ? "Setup is running on the phone" + (ws.until ? ", " + left(ws.until) + " left" : "") + "." : "Setup is allowed for 24 hours. On the phone: Settings, WhatsApp, Set up, then Start.") : h("p", { class: "mut" }, "Setup is not allowed on the phone yet."),
+  const simBox = h("div", {}, h("p", { class: "mut" }, "The phone gets the official WhatsApp, registered on its own SIM number. Phone Guard then links to it, hides it and keeps it quiet. Nothing is registered until a person on the phone starts the setup. The app itself is put on the phone under Apps, Add apps."),
+    allowedNow ? h("p", { class: "ok" }, waState?.setup?.active ? "Setup is running on the phone" + (waState.setup.until ? ", " + left(waState.setup.until) + " left" : "") + "." : "Setup is allowed for 24 hours. On the phone: Settings, WhatsApp, Set up, then Start.") : h("p", { class: "mut" }, "Setup is not allowed on the phone yet."),
     h("div", { class: "row" }, allowedNow ? h("button", { on: { click: () => setupWin({ allow: false }, "Setup is no longer allowed.") } }, "Cancel") : h("button", { class: "pri", on: { click: () => setupWin({ allow: true }, "Setup is allowed for 24 hours.") } }, "Allow setup on the phone"),
-      ws?.active ? [h("button", { on: { click: () => setupWin({ extend: true }, "Added 15 minutes.") } }, "Add 15 minutes"), h("button", { on: { click: () => setupWin({ end: true }, "Ending the setup.") } }, "End now")] : null), stS.el);
+      waState?.setup?.active ? [h("button", { on: { click: () => setupWin({ extend: true }, "Added 15 minutes.") } }, "Add 15 minutes"), h("button", { on: { click: () => setupWin({ end: true }, "Ending the setup.") } }, "End now")] : null), stS.el);
   const whoSel = select([["group", "Groups only"], ["people", "People and groups I choose"], ["all", "Everyone"]], wWho, (x) => (wSetup.who = x)), setupSel = select([["smartphone", "A smartphone I link it to"], ["sim", "The phone's own SIM number"]], wSetup.v, (x) => (wSetup.v = x));
   const whatsapp = sec("WhatsApp", h("p", { class: waState?.linked ? "ok" : "mut" }, waState ? (waState.linked ? "Linked to WhatsApp" : "Not linked to WhatsApp yet") : "Link status appears after the phone's next check-in.", " ", h("a", { href: "/guide#whatsapp", target: "_blank", rel: "noopener noreferrer" }, "How to link")),
     field("How the phone gets WhatsApp", setupSel, "Save, then pick the SIM number to see its setup steps."), (w.setup ?? "smartphone") === "sim" ? simBox : null,
@@ -159,88 +176,12 @@ export async function phoneScreen(ctx, did) {
   const stRad = status(), radio = h("textarea", { rows: "6", placeholder: "Heart | https://media-ice.musicradio.com/HeartUKMP3", "aria-label": "Radio stations" }, (v.radio_stations ?? []).map((x) => `${x.name} | ${x.url}`).join("\n"));
   const radioSec = sec("Radio stations", h("p", { class: "mut" }, "One per line: Name | https://stream-address. The first nine are the phone's number keys. Leave empty for the built-in UK list."), radio,
     h("button", { class: "pri", on: { click: () => patchChild({ radio_stations: radio.value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [n, ...u] = l.split("|"); return { name: (n ?? "").trim(), url: u.join("|").trim() }; }) }, stRad, "Saved.") } }, "Save radio stations"), stRad.el);
-  const pick = (title, key, list, hint) => { const on = new Set(list), stP = status(); return h("div", { class: "fld" }, h("span", {}, title, hint ? h("small", {}, hint) : null), v.apps.length ? h("div", { class: "scroll", style: "max-height:12rem" }, [...v.apps].sort((a, b) => a.label.localeCompare(b.label)).map((a) => h("label", { class: "chk2" }, check(on.has(a.pkg), (c) => (c ? on.add(a.pkg) : on.delete(a.pkg))), " " + a.label))) : h("p", { class: "mut" }, "Appears once the phone has reported its apps."), h("button", { on: { click: () => patchChild({ [key]: [...on] }, stP, "Saved.") } }, "Save"), stP.el); };
-  const keepDefault = v.keep_running, stDry = status();
-  // ---- the app store (Aurora): installed from here, shown only in the modes the parent ticks ---------------------------------------------------------
-  const stStore = status(), store = v.store;
-  // ---- overnight updates of the apps the store installed ------------------------------------------------------------------
-  const au = v.auto_update ?? { on: true, data: false, at: "03:00", exclude: [] }, stU = status(), upd = v.device.state?.updates, DAY = 86400000;
-  const uOn = check(au.on !== false, () => {}), uData = check(au.data === true, () => {}), uAt = h("input", { type: "time", value: au.at ?? "03:00", "aria-label": "Update time" }), uLen = h("input", { type: "number", min: 10, max: 480, value: au.len ?? 60, "aria-label": "Window length in minutes" }), exSet = new Set(au.exclude ?? []), uApps = upd?.apps ?? [];
-  const uRes = upd?.results ?? [], uFail = uRes.filter((r) => r.status === "failed"), uDone = uRes.filter((r) => r.status === "updated");
-  const noWifiWeek = upd && upd.why === "no Wi-Fi" && Date.now() - (upd.lastWifi || upd.at || Date.now()) > 7 * DAY;
-  const updSec = sec("Update apps overnight", h("p", { class: "mut" }, "At a quiet time the phone wakes up and updates the apps the app store installed (Spotify, WhatsApp and so on) when nobody is using them. The app store itself and Phone Guard are never updated this way; Phone Guard has its own update. If an update changes how an app looks, steps the phone does by itself (for example downloading a Spotify playlist) may stop working: a failure shows up here and nothing else is affected."),
-    h("label", { class: "fld chk" }, uOn, h("span", {}, "Update apps overnight", h("small", {}, "Untick to pause updates for this phone."))),
-    h("label", { class: "fld chk" }, uData, h("span", {}, "Allow mobile data", h("small", {}, "Off: Wi-Fi only. Updates can be large."))),
-    field("Window starts", uAt, "The phone's local time. Default 03:00."), field("Window length (minutes)", uLen, "No new update starts after this. Playlist downloads and updates take turns."),
-    uApps.length ? h("div", {}, h("strong", {}, "Apps to update"), uApps.map((a) => h("label", { class: "fld chk" }, check(!exSet.has(a.pkg), (on) => (on ? exSet.delete(a.pkg) : exSet.add(a.pkg))), h("span", {}, a.name, h("small", {}, a.pkg + (a.version ? " " + a.version : "")))))) : h("p", { class: "mut" }, "The apps the store installed appear here after the phone's next check-in. Until then every one of them is updated."),
-    h("button", { class: "pri", on: { click: () => patchChild({ auto_update: { on: uOn.checked, data: uData.checked, at: uAt.value || "03:00", len: Number(uLen.value) || 60, exclude: [...exSet] } }, stU, "Saved.") } }, "Save"), stU.el,
-    !upd?.at ? h("p", { class: "mut" }, "No overnight check has run yet.") : h("p", { class: "mut" }, "Last check " + ago(upd.at) + (upd.why ? ": " + upd.why : ".") + (uDone.length ? " Updated " + uDone.length + "." : "")),
-    noWifiWeek ? h("p", { class: "bad" }, "No Wi-Fi for a week, so nothing has updated. Allow mobile data above, or check the Wi-Fi.") : null,
-    uFail.length ? h("p", { class: "bad" }, "Could not update: " + uFail.map((r) => `${r.name} (${r.detail})`).join("; ")) : null,
-    uRes.length ? h("ul", { class: "mut" }, uRes.map((r) => h("li", {}, `${r.name}: ` + (r.status === "updated" ? `${r.from} to ${r.to}` : r.status === "current" ? `up to date (${r.to})` : r.status === "skipped" ? `skipped, ${r.detail}` : `failed, ${r.detail} (${r.from})`)))) : null);
-  const storeSec = sec("App store (Aurora Store)", h("p", { class: "mut" }, "Aurora lets apps be installed from Google Play, with no Google account. It runs as its own app, not in the Phone Guard look. It stays hidden until you tick it under Apps and modes for the modes where you want it (for example free time); any app it installs also starts hidden until you tick it."),
-    h("p", {}, store.installed ? `Aurora Store is on this phone (version ${store.version} was sent).` : store.waiting ? "Waiting for the phone to install it (it needs Wi-Fi and will do it at a check-in)." : "Aurora Store is not on this phone."),
-    store.installed || store.waiting ? null : h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => act("/apps/command", { kind: "install", pkg: "com.aurora.store" }, stStore, "Sent. The phone installs it at its next check-in.").then(redraw, () => {}) } }, "Install Aurora Store on this phone")),
-    toSettings(`Installed automatically on new phones: ${store.auto ? "on" : "off"}.`), stStore.el,
-    h("p", { class: "mut" }, "First time only: once Aurora is allowed, open it on the phone (in a mode with touch) and follow its welcome screens: pick the session installer, allow notifications, then choose Anonymous to sign in."), stStore.el);
-  const nokia = sec("Apps on the Nokia menu", pick("Shown in the main menu", "pinned", v.pinned, "The other allowed apps are under Android Apps."), pick("Notifications cleared as they arrive", "notes_hide", v.notes_hide), pick("Power saver never closes", "keep_running", keepDefault, "Apps that must stay ready to ring, deliver or sync."),
-    h("label", { class: "fld chk" }, check(v.idle_dry_run, (c) => patchChild({ idle_dry_run: c }, stDry, "Saved.")), h("span", {}, "Power saver: only report, do not act", h("small", {}, "Shows what it would have closed without closing anything. While this is ticked the radios do not go off either."))), stDry.el,
-    h("label", { class: "fld" }, h("span", {}, "Alarm volume on the phone"), select([["", "Phone chooses"], ...[1, 2, 3, 4, 5, 6, 7].map((n) => [n, String(n)])], v.alarm_volume ?? "", (x) => patchChild({ alarm_volume: x === "" ? null : Number(x) }, stDry, "Saved."))),
-    h("label", { class: "fld chk" }, check(v.time_local, (c) => patchChild({ time_local: c }, stDry, "Saved.")), h("span", {}, "Time can be set on the phone", h("small", {}, "Adds a Set time screen to the phone's Clock app. Off keeps the time from the network."))));
 
-  // ---- weather location and look -------------------------------------------------------------------------------------------
-  const lat = h("input", { type: "number", step: "0.001", value: v.location?.lat ?? "", placeholder: "51.750", "aria-label": "Latitude" }), lon = h("input", { type: "number", step: "0.001", value: v.location?.lon ?? "", placeholder: "-0.340", "aria-label": "Longitude" }), stLoc = status();
-  const place = h("input", { placeholder: "Postcode (AL1 3AB) or town", "aria-label": "Postcode or town", autocomplete: "off" }), placeOut = h("div", {});
-  const setPlace = (name, la, lo) => { lat.value = Number(la).toFixed(3); lon.value = Number(lo).toFixed(3); placeOut.replaceChildren(h("p", { class: "ok" }, `${name}: ${lat.value}, ${lon.value}. Press Save to use it.`)); };
-  const search = async () => {
-    const q = place.value.trim(); if (!q) return; placeOut.replaceChildren(h("p", { class: "mut" }, "Looking..."));
-    try {
-      if (/^[A-Za-z]{1,2}\d[A-Za-z\d]?\s*\d[A-Za-z]{2}$/.test(q)) {   // a UK postcode: postcodes.io, asked from this browser
-        const r = await fetch("https://api.postcodes.io/postcodes/" + encodeURIComponent(q.replace(/\s+/g, ""))), j = await r.json(); if (!r.ok || !j.result) throw new Error("That postcode was not found.");
-        return setPlace(`${j.result.postcode} (${j.result.admin_district ?? j.result.region ?? "UK"})`, j.result.latitude, j.result.longitude);
-      }
-      const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name=" + encodeURIComponent(q)), j = await r.json(); if (!j.results?.length) throw new Error("No place found. Try a postcode or a bigger town nearby.");
-      placeOut.replaceChildren(h("p", { class: "mut" }, "Pick the right one:"), ...j.results.map((x) => h("div", { class: "row" }, h("button", { on: { click: () => setPlace([x.name, x.admin1, x.country].filter(Boolean).join(", "), x.latitude, x.longitude) } }, [x.name, x.admin1, x.country].filter(Boolean).join(", ")))));
-    } catch (e) { placeOut.replaceChildren(h("p", { class: "bad" }, e.message)); }
-  };
-  place.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
-  const weather = sec("Weather place", h("p", { class: "mut" }, "The weather on the home screen comes from Open-Meteo for the place below. The phone never asks for its own location for this."),
-    h("div", { class: "row" }, place, h("button", { on: { click: search } }, "Find")), placeOut,
-    h("p", { class: "mut" }, "Your browser looks the postcode up on postcodes.io (towns on Open-Meteo); nothing goes through your companion. The place is stored to about 100 m."),
-    h("details", {}, h("summary", {}, "Or type the coordinates"), h("div", { class: "row" }, lat, lon)),
-    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ location: lat.value && lon.value ? { lat: Number(lat.value), lon: Number(lon.value) } : null }, stLoc, "Saved.") } }, "Save"), h("button", { on: { click: () => patchChild({ location: null }, stLoc, "Cleared.") } }, "No weather")), stLoc.el, v.location ? h("p", { class: "mut" }, `Now: ${v.location.lat}, ${v.location.lon}`) : null);
-  const lookVals = { ...(v.look ?? {}) }, stLook = status();
-  const lookFields = [["theme", "Theme"], ["font", "Font"], ["menu_style", "Menu style"], ["windows", "Windows"], ["colour", "Colour"], ["wall", "Wall"], ["shadow", "Shadow"], ["bars", "Bars"], ["font_display", "Display font"], ["font_text", "Text font"], ["font_label", "Label font"]].filter(([k]) => LOOK[k] || (k.startsWith("font_") && LOOK.font));
-  // ---- screen lock: a PIN the parent can set, change or clear; the child can also set their own on the phone ----------------
-  const stLock = status(), lockPin = h("input", { type: "password", inputmode: "numeric", autocomplete: "off", maxlength: 8, placeholder: "4 to 8 digits", "aria-label": "New PIN" });
-  const lk = v.lock?.phone, sent = v.lock?.sent, waiting = sent && lk?.rev !== sent.rev;
-  const lockNow = !lk ? "The phone has not reported its lock yet." : lk.error ? `Problem: ${lk.error}` : lk.set ? (lk.by === "child" ? "A PIN is set (chosen on the phone)." : "A PIN is set (by you).") : "No PIN is set.";
-  const setLockOp = async (op) => {
-    try {
-      let sealed; if (op === "set") { if (!/^\d{4,8}$/.test(lockPin.value)) return stLock("bad", "The PIN must be 4 to 8 digits."); const { encKey } = await api(`/devices/${did}/enckey`); sealed = await seal({ recipientSpki: encKey, did, name: "lock.pin", plaintext: lockPin.value }); }
-      stLock("mut", "Saving..."); await api(`/devices/${did}/lock`, "POST", { op, ...(sealed ? { sealed } : {}) }); lockPin.value = ""; stLock("ok", op === "set" ? "Sent. The PIN is locked so only the phone can read it. It applies at the phone's next check-in." : "Sent. The PIN is removed at the phone's next check-in."); redraw();
-    } catch (e) { stLock("bad", e.message); }
-  };
-  const lockSec = sec("Screen lock (PIN)", h("p", { class: "mut" }, "Your child can set their own PIN on the phone (Phone Guard settings). A PIN you set here replaces theirs, and clearing it removes any PIN, so you can always get back in."),
-    h("p", {}, lockNow, waiting ? " A change is waiting for the phone to check in." : ""),
-    lk && lk.supported === false ? h("p", { class: "mut" }, "This phone cannot be controlled from here (it is an Open phone). Its PIN is set on the phone only, and a forgotten PIN means erasing it.") : [
-      field("New PIN", lockPin, "Numbers only. The phone asks for this to unlock."),
-      h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => setLockOp("set") } }, "Set this PIN"), h("button", { on: { click: () => { if (confirm("Remove the PIN from this phone?")) setLockOp("clear"); } } }, "Remove the PIN"))], stLock.el);
-  const look = sec("Look of the phone", h("p", { class: "mut" }, "A choice here wins over the phone's own for that setting. Leave 'Phone's own' to let the phone decide."),
-    ...lookFields.map(([k, label]) => field(label, select([["", "Phone's own"], ...(LOOK[k] ?? LOOK.font)], lookVals[k] ?? "", (x) => (lookVals[k] = x)))), field("Accent colour", h("input", { type: "color", value: lookVals.accent || "#d42a1e", on: { change: (e) => (lookVals.accent = e.target.value) } })),
-    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ look: lookVals }, stLook, "Saved.") } }, "Save look"), h("button", { on: { click: () => patchChild({ look: null }, stLook, "The phone chooses its own look.") } }, "Let the phone choose")), stLook.el);
-
-  // ---- Spotify -------------------------------------------------------------------------------------------------------------
-  const cid = h("input", { value: fam.spotify_client_id ?? "", placeholder: "Client ID (32 characters)", "aria-label": "Spotify Client ID", autocomplete: "off" }), stSp = status();
-  const sp = v.spotify, stApp = status();
-  const appLine = sp.installed ? ["ok", "The Spotify app is on the phone."] : sp.waiting ? ["mut", "Waiting for the phone to fetch the Spotify app through the app store (it needs Wi-Fi and a check-in)."]
-    : !sp.store ? ["mut", "The Spotify app is not on the phone yet, and the app store has to be put on the phone first (see the Apps tab)."]
-    : !sp.can ? ["mut", "The Spotify app is not on the phone yet. This phone's app is too old to fetch it by itself: update Phone Guard first."]
-    : ["mut", sp.connected ? "The Spotify app is not on the phone yet." : "The Spotify app will be put on the phone once Spotify is connected."];
-  const fail = !sp.installed && !sp.waiting && sp.last && !sp.last.ok ? h("p", { class: "bad" }, "The last try stopped: " + sp.last.detail) : null;
-  const spotify = sec("Spotify", h("p", { class: sp.connected ? "ok" : "mut" }, sp.connected ? "Signed in: connected" : "Not connected yet"), h("p", { class: appLine[0] }, appLine[1]), fail,
-    !sp.installed && !sp.waiting && sp.store && sp.can ? h("div", { class: "row" }, h("button", { on: { click: () => act("/apps/command", { kind: "storeinstall", pkg: "com.spotify.music" }, stApp, "Asked the phone to fetch Spotify.").then(redraw, () => {}) } }, "Put the Spotify app on the phone")) : null,
-    toSettings(`Put on by itself once Spotify is connected: ${sp.auto ? "on" : "off"}.`), stApp.el,
+  const stSp = status(), cid = h("input", { value: fam.spotify_client_id ?? "", placeholder: "Client ID (32 characters)", "aria-label": "Spotify Client ID", autocomplete: "off" });
+  const sp = v.spotify;
+  const spotify = sec("Spotify", h("p", { class: sp.connected ? "ok" : "mut" }, sp.connected ? "Signed in: connected" : "Not connected yet"),
+    h("p", { class: "mut" }, "The Spotify app itself is put on the phone under Apps, Add apps."),
+    toSettings(`Put on by itself once Spotify is connected: ${sp.auto ? "on" : "off"}.`),
     h("p", { class: "mut" }, "Spotify then needs one sign-in on the phone itself with your Premium account (touchscreen, once)."),
     h("ol", { class: "mut" }, h("li", {}, "Go to developer.spotify.com/dashboard (sign in with your Premium account) and create an app."), h("li", {}, "Redirect URI: ", h("code", {}, redirectUri(location.origin))), h("li", {}, "Tick Web API. Under User management add the email of every Spotify account that will be used."), h("li", {}, "Copy the app's Client ID here:")),
     h("div", { class: "row" }, cid, h("button", { class: "pri", on: { click: async () => {
@@ -250,7 +191,8 @@ export async function phoneScreen(ctx, did) {
 
   const histSec = sec("Location history", h("p", { class: "mut" }, "See where the phone has been and play a day back on a map: quiet stretches (school, home) play fast and journeys play slowly. Location must be switched on in Mode settings."), h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => ctx.track(did, v.name, v.tz, app) } }, "Open the map and playback")));
 
-  // ---- email and calendars ----------------------------------------------------------------------------------------------
+  const lat = h("input", { type: "number", step: "0.001", value: v.location?.lat ?? "", placeholder: "51.750", "aria-label": "Latitude" }), lon = h("input", { type: "number", step: "0.001", value: v.location?.lon ?? "", placeholder: "-0.340", "aria-label": "Longitude" }), stLoc = status();
+  // ---- email and calendars ----------------------------------------------------------------------------------------------------
   const stMail = status(), mailState = v.device.state?.mail, E = v.email;
   const mAddr = h("input", { type: "email", value: E?.address ?? "", placeholder: "name@gmail.com", autocomplete: "off", "aria-label": "Email address" }), mPw = h("input", { type: "password", placeholder: v.email_password_set ? "Password set (type a new one to replace it)" : "App password", autocomplete: "off", "aria-label": "App password" });
   const mUser = h("input", { value: E && E.user !== E.address ? E.user : "", placeholder: "Same as the address" }), mIh = h("input", { value: E?.imap.host ?? "", placeholder: "imap.example.com" }), mIp = h("input", { type: "number", value: E?.imap.port ?? 993 }), mIs = select([["ssl", "SSL/TLS"], ["starttls", "STARTTLS"]], E?.imap.security ?? "ssl", () => {});
@@ -271,12 +213,14 @@ export async function phoneScreen(ctx, did) {
     h("div", { class: "row" }, h("button", { class: "pri", on: { click: saveMail } }, E ? "Save changes" : "Save and send to the phone"), E ? h("button", { on: { click: async () => { if (confirm("Remove the email account from this phone?")) { await act("/email/clear", {}, stMail, "Removed.").then(redraw, () => {}); } } } }, "Remove the account") : null), stMail.el);
   const stCal = status(), cName = h("input", { placeholder: "Name on the phone, for example Family", "aria-label": "Calendar name" }), cLink = h("input", { placeholder: "https://calendar.google.com/calendar/ical/.../basic.ics", autocomplete: "off", "aria-label": "Calendar link" });
   const calSec = sec("Calendars", h("p", { class: "mut" }, "Family calendars shown on the phone, view only. Use a calendar's private iCal link (Google Calendar: Settings, the calendar, Integrate calendar, Secret address in iCal format). The link is locked so only the phone can read it."),
-    ...(v.calendars.length ? v.calendars.map((c) => h("div", { class: "row" }, h("span", { class: c.url_set ? "ok" : "bad" }, `${c.url_set ? "\u2713" : "\u2717"} ${c.name}`), h("button", { on: { click: () => { if (confirm(`Remove ${c.name} from the phone?`)) act("/calendar/remove", { id: c.id }, stCal, "Removed.").then(redraw, () => {}); } } }, "Remove"))) : [h("p", { class: "mut" }, "No calendars yet.")]),
+    ...(v.calendars.length ? v.calendars.map((c) => h("div", { class: "row" }, h("span", { class: c.url_set ? "ok" : "bad" }, `${c.url_set ? "✓" : "✗"} ${c.name}`), h("button", { on: { click: () => { if (confirm(`Remove ${c.name} from the phone?`)) act("/calendar/remove", { id: c.id }, stCal, "Removed.").then(redraw, () => {}); } } }, "Remove"))) : [h("p", { class: "mut" }, "No calendars yet.")]),
     field("Name", cName), field("Private link", cLink), h("div", { class: "row" }, h("button", { class: "pri", on: { click: async () => {
       try { const url = cLink.value.trim().replace(/^webcal:\/\//i, "https://"), name = cName.value.trim(); if (!/^https:\/\//i.test(url)) return stCal("bad", "The link must start with https:// or webcal://."); if (!name) return stCal("bad", "Give the calendar a name."); const id = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join(""), { encKey } = await api(`/devices/${did}/enckey`); stCal("mut", "Saving...");
         await api(`/devices/${did}/calendar/add`, "POST", { id, name, sealedUrl: await seal({ recipientSpki: encKey, did, name: "calendar." + id, plaintext: url }) }); stCal("ok", "Added. The phone picks it up at its next check-in."); redraw(); } catch (e) { stCal("bad", e.message); } } } }, "Add calendar")), stCal.el);
+  const weather = sec("Weather place", h("p", { class: "mut" }, "The weather on the home screen comes from Open-Meteo for the place below. The phone never asks for its own location for this."),
+    ...weatherParts());
 
-  // ---- reports -------------------------------------------------------------------------------------------------------------
+  // ---- Screen time and Battery -------------------------------------------------------------------------------------------------
   const days = Object.keys(v.usage).sort().reverse(); let day = days[0];
   const usageBox = h("div", {}), drawUsage = () => { const u = Object.entries(v.usage[day] ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 12), mx = u[0]?.[1] || 1;
     usageBox.replaceChildren(...u.map(([pkg, sec_]) => h("div", { class: "bar" }, h("span", {}, lbl(pkg)), h("span", { class: "mut" }, sec_ >= 3600 ? `${Math.floor(sec_ / 3600)} h ${Math.round((sec_ % 3600) / 60)} min` : `${Math.max(1, Math.round(sec_ / 60))} min`), h("i", { style: `width:${Math.round((sec_ / mx) * 100)}%` })))); if (!u.length) usageBox.append(h("p", { class: "mut" }, "No usage reported yet.")); };
@@ -287,7 +231,7 @@ export async function phoneScreen(ctx, did) {
   if (P.on_battery?.mah_per_h != null) bat.push(h("div", { class: "mut" }, `Last 24 h on battery: ${P.on_battery.mah_per_h} mAh an hour over ${P.on_battery.hours} h.`));
   for (const [title, obj] of [["By screen", P.by_screen], ["By mode", P.by_mode], ["By location", P.by_location], ["By Wi-Fi", P.by_wifi]]) { const es = Object.entries(obj ?? {}).filter(([, x]) => x.mah_per_h != null); if (es.length) bat.push(h("div", { class: "mut" }, `${title}: `, es.map(([k, x]) => `${k} ${x.mah_per_h} mAh/h`).join(" · "))); }
   const R = v.reaped; if (R.closed || R.would) bat.push(h("div", { class: "mut" }, `Power saver, last 24 h: ${R.closed} closed${R.would ? `, ${R.would} would have been closed` : ""}. `, R.top.map(([n, c]) => `${n} ×${c}`).join(", ")));
-  const D = v.radios ?? {}, span = (x) => x >= 1 ? `${x} h` : `${Math.round(x * 60)} min`;
+  const D = v.radios ?? {}, span = (x) => (x >= 1 ? `${x} h` : `${Math.round(x * 60)} min`);
   const radioLine = (e) => `${new Date(e[0]).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" })}  ${e[1] ? "locked" : "unlocked"} · Wi-Fi ${e[2] ? "on" : "off"} · Bluetooth ${e[3] ? "on" : "off"}${e[4] < 0 ? "" : ` · mobile data ${e[4] ? "on" : "off"}`} · ${e[5]}`;
   bat.push(h("h3", {}, "Radios while locked"));
   if (!D.lines) bat.push(h("p", { class: "mut" }, "No radio log yet. The phone sends it from Phone Guard 0.5.2."));
@@ -301,9 +245,6 @@ export async function phoneScreen(ctx, did) {
 
   // ---- Core software: the phone's system, Phone Guard and the apps of the image, in one table (hub/software.js) -----------------
   // Only this section is rebuilt when something changes (refreshCore), never the whole page, so nothing typed elsewhere is lost.
-  const SOFT_BUSY = new Set(["queued", "waiting", "downloading", "installing", "restart"]);
-  const NOTHING = /no update ready|no system update/;   // refused because nothing is listed for this phone: show the fresh state, not an error
-  const LOG_UPDATE = ["update", "appupdate", "sysupdate"];
   const statusWords = (r) => r.state === "current" ? "Up to date" : r.state === "available" ? "Update available" : r.state === "queued" ? "Waiting for the phone"
     : r.state === "waiting" ? (r.detail ? `Waiting: ${r.detail}` : "Waiting for the phone") : r.state === "downloading" ? `Downloading${r.pct >= 0 ? " " + r.pct + "%" : ""}`
     : r.state === "installing" ? `Installing${r.pct >= 0 ? " " + r.pct + "%" : ""}` : r.state === "restart" ? "Installed. Restarts when the phone is idle" : `Failed: ${r.detail || "no reason was given"}`;
@@ -354,7 +295,7 @@ export async function phoneScreen(ctx, did) {
   const again = () => { clearTimeout(coreTimer); coreTimer = setTimeout(refreshCore, 20000); };
   const refreshCore = async () => {
     clearTimeout(coreTimer); coreTimer = 0;
-    if (!coreEl?.isConnected) return;   // the section is not on screen any more (another tab, or the page was redrawn): stop
+    if (!coreEl?.isConnected) return;   // the section is not on screen any more (another page, or the page was redrawn): stop
     if (coreEl.contains(document.activeElement)) return again();   // the parent is using a control in it: look again later
     try {
       const [nv, nf] = await Promise.all([api(`/devices/${did}/view`), api("/options")]);
@@ -368,29 +309,117 @@ export async function phoneScreen(ctx, did) {
   // the newest release is looked up without being asked: when this page is opened and the last look is over 10 minutes old
   if (!fam.latest?.checked || Date.now() - fam.latest.checked > 10 * 60_000) api("/check-updates", "POST", {}).then(refreshCore, (e) => { checkErr = `Could not look for a newer release: ${e.message}`; refreshCore(); });
 
-  // ---- managing the phone ------------------------------------------------------------------------------------------------
-  const stM = status(), nm = h("input", { value: v.name, "aria-label": "Phone name" }), others = all.filter((x) => x.did !== did), copyFrom = { id: others[0]?.did, parts: { timetable: true, holiday: false, restrictions: false, mode_options: false, whatsapp: false } };
-  const manage = sec("Manage this phone", field("Name", h("div", { class: "row" }, nm, h("button", { on: { click: () => act("/rename", { name: nm.value }, stM, "Renamed.").then(redraw, () => {}) } }, "Rename"))),
-    others.length ? h("div", { class: "fld" }, h("span", {}, "Copy settings from another phone", h("small", {}, "App lists are never copied: they depend on what is installed.")), select(others.map((x) => [x.did, x.name ?? x.model]), copyFrom.id, (x) => (copyFrom.id = x)),
-      h("div", { class: "row" }, Object.keys(copyFrom.parts).map((p) => h("label", {}, check(copyFrom.parts[p], (c) => (copyFrom.parts[p] = c)), " " + ({ timetable: "Timetable", holiday: "Holiday", restrictions: "Restrictions", mode_options: "Mode settings", whatsapp: "WhatsApp" })[p]))),
-      h("button", { on: { click: () => act("/copy", { from: copyFrom.id, parts: Object.keys(copyFrom.parts).filter((p) => copyFrom.parts[p]) }, stM, "Copied.").then(redraw, () => {}) } }, "Copy")) : null,
-    h("div", { class: "row" }, h("button", { on: { click: () => { if (confirm("Release this phone? It will switch off all of Phone Guard's controls and stop being managed.")) act("/release", {}, stM, "The phone will be released at its next check-in.").catch(() => {}); } } }, "Release the phone"),
-      h("button", { on: { click: async () => { if (confirm("Forget this phone? It is removed from this page and can no longer check in. Release it first if you want it unlocked.")) { await act("/forget", {}, stM).catch(() => {}); (back ?? (() => location.reload()))(); } } } }, "Forget the phone")), stM.el);
+  // ---- Apps: new apps, the matrix (one row per app), the app page, Add apps and Overnight updates -------------------------------
+  const stApps = status(), upd = v.device.state?.updates, updApps = upd?.apps ?? [], store = v.store, au = overnightSettings(v.auto_update);
+  const allowedFn = (m, pkg) => (v.modes[m].allow ?? []).includes(pkg);
+  const modeObjs = modeIds.map((m) => ({ id: m, name: mname(m) }));
+  const rowsAll = appRows({ apps: v.apps, modes: modeObjs, allowed: allowedFn, storePkgs: storePackages(updApps, store.installed) });
+  const newApps = h("div", {}, pendingOf(v).map((a) => { const picks = Object.fromEntries(modeIds.map((m) => [m, false])), stN = status();
+    return h("div", { class: "card warn" }, h("strong", {}, `New app: ${a.label}`), h("div", { class: "row" }, "Allow in:", modeIds.map((m) => h("label", {}, check(false, (c) => (picks[m] = c)), " " + mname(m)))),
+      h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => act("/apps/approve", { pkg: a.pkg, modes: modeIds.filter((m) => picks[m]) }, stN).then(redraw, () => {}) } }, "Allow"), h("button", { on: { click: () => act("/apps/dismiss", { pkg: a.pkg }, stN).then(redraw, () => {}) } }, "Keep hidden")), stN.el); }));
+  const appRow = (r) => h("div", { class: "arow approw", role: "button", tabindex: "0", on: { click: () => to(`apps/${r.pkg}`), keydown: (e) => { if (e.key === "Enter") to(`apps/${r.pkg}`); } } },
+    face({ initials: r.letter, colour: colourOf(r.pkg) }, 34),
+    h("div", { class: "pbody" }, h("strong", {}, r.label), r.store ? h("small", { class: "mut" }, "from the app store") : null),
+    h("div", { class: "pills", "aria-label": `Allowed in: ${r.modes.filter((m) => m.on).map((m) => m.name).join(", ") || "no mode"}` }, r.modes.map((m) => h("span", { class: `pill ${m.on ? "on" : "off"}`, "aria-hidden": "true", title: `${m.name}: ${m.on ? "allowed" : "not allowed"}` }, String(m.name).split("/")[0]))),   // filled = allowed
+    h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+  const filterMode = modeIds.includes(appFilter) ? appFilter : "all";
+  const chips = h("div", { class: "chips", role: "group", "aria-label": "Show apps" }, [["all", "All"], ...modeIds.map((m) => [m, mname(m)])].map(([id, text]) => h("button", { class: `chip${filterMode === id ? " on" : ""}`, "aria-pressed": String(filterMode === id), on: { click: () => { appFilter = id; redraw(); } } }, text)));
+  const bulk = filterMode !== "all" && rowsAll.length ? h("div", { class: "row" }, h("button", { on: { click: () => act("/apps/mode-all", { mode: filterMode, allowed: true }, stApps, "Saved.").then(redraw, () => {}) } }, `Allow all in ${mname(filterMode)}`), h("button", { on: { click: () => act("/apps/mode-all", { mode: filterMode, allowed: false }, stApps, "Saved.").then(redraw, () => {}) } }, `Block all in ${mname(filterMode)}`)) : null;
+  const listOf = h("div", {}, rowsAll.length ? appGroups(rowsAll, filterMode, modeObjs).map((g) => h("div", {}, g.title ? h("h3", {}, g.title) : null, h("div", { class: "card approws" }, g.rows.map(appRow))))
+    : h("p", { class: "mut" }, "The phone has not reported its apps yet. They appear after its next check-in."));
+  const addRow = h("div", { class: "card alist" }, areaRow("Add apps", "App store, WhatsApp, Spotify", "apps/add"), areaRow("Overnight updates", overnightLine(), "apps/overnight"));
+  const appsPage = [pageHead("Apps", ""), pendingOf(v).length ? h("h2", {}, "New apps waiting") : null, newApps, h("h2", {}, "Apps on the phone"), chips, bulk, stApps.el, listOf, h("h2", {}, "More"), addRow];
 
-  // ---- what is still to set up (until the parent dismisses it) ----------------------------------------------------------------
-  let tabShow = () => {};
-  const todo = [];
-  if (!Object.values(v.week ?? {}).some((d) => d?.length)) todo.push(["Timetable", "timetable", "Add the school and night times."]);
-  if (!st0.wa?.linked) todo.push(["WhatsApp", "services", "Link the child's WhatsApp."]);
-  if (!v.email) todo.push(["Email", "services", "Add the child's mail account."]);
-  if (!v.calendars?.length) todo.push(["Calendars", "services", "Add the family calendars."]);
-  let hideTodo = false; try { hideTodo = localStorage.getItem("pgTodoHidden") === "1"; } catch { /* private mode */ }
-  const todoCard = todo.length && !hideTodo ? h("div", { class: "card" }, h("strong", {}, "Still to set up"), h("p", { class: "mut" }, "Optional, any time:"), ...todo.map(([name, tab, text]) => h("div", { class: "row" }, h("button", { class: "small", on: { click: () => tabShow(tab) } }, name), h("span", { class: "mut" }, text))),
-    h("div", { class: "row" }, h("button", { class: "small", on: { click: () => { try { localStorage.setItem("pgTodoHidden", "1"); } catch { /* private mode */ } todoCard.remove(); } } }, "Hide this"))) : null;
+  // one app: a switch per mode, the menu and notification switches, overnight, and remove
+  const appPage = (pkg) => {
+    const a = v.apps.find((x) => x.pkg === pkg), stAp = status();
+    if (!a) return [pageHead("Apps", "apps"), h("p", { class: "mut" }, "That app is not on the phone any more.")];
+    const label = a.label || pkg;
+    const modeSw = (m) => { const cb = check(allowedFn(m, pkg), (c) => act("/apps/mode", { pkg, mode: m, allowed: c }, stAp, "Saved.").catch(() => { cb.checked = !c; }), { "aria-label": `${label} in ${mname(m)}` });
+      return h("label", { class: "fld chk" }, cb, h("span", {}, mname(m))); };
+    // a list setting: the whole list is read again before it is written, so nothing saved elsewhere is undone
+    const listSw = (text, hint, key, initial) => { const cb = check(initial, async (c) => {
+      try { const fresh = await api(`/devices/${did}/view`); await act("/child", { patch: { [key]: toggleList(fresh[key] ?? [], pkg, c) } }, stAp, "Saved."); } catch (e) { cb.checked = !c; stAp("bad", e.message); } }, { "aria-label": text });
+      return h("label", { class: "fld chk" }, cb, h("span", {}, text, hint ? h("small", {}, hint) : null)); };
+    const overnight = overnightHandles(updApps, pkg) ? (() => { const cb = check(!overnightSettings(v.auto_update).exclude.includes(pkg), async (c) => {
+      try { const fresh = await api(`/devices/${did}/view`); await act("/child", { patch: { auto_update: overnightWith(fresh.auto_update, pkg, c) } }, stAp, "Saved."); } catch (e) { cb.checked = !c; stAp("bad", e.message); } }, { "aria-label": "Update it overnight" });
+      return h("label", { class: "fld chk" }, cb, h("span", {}, "Update it overnight", h("small", {}, "On Wi-Fi, in the overnight window. Untick to leave it as it is."))); })() : null;
+    return [pageHead("Apps", "apps"), h("h2", {}, label), stAp.el,
+      sec(`When ${v.name} can use it`, ...modeIds.map(modeSw)),
+      sec("On the phone",
+        listSw("Show in the main menu", "Otherwise under Android Apps.", "pinned", (v.pinned ?? []).includes(pkg)),
+        listSw("Clear its notifications", "As they arrive.", "notes_hide", (v.notes_hide ?? []).includes(pkg)),
+        listSw("Never close it to save battery", "Apps that must stay ready to ring, deliver or sync.", "keep_running", (v.keep_running ?? []).includes(pkg)),
+        overnight),
+      pkg === OWN_PACKAGE ? null : sec("Remove", h("p", { class: "mut" }, "Asks the phone to uninstall this app."),
+        h("div", { class: "row" }, h("button", { on: { click: () => { if (confirm(`Remove ${label} from the phone?`)) act("/apps/command", { kind: "remove", pkg, name: label }, stAp, "Removal queued for the phone.").then(redraw, () => {}); } } }, "Remove from the phone"))),
+      h("p", { class: "mut small" }, pkg)];
+  };
+  // Add apps: the app store (Aurora), WhatsApp and Spotify, each with its existing button and status
+  const stStore = status(), stApp = status(), off = waState?.setup?.official, appLine = sp.installed ? ["ok", "The Spotify app is on the phone."] : sp.waiting ? ["mut", "Waiting for the phone to fetch the Spotify app through the app store (it needs Wi-Fi and a check-in)."]
+    : !sp.store ? ["mut", "The Spotify app is not on the phone yet, and the app store has to be put on the phone first (see Aurora Store above)."]
+    : !sp.can ? ["mut", "The Spotify app is not on the phone yet. This phone's app is too old to fetch it by itself: update Phone Guard first."]
+    : ["mut", sp.connected ? "The Spotify app is not on the phone yet." : "The Spotify app will be put on the phone once Spotify is connected."];
+  const spFail = !sp.installed && !sp.waiting && sp.last && !sp.last.ok ? h("p", { class: "bad" }, "The last try stopped: " + sp.last.detail) : null;
+  const addPage = [pageHead("Add apps", "apps"),
+    sec("App store (Aurora Store)", h("p", { class: "mut" }, "Aurora lets apps be installed from Google Play, with no Google account. It runs as its own app, not in the Phone Guard look. It stays hidden until you allow it under Apps for the modes where you want it (for example free time); any app it installs also starts hidden until you allow it."),
+      h("p", {}, store.installed ? `Aurora Store is on this phone (version ${store.version} was sent).` : store.waiting ? "Waiting for the phone to install it (it needs Wi-Fi and will do it at a check-in)." : "Aurora Store is not on this phone."),
+      store.installed || store.waiting ? null : h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => act("/apps/command", { kind: "install", pkg: "com.aurora.store" }, stStore, "Sent. The phone installs it at its next check-in.").then(redraw, () => {}) } }, "Install Aurora Store on this phone")),
+      toSettings(`Installed automatically on new phones: ${store.auto ? "on" : "off"}.`), stStore.el,
+      h("p", { class: "mut" }, "First time only: once Aurora is allowed, open it on the phone (in a mode with touch) and follow its welcome screens: pick the session installer, allow notifications, then choose Anonymous to sign in.")),
+    sec("WhatsApp", off?.installed ? h("p", { class: "ok" }, "Official WhatsApp is on the phone" + (off.version ? " (version " + off.version + ")" : "") + ".") : h("div", { class: "row" }, h("button", { on: { click: () => act("/apps/command", { kind: "storeinstall", pkg: "com.whatsapp" }, stI, "Asked the phone to fetch WhatsApp.").then(redraw, () => {}) } }, "Install WhatsApp on the phone"), stI.el),
+      h("p", { class: "mut" }, "Linking and who it talks to are under Services, WhatsApp.")),
+    sec("Spotify", h("p", { class: appLine[0] }, appLine[1]), spFail,
+      !sp.installed && !sp.waiting && sp.store && sp.can ? h("div", { class: "row" }, h("button", { on: { click: () => act("/apps/command", { kind: "storeinstall", pkg: "com.spotify.music" }, stApp, "Asked the phone to fetch Spotify.").then(redraw, () => {}) } }, "Put the Spotify app on the phone")) : null, stApp.el,
+      h("p", { class: "mut" }, "Connecting Spotify is under Services.")),
+  ];
 
-  // ---- tabs: day-to-day first, set-up things behind their own tabs -------------------------------------------------------------
-  const whereCard = locationCard({ api, did, view: v, expected: wantsLocation, every: locEvery, name: v.name });
-  // ---- picture and colour on the family page (kept in the companion only: never sent to the phone) -------------------------
+  // Overnight updates: the apps the store installed are updated at a quiet time; the per-app switches are on each app's page
+  const DAY = 86400000, stU = status(), uRes = upd?.results ?? [], uFail = uRes.filter((r) => r.status === "failed"), uDone = uRes.filter((r) => r.status === "updated");
+  const uOn = check(au.on, () => {}), uData = check(au.data, () => {}), uAt = h("input", { type: "time", value: au.at, "aria-label": "Update time" }), uLen = h("input", { type: "number", min: 10, max: 480, value: au.len, "aria-label": "Window length in minutes" });
+  const noWifiWeek = upd && upd.why === "no Wi-Fi" && Date.now() - (upd.lastWifi || upd.at || Date.now()) > 7 * DAY;
+  const overnightPage = [pageHead("Overnight updates", "apps"),
+    sec("Overnight updates", h("p", { class: "mut" }, "At a quiet time the phone wakes up and updates the apps the app store installed (Spotify, WhatsApp and so on) when nobody is using them. The app store itself and Phone Guard are never updated this way; Phone Guard has its own update. Each app's own page can leave it out. If an update changes how an app looks, steps the phone does by itself (for example downloading a Spotify playlist) may stop working: a failure shows up here and nothing else is affected."),
+      h("label", { class: "fld chk" }, uOn, h("span", {}, "Update apps overnight", h("small", {}, "Untick to pause updates for this phone."))),
+      h("label", { class: "fld chk" }, uData, h("span", {}, "Allow mobile data", h("small", {}, "Off: Wi-Fi only. Updates can be large."))),
+      field("Window starts", uAt, "The phone's local time. Default 03:00."), field("Window length (minutes)", uLen, "No new update starts after this. Playlist downloads and updates take turns."),
+      h("button", { class: "pri", on: { click: async () => {
+        try { const fresh = await api(`/devices/${did}/view`); await act("/child", { patch: { auto_update: { on: uOn.checked, data: uData.checked, at: uAt.value || "03:00", len: Number(uLen.value) || 60, exclude: overnightSettings(fresh.auto_update).exclude } } }, stU, "Saved."); } catch (e) { stU("bad", e.message); }
+      } } }, "Save"), stU.el,
+      !upd?.at ? h("p", { class: "mut" }, "No overnight check has run yet.") : h("p", { class: "mut" }, "Last check " + ago(upd.at) + (upd.why ? ": " + upd.why : ".") + (uDone.length ? " Updated " + uDone.length + "." : "")),
+      noWifiWeek ? h("p", { class: "bad" }, "No Wi-Fi for a week, so nothing has updated. Allow mobile data above, or check the Wi-Fi.") : null,
+      uFail.length ? h("p", { class: "bad" }, "Could not update: " + uFail.map((r) => `${r.name} (${r.detail})`).join("; ")) : null,
+      uRes.length ? h("ul", { class: "mut" }, uRes.map((r) => h("li", {}, `${r.name}: ` + (r.status === "updated" ? `${r.from} to ${r.to}` : r.status === "current" ? `up to date (${r.to})` : r.status === "skipped" ? `skipped, ${r.detail}` : `failed, ${r.detail} (${r.from})`)))) : null,
+      h("p", { class: "mut" }, `Apps it updates: ${updApps.length ? updApps.map((a) => a.name).join(", ") : "none reported yet"}.`))];
+  function overnightLine() { return !v.auto_update && !upd?.at ? "On, 03:00, Wi-Fi only" : `${au.on ? "On" : "Off"}, ${au.at}, ${au.data ? "mobile data allowed" : "Wi-Fi only"}${upd?.at ? ` · last check ${ago(upd.at)}` : ""}`; }
+
+  // ---- Phone: picture and colour, look, screen lock, phone settings, manage ----------------------------------------------------
+  const lookVals = { ...(v.look ?? {}) }, stLook = status();
+  const lookFields = [["theme", "Theme"], ["font", "Font"], ["menu_style", "Menu style"], ["windows", "Windows"], ["colour", "Colour"], ["wall", "Wall"], ["shadow", "Shadow"], ["bars", "Bars"], ["font_display", "Display font"], ["font_text", "Text font"], ["font_label", "Label font"]].filter(([k]) => LOOK[k] || (k.startsWith("font_") && LOOK.font));
+  const stLock = status(), lockPin = h("input", { type: "password", inputmode: "numeric", autocomplete: "off", maxlength: 8, placeholder: "4 to 8 digits", "aria-label": "New PIN" });
+  const lk = v.lock?.phone, sent = v.lock?.sent, waiting = sent && lk?.rev !== sent.rev;
+  const lockNow = !lk ? "The phone has not reported its lock yet." : lk.error ? `Problem: ${lk.error}` : lk.set ? (lk.by === "child" ? "A PIN is set (chosen on the phone)." : "A PIN is set (by you).") : "No PIN is set.";
+  const setLockOp = async (op) => {
+    try {
+      let sealed; if (op === "set") { if (!/^\d{4,8}$/.test(lockPin.value)) return stLock("bad", "The PIN must be 4 to 8 digits."); const { encKey } = await api(`/devices/${did}/enckey`); sealed = await seal({ recipientSpki: encKey, did, name: "lock.pin", plaintext: lockPin.value }); }
+      stLock("mut", "Saving..."); await api(`/devices/${did}/lock`, "POST", { op, ...(sealed ? { sealed } : {}) }); lockPin.value = ""; stLock("ok", op === "set" ? "Sent. The PIN is locked so only the phone can read it. It applies at the phone's next check-in." : "Sent. The PIN is removed at the phone's next check-in."); redraw();
+    } catch (e) { stLock("bad", e.message); }
+  };
+  const lockSec = sec("Screen lock (PIN)", h("p", { class: "mut" }, "Your child can set their own PIN on the phone (Phone Guard settings). A PIN you set here replaces theirs, and clearing it removes any PIN, so you can always get back in."),
+    h("p", {}, lockNow, waiting ? " A change is waiting for the phone to check in." : ""),
+    lk && lk.supported === false ? h("p", { class: "mut" }, "This phone cannot be controlled from here (it is an Open phone). Its PIN is set on the phone only, and a forgotten PIN means erasing it.") : [
+      field("New PIN", lockPin, "Numbers only. The phone asks for this to unlock."),
+      h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => setLockOp("set") } }, "Set this PIN"), h("button", { on: { click: () => { if (confirm("Remove the PIN from this phone?")) setLockOp("clear"); } } }, "Remove the PIN"))], stLock.el);
+  const look = sec("Look of the phone", h("p", { class: "mut" }, "A choice here wins over the phone's own for that setting. Leave 'Phone's own' to let the phone decide."),
+    ...lookFields.map(([k, label]) => field(label, select([["", "Phone's own"], ...(LOOK[k] ?? LOOK.font)], lookVals[k] ?? "", (x) => (lookVals[k] = x)))), field("Accent colour", h("input", { type: "color", value: lookVals.accent || "#d42a1e", on: { change: (e) => (lookVals.accent = e.target.value) } })),
+    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ look: lookVals }, stLook, "Saved.") } }, "Save look"), h("button", { on: { click: () => patchChild({ look: null }, stLook, "The phone chooses its own look.") } }, "Let the phone choose")), stLook.el);
+  const stPh = status();
+  const phoneSet = sec("Phone settings",
+    h("label", { class: "fld" }, h("span", {}, "Alarm volume on the phone"), select([["", "Phone chooses"], ...[1, 2, 3, 4, 5, 6, 7].map((n) => [n, String(n)])], v.alarm_volume ?? "", (x) => patchChild({ alarm_volume: x === "" ? null : Number(x) }, stPh, "Saved."))),
+    h("label", { class: "fld chk" }, check(v.time_local, (c) => patchChild({ time_local: c }, stPh, "Saved.")), h("span", {}, "Time can be set on the phone", h("small", {}, "Adds a Set time screen to the phone's Clock app. Off keeps the time from the network."))),
+    h("details", { class: "hist" }, h("summary", {}, "Advanced"),
+      h("label", { class: "fld chk" }, check(v.idle_dry_run, (c) => patchChild({ idle_dry_run: c }, stPh, "Saved.")), h("span", {}, "Power saver: only report, do not act", h("small", {}, "Shows what it would have closed without closing anything. While this is ticked the radios do not go off either.")))),
+    stPh.el);
   const stBadge = status(), setBadge = (change, ok) => act("/badge", change, stBadge, ok).then(redraw, () => {});
   const picker = h("input", { type: "file", accept: "image/*", "aria-label": "Choose a picture", on: { change: async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
@@ -400,12 +429,64 @@ export async function phoneScreen(ctx, did) {
     h("div", { class: "row" }, face({ ...v.badge, initials: initials(v.name) }, 64), picker, v.badge?.pic ? h("button", { on: { click: () => setBadge({ pic: null }, "Initials will be shown.") } }, "Use initials") : null),
     h("div", { class: "row", role: "group", "aria-label": "Colour" }, COLOURS.map((c, i) => h("button", { class: `swatch${v.badge?.colour === c ? " on" : ""}`, style: `--c:${c}`, "aria-label": `Colour ${i + 1}`, "aria-pressed": String(v.badge?.colour === c), on: { click: () => setBadge({ colour: c }, "Colour saved.") } }))),
     stBadge.el);
-  const TABS = [["today", "Today", [whereCard, todoCard, right, histSec, usage, battery]], ["timetable", "Timetable", [timetable, modes, restr]], ["apps", "Apps", [apps, storeSec, updSec, nokia]], ["services", "Services", [whatsapp, spotify, emailSec, calSec, radioSec, weather]], ["phone", "The phone", [badgeSec, look, lockSec, () => coreEl, manage]]];
-  const body = h("div", { class: "cols" }), bar = h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) => h("button", { class: "tab", role: "tab", "data-tab": id, on: { click: () => tabShow(id) } }, label)));
-  tabShow = (id) => { if (!TABS.some((t) => t[0] === id)) id = "today"; openTab = id; for (const b of bar.children) { const on = b.dataset.tab === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); } body.replaceChildren(...TABS.find((t) => t[0] === id)[2].map((x) => (typeof x === "function" ? x() : x)).filter(Boolean)); if (id === "phone" && coreBusy) refreshCore(); };
-  whereCard.dataset.focus = "Location"; bar.dataset.focus = "tabs";
-  tabShow(openTab);
-  app.replaceChildren(...(ctx.top ? [ctx.top] : []), header, bar, body);
-  // a jump from a tile or the family page: open that part and bring it into view
-  if (pendingFocus) { const f = pendingFocus; pendingFocus = null; const el = app.querySelector(`[data-focus="${CSS.escape(f)}"]`); if (el) { if (el.tagName === "DETAILS") el.open = true; el.scrollIntoView({ block: "start" }); } }
+
+  const stM = status(), nm = h("input", { value: v.name, "aria-label": "Phone name" }), others = all.filter((x) => x.did !== did), copyFrom = { id: others[0]?.did, parts: { timetable: true, holiday: false, restrictions: false, mode_options: false, whatsapp: false } };
+  const manage = sec("Manage this phone", field("Name", h("div", { class: "row" }, nm, h("button", { on: { click: () => act("/rename", { name: nm.value }, stM, "Renamed.").then(redraw, () => {}) } }, "Rename"))),
+    others.length ? h("div", { class: "fld" }, h("span", {}, "Copy settings from another phone", h("small", {}, "App lists are never copied: they depend on what is installed.")), select(others.map((x) => [x.did, x.name ?? x.model]), copyFrom.id, (x) => (copyFrom.id = x)),
+      h("div", { class: "row" }, Object.keys(copyFrom.parts).map((p) => h("label", {}, check(copyFrom.parts[p], (c) => (copyFrom.parts[p] = c)), " " + ({ timetable: "Timetable", holiday: "Holiday", restrictions: "Restrictions", mode_options: "Mode settings", whatsapp: "WhatsApp" })[p]))),
+      h("button", { on: { click: () => act("/copy", { from: copyFrom.id, parts: Object.keys(copyFrom.parts).filter((p) => copyFrom.parts[p]) }, stM, "Copied.").then(redraw, () => {}) } }, "Copy")) : null,
+    h("div", { class: "row" }, h("button", { on: { click: () => { if (confirm("Release this phone? It will switch off all of Phone Guard's controls and stop being managed.")) act("/release", {}, stM, "The phone will be released at its next check-in.").catch(() => {}); } } }, "Release the phone"),
+      h("button", { on: { click: async () => { if (confirm("Forget this phone? It is removed from this page and can no longer check in. Release it first if you want it unlocked.")) { await act("/forget", {}, stM).catch(() => {}); go("devices"); } } } }, "Forget the phone")), stM.el);
+
+  // ---- what is still to set up (until the parent dismisses it), on the home screen ----------------------------------------------
+  const todo = [];
+  if (!Object.values(v.week ?? {}).some((d) => d?.length)) todo.push(["Timetable", "timetable", "Add the school and night times."]);
+  if (!st0.wa?.linked) todo.push(["WhatsApp", "services", "Link the child's WhatsApp."]);
+  if (!v.email) todo.push(["Email", "services", "Add the child's mail account."]);
+  if (!v.calendars?.length) todo.push(["Calendars", "services", "Add the family calendars."]);
+  let hideTodo = false; try { hideTodo = localStorage.getItem("pgTodoHidden") === "1"; } catch { /* private mode */ }
+  const todoCard = todo.length && !hideTodo ? h("div", { class: "card" }, h("strong", {}, "Still to set up"), h("p", { class: "mut" }, "Optional, any time:"), ...todo.map(([name, tab, text]) => h("div", { class: "row" }, h("button", { class: "small", on: { click: () => to(todoArea(tab)) } }, name), h("span", { class: "mut" }, text))),
+    h("div", { class: "row" }, h("button", { class: "small", on: { click: () => { try { localStorage.setItem("pgTodoHidden", "1"); } catch { /* private mode */ } todoCard.remove(); } } }, "Hide this"))) : null;
+
+  // ---- the location card (its Track now control is also on the home screen) -----------------------------------------------------
+  const whereCard = locationCard({ api, did, view: v, expected: wantsLocation, every: locEvery, name: v.name });
+
+  // ---- which page is showing -------------------------------------------------------------------------------------------------------
+  function weatherParts() {
+    const place = h("input", { placeholder: "Postcode (AL1 3AB) or town", "aria-label": "Postcode or town", autocomplete: "off" }), placeOut = h("div", {});
+    const setPlace = (name, la, lo) => { lat.value = Number(la).toFixed(3); lon.value = Number(lo).toFixed(3); placeOut.replaceChildren(h("p", { class: "ok" }, `${name}: ${lat.value}, ${lon.value}. Press Save to use it.`)); };
+    const search = async () => {
+      const q = place.value.trim(); if (!q) return; placeOut.replaceChildren(h("p", { class: "mut" }, "Looking..."));
+      try {
+        if (/^[A-Za-z]{1,2}\d[A-Za-z\d]?\s*\d[A-Za-z]{2}$/.test(q)) {   // a UK postcode: postcodes.io, asked from this browser
+          const r = await fetch("https://api.postcodes.io/postcodes/" + encodeURIComponent(q.replace(/\s+/g, ""))), j = await r.json(); if (!r.ok || !j.result) throw new Error("That postcode was not found.");
+          return setPlace(`${j.result.postcode} (${j.result.admin_district ?? j.result.region ?? "UK"})`, j.result.latitude, j.result.longitude);
+        }
+        const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name=" + encodeURIComponent(q)), j = await r.json(); if (!j.results?.length) throw new Error("No place found. Try a postcode or a bigger town nearby.");
+        placeOut.replaceChildren(h("p", { class: "mut" }, "Pick the right one:"), ...j.results.map((x) => h("div", { class: "row" }, h("button", { on: { click: () => setPlace([x.name, x.admin1, x.country].filter(Boolean).join(", "), x.latitude, x.longitude) } }, [x.name, x.admin1, x.country].filter(Boolean).join(", ")))));
+      } catch (e) { placeOut.replaceChildren(h("p", { class: "bad" }, e.message)); }
+    };
+    place.addEventListener("keydown", (e) => { if (e.key === "Enter") search(); });
+    return [h("div", { class: "row" }, place, h("button", { on: { click: search } }, "Find")), placeOut,
+      h("p", { class: "mut" }, "Your browser looks the postcode up on postcodes.io (towns on Open-Meteo); nothing goes through your companion. The place is stored to about 100 m."),
+      h("details", {}, h("summary", {}, "Or type the coordinates"), h("div", { class: "row" }, lat, lon)),
+      h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => patchChild({ location: lat.value && lon.value ? { lat: Number(lat.value), lon: Number(lon.value) } : null }, stLoc, "Saved.") } }, "Save"), h("button", { on: { click: () => patchChild({ location: null }, stLoc, "Cleared.") } }, "No weather")), stLoc.el, v.location ? h("p", { class: "mut" }, `Now: ${v.location.lat}, ${v.location.lon}`) : null];
+  }
+  const linkLine = h("p", { class: "mut" }, "Apps to install (the app store, WhatsApp, Spotify): ", h("a", { href: "#devices", on: { click: (e) => { e.preventDefault(); to("apps/add"); } } }, "Apps, Add apps"));
+  const home = [alertEl, tiles, facts, quick(), areas, todoCard];
+  const pages = {
+    mode: [pageHead(AREAS.mode, ""), right],
+    location: [pageHead(AREAS.location, ""), whereCard, histSec],
+    screen: [pageHead(AREAS.screen, ""), usage],
+    battery: [pageHead(AREAS.battery, ""), battery],
+    rules: [pageHead(AREAS.rules, ""), timetable, modes, restr],
+    services: [pageHead(AREAS.services, ""), linkLine, whatsapp, spotify, emailSec, calSec, radioSec, weather],
+    software: [pageHead(AREAS.software, ""), coreEl],
+    phone: [pageHead(AREAS.phone, ""), badgeSec, look, lockSec, phoneSet, manage],
+  };
+  let content;
+  if (top === "apps") content = sub === "add" ? addPage : sub === "overnight" ? overnightPage : sub ? appPage(sub) : appsPage;
+  else content = pages[top] ?? home;
+  app.replaceChildren(...content.filter(Boolean));
+  if (top === "software" && coreBusy) refreshCore();
 }

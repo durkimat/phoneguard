@@ -56,6 +56,15 @@ table.soft{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}table
 .tile.tap{cursor:pointer}.tile.tap:hover,.tile.tap:focus-visible{border-color:var(--acc)}.fitrow{margin:0 0 4px;justify-content:flex-end}
 .tabbar{display:flex;gap:6px;margin:0 0 12px}.navb{flex:1;display:flex;flex-direction:column;align-items:center;gap:0;border:none;background:none;color:var(--mut);font-size:13px;padding:6px 0;min-height:52px;border-radius:10px}.navb .ico{font-size:20px;line-height:1.2}.navb.on{color:var(--acc);font-weight:600}
 @media(max-width:40rem){.tabbar{position:fixed;left:0;right:0;bottom:0;margin:0;z-index:300;background:var(--bg);border-top:1px solid var(--line);padding:4px 8px calc(4px + env(safe-area-inset-bottom));gap:4px}#app{padding-bottom:84px}}
+
+/* companion 0.18.0: wide screens get proper tabs; a phone's home screen, its sub-pages and the Apps list */
+@media(min-width:40rem){.tabbar{gap:4px;margin:0 0 18px;border-bottom:2px solid var(--line)}.navb{flex:none;flex-direction:row;gap:8px;font-size:17px;font-weight:500;padding:12px 24px;min-height:52px;border-radius:10px 10px 0 0;border-bottom:4px solid transparent;margin-bottom:-2px}.navb .ico{font-size:19px;line-height:1}.navb.on{color:var(--acc);font-weight:700;border-bottom-color:var(--acc);background:var(--card)}}
+.subhead{display:flex;align-items:center;gap:8px;margin:6px 0 10px}.subhead h2{margin:0;font-size:20px;font-weight:600}button.back{font-size:26px;line-height:1;min-width:44px;padding:0 10px}
+.quick{display:flex;flex-direction:column;gap:6px}.quick .row{margin:0}.quick p:empty,.quick .fstatus:empty{display:none}.facts{margin:6px 2px 4px}
+.alist{padding:0 14px}.arow{display:flex;gap:12px;align-items:center;cursor:pointer;padding:12px 0;border-bottom:1px solid var(--line)}.alist .arow:last-child{border-bottom:0}.arow .pbody{flex:1;min-width:0}.arow .pbody>div{font-size:14px}
+.approws{padding:0 14px}.approw{flex-wrap:wrap;row-gap:6px}.approw .pbody{flex:1 1 0;min-width:0}.approw .pbody small{display:block}.approw .chev{order:1}.approw .pills{order:2;flex:1 1 100%;display:flex;gap:4px;flex-wrap:wrap;padding-left:46px}
+.pill.on{background:var(--acc);color:var(--bg)}.pill.off{background:transparent;border:1px dashed var(--line);color:var(--mut)}
+.tile.tap{min-height:44px}.alert{margin-top:10px}
 </style></head>
 <body><main><h1>Phone Guard</h1><div id="app" aria-live="polite"></div></main>
 <script type="module" src="/app.js"></script></body></html>
