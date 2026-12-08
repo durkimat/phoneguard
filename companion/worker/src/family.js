@@ -9,6 +9,7 @@ import * as FW from "./hub/follow.js";
 import * as PW from "./hub/power.js";
 import * as LT from "./hub/location-tries.js";
 import { cleanSystemUpdate } from "./hub/system-update.js";
+import { packState, readState } from "./hub/phone-state.js";
 import { parseRelease, parseReleaseJson, parseSha256Text, parseCompanionInfo } from "./hub/store.js";
 import { migrate } from "./migrations.js";
 import { DAILY_CAP, MODES as VOICE_MODES } from "./voice.js";
@@ -222,9 +223,9 @@ export class Family extends DurableObject {
       const a = await this.signedBy(body, `follow:${p}`); if (a.res) return a.res; const d = a.d;
       let sent; try { sent = JSON.parse(p); } catch { return json({ error: "bad payload" }, 400); }
       if (!sent || typeof sent !== "object") return json({ error: "bad payload" }, 400);
-      const now = Date.now(), state = JSON.parse(d.state || "{}");
+      const now = Date.now(), state = readState(d.state);
       if (typeof sent.battery === "number") state.battery = sent.battery;
-      this.sql.exec("UPDATE devices SET last_seen=?, state=? WHERE did=?", now, JSON.stringify(state).slice(0, 4000), d.did);
+      this.sql.exec("UPDATE devices SET last_seen=?, state=? WHERE did=?", now, packState(state), d.did);
       this.storeFixes(d.did, sent.loc, now);
       let following = this.follow(d.did);
       if (following) { following = FW.receive(following, sent, now); this.setFollow(d.did, following); }
@@ -242,7 +243,7 @@ export class Family extends DurableObject {
       let payload = {}; try { payload = JSON.parse(p); } catch { return json({ error: "bad payload" }, 400); }
       if (!payload || typeof payload !== "object") return json({ error: "bad payload" }, 400);
       const now = Date.now(), full = payload.state && typeof payload.state === "object", state = full ? payload.state : payload;
-      this.sql.exec("UPDATE devices SET ctr=?, last_seen=?, state=? WHERE did=?", ctr, now, JSON.stringify(state).slice(0, 4000), did);
+      this.sql.exec("UPDATE devices SET ctr=?, last_seen=?, state=? WHERE did=?", ctr, now, packState(state), did);
       const h = this.load(did) ?? { ch: S.defaultChild(d.model || "Phone"), rt: H.newRuntime() };
       const backAfter = h.rt.last_seen ? now - h.rt.last_seen : 0;   // read before the report moves "last seen" on
       H.mergeSync(h.ch, h.rt, full ? payload : { state: payload }, now);
@@ -329,7 +330,7 @@ export class Family extends DurableObject {
         if (h) FW.overlay(h.rt, following);
         const wanted = live ? { every: 0 } : cfg ? LW.expected(cfg, mode) : null;   // being tracked, positions are expected whatever the mode says
         return {
-          ...r, state: JSON.parse(r.state), name: h?.ch.name ?? r.model, mode_now: mode, mode_name: cfg?.modes?.[mode]?.name ?? mode, boost: b, override: h?.ch.override ?? null,
+          ...r, state: readState(r.state), name: h?.ch.name ?? r.model, mode_now: mode, mode_name: cfg?.modes?.[mode]?.name ?? mode, boost: b, override: h?.ch.override ?? null,
           location_alert: h ? LW.warning(h.rt, cfg, mode, now) : null,
           // what the family page maps and says: the newest position and the latest search
           location: h ? { fix: h.rt.fix ?? null, tries: (h.rt.locTries ?? []).slice(-1), expected: wanted !== null, every: wanted?.every ?? 15, sources: LT.cleanSources(h.rt.state?.locSources) } : null,

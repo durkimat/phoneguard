@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import { packState, readState, STATE_LIMIT } from "../src/hub/phone-state.js";
+let n = 0; const ok = (m) => { n++; console.log("  ok  " + m); };
+const small = { battery: 80, mode: "day" };
+assert.deepEqual(readState(packState(small)), small); ok("a normal report is kept whole");
+const big = { battery: 80, mode: "day", noise: "x".repeat(STATE_LIMIT), more: ["y".repeat(100)] };
+const packed = packState(big);
+assert.ok(packed.length <= STATE_LIMIT); assert.deepEqual(readState(packed), { battery: 80, mode: "day", more: big.more }); ok("an oversized one loses its longest field, and stays readable");
+assert.deepEqual(readState('{"battery":80,"mode":"da'), {}); assert.deepEqual(readState(""), {}); ok("cut-off text from before reads as nothing, not an error");
+console.log(`phone state: ${n} checks passed`);
