@@ -342,11 +342,13 @@ export async function phoneScreen(ctx, did, area = "") {
   const refreshCore = async () => {
     clearTimeout(coreTimer); coreTimer = 0;
     if (!coreEl?.isConnected) return;   // the section is not on screen any more (another page, or the page was redrawn): stop
-    if (coreEl.contains(document.activeElement)) return again();   // the parent is using a control in it: look again later
+    // hold off only while something is being typed or picked there: a button that was just tapped keeps the focus, and must not stop the refresh
+    if (coreEl.contains(document.activeElement) && document.activeElement.matches("input:not([type=checkbox]), textarea, select")) return again();
     try {
       const [nv, nf] = await Promise.all([api(`/devices/${did}/view`), api("/options")]);
       if (!coreEl.isConnected) return;
-      const el = coreSection(nv, nf); coreEl.replaceWith(el); coreEl = el; coreBusy = (nv.software?.rows ?? []).some((r) => SOFT_BUSY.has(r.state));
+      const open = [...coreEl.querySelectorAll("details")].map((d) => d.open);   // History stays as the parent left it
+      const el = coreSection(nv, nf); el.querySelectorAll("details").forEach((d, i) => { d.open = open[i] ?? d.open; }); coreEl.replaceWith(el); coreEl = el; coreBusy = (nv.software?.rows ?? []).some((r) => SOFT_BUSY.has(r.state));
     } catch { /* keep the old picture; the next look tries again */ }
     if (coreBusy) again();
   };

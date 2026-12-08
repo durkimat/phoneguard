@@ -1,5 +1,6 @@
 // Home Assistant API conformance (/api/ha/v1). Runs against the local dev server AFTER protocol.test.mjs, so it pairs its own phone with its own
 // one-time code and makes its own keys, and leaves the server as it found it. Usage: BASE=http://127.0.0.1:8787 ADMIN=dev-admin-token node test/ha-api.test.mjs
+import { COMPANION_VERSION } from "../src/version.js";
 import crypto from "node:crypto";
 import assert from "node:assert/strict";
 
@@ -106,7 +107,7 @@ ok("no key, the parent key, a session, a malformed or an unknown key: 401 JSON")
 // ---- state ------------------------------------------------------------------------------------------------------------------------------
 const state = await asKey(reader.key, "GET", "/api/ha/v1/state");
 assert.equal(state.status, 200, state.text);
-assert.deepEqual(Object.keys(state.body).sort(), ["companion", "phones", "version"]); assert.equal(state.body.version, 1); assert.equal(state.body.companion, "0.20.0");
+assert.deepEqual(Object.keys(state.body).sort(), ["companion", "phones", "version"]); assert.equal(state.body.version, 1); assert.equal(state.body.companion, COMPANION_VERSION);
 assert.equal(state.headers.get("access-control-allow-origin"), null); ok("state answers version 1 with the companion version, and no CORS header");
 const p = state.body.phones.find((x) => x.id === did); assert.ok(p, "our phone is listed");
 assert.deepEqual(Object.keys(p).sort(), ["app", "battery", "boost", "id", "last_seen", "location", "mode", "mode_name", "model", "modes", "name", "override"]);
