@@ -178,4 +178,57 @@ const fresh = () => ({ ch: S.defaultChild("Her"), rt: newRuntime() });
   assert.equal(H.view(ch, rt, {}, null, T0).app_commands[0].progress, "the phone is waiting for Wi-Fi");
   ok("the parent page can say what a waiting update is waiting for, from what the phone last reported"); }
 
+// ---- asks: ring the phone and send it a message (queued like apps; the log never keeps message text) ----------------------------
+{ const { ch, rt } = fresh(); let k = 0; const id = () => "q" + ++k;
+  const r1 = H.queueRing(ch, T0, id), r2 = H.queueRing(ch, T0 + 5, id);
+  assert.equal(r2.id, r1.id); assert.equal(ch.commands.filter((c) => c.kind === "ring").length, 1); ok("asking for a ring again while one waits changes nothing");
+  assert.deepEqual(Object.keys(r1).sort(), ["at", "id", "kind", "name", "seconds"]); assert.equal(r1.name, "Ring the phone"); assert.equal(r1.seconds, 60);
+  const ringCfg = S.buildConfig(ch, T0).appCommands.find((c) => c.kind === "ring");
+  assert.deepEqual(Object.keys(ringCfg).sort(), ["at", "id", "kind", "name", "seconds"]); assert.equal(ringCfg.seconds, 60); ok("a ring goes to the phone with its own fields only");
+
+  const m = H.queueMessage(ch, { text: "  Tea\u0007 is \u0000ready\n", from: "Dad\u0001" }, T0, id);
+  assert.equal(m.text, "Tea is ready"); assert.equal(m.from, "Dad"); assert.equal(m.name, "Message"); ok("a message has its control characters removed and its ends trimmed");
+  const bare = H.queueMessage(ch, { text: "no sender" }, T0, id); assert.equal(bare.from, ""); ok("the sender is optional");
+  const msgCfg = S.buildConfig(ch, T0).appCommands.find((c) => c.id === m.id);
+  assert.deepEqual(Object.keys(msgCfg).sort(), ["at", "from", "id", "kind", "name", "text"]); assert.equal(msgCfg.text, "Tea is ready"); ok("a message goes to the phone with its text and sender");
+  for (const bad of ["", "   ", "\u0001\u0002", undefined]) throwsMsg(() => H.queueMessage(ch, { text: bad }, T0, id), /1 to 200/);
+  throwsMsg(() => H.queueMessage(ch, { text: "x".repeat(201) }, T0, id), /1 to 200/);
+  H.queueMessage(ch, { text: "y".repeat(200) }, T0, id);
+  throwsMsg(() => H.queueMessage(ch, { text: "ok", from: "z".repeat(31) }, T0, id), /30 characters/);
+  ok("a message must be 1 to 200 characters and the sender at most 30");
+  ch.commands = ch.commands.filter((c) => c.kind !== "message");
+  for (let i = 0; i < 5; i++) H.queueMessage(ch, { text: "hi " + i }, T0, id);
+  try { H.queueMessage(ch, { text: "sixth" }, T0, id); assert.fail("a sixth message was taken"); } catch (e) { assert.equal(e.status, 429); }
+  assert.equal(ch.commands.filter((c) => c.kind === "message").length, 5); ok("five messages wait at most; the sixth is refused with 429");
+
+  // existing commands keep their shape exactly
+  H.queueApp(ch, "remove", "com.example.gone", "Gone", T0, {}, id);
+  const rm = S.buildConfig(ch, T0).appCommands.find((c) => c.pkg === "com.example.gone");
+  assert.deepEqual(Object.keys(rm).sort(), ["id", "kind", "name", "pkg", "sha256", "size", "url"]); ok("other commands keep their existing fields");
+  ch.commands = ch.commands.filter((c) => c.pkg !== "com.example.gone");
+
+  // a ring older than an hour and a message older than a day are dropped when the phone checks in, and logged as failed
+  H.cancelApp(ch, r1.id); ch.commands = ch.commands.filter((c) => c.kind !== "message");
+  H.queueRing(ch, T0, id); H.queueMessage(ch, { text: "secret words" }, T0, id);
+  mergeSync(ch, rt, { state: {} }, T0 + 3600e3);
+  assert.equal(ch.commands.filter((c) => c.kind === "ring").length, 1); ok("a ring is still waiting at one hour");
+  mergeSync(ch, rt, { state: {} }, T0 + 3600e3 + 1);
+  assert.equal(ch.commands.filter((c) => c.kind === "ring").length, 0);
+  assert.deepEqual(ch.app_log.at(-1), [T0 + 3600e3 + 1, "Ring the phone", "ring", "failed", "the phone did not check in in time"]); ok("a ring over an hour old is dropped and logged as failed");
+  assert.equal(ch.commands.filter((c) => c.kind === "message").length, 1);
+  mergeSync(ch, rt, { state: {} }, T0 + 24 * 3600e3 + 1);
+  assert.equal(ch.commands.filter((c) => c.kind === "message").length, 0);
+  assert.ok(!JSON.stringify(ch.app_log).includes("secret words")); assert.deepEqual(ch.app_log.at(-1).slice(1, 4), ["Message", "message", "failed"]); ok("a message over a day old is dropped; the log says Message and never the text");
+
+  // a phone that answers in time gets its result logged as done, even after the hour
+  H.queueRing(ch, T0 + 100 * 3600e3, id); const late = ch.commands.at(-1);
+  mergeSync(ch, rt, { state: {}, appResults: [[late.id, "done", "rang", T0 + 100 * 3600e3 + 9]] }, T0 + 101 * 3600e3 + 5);
+  assert.equal(ch.app_log.at(-1)[3], "done"); assert.equal(ch.commands.filter((c) => c.kind === "ring").length, 0); ok("a ring the phone reports on is logged as done, not dropped");
+
+  // a phone's reported status and screen time, read only what is valid
+  const day = new Date(T0).toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  assert.equal(H.screenToday({}, "Europe/London", T0), null); assert.equal(H.screenToday({ [day]: { a: 600, b: 330 } }, "Europe/London", T0), 15);
+  assert.equal(H.screenToday({ "1999-01-01": { a: 600 } }, "Europe/London", T0), 0); ok("screen time today is the sum for the phone's day, in minutes, null when never reported");
+}
+
 console.log(`\n${n} checks passed`);

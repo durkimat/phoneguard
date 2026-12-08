@@ -1,10 +1,14 @@
 {
   "domain": "phoneguard_companion",
   "name": "Phone Guard Companion",
-  "codeowners": [],
+  "codeowners": [
+    "@durkimat"
+  ],
   "config_flow": true,
+  "documentation": "https://github.com/durkimat/phoneguard-ha",
   "integration_type": "service",
   "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/durkimat/phoneguard-ha/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

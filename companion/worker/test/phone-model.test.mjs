@@ -1,6 +1,6 @@
 // The one-line summaries on a phone's home screen (src/page/phone-model.js).
 import assert from "node:assert/strict";
-import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea } from "../src/page/phone-model.js";
+import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea, phoneStatus } from "../src/page/phone-model.js";
 
 let n = 0; const ok = (name) => { n++; console.log("  ok  " + name); };
 assert.equal(rulesLine({}, "Day"), "No timetable yet"); ok("no timetable says so");
@@ -16,4 +16,8 @@ assert.equal(softwareLine([{ state: "failed" }, { state: "available" }]), "1 fai
 assert.equal(phoneLine({ lockSet: true, timeLocal: true }), "Screen lock set · time can be set on the phone"); ok("phone line");
 assert.equal(todoArea("timetable"), "rules"); assert.equal(todoArea("services"), "services"); ok("still-to-set-up items go to Rules or Services");
 
+assert.deepEqual(phoneStatus({}), { charging: null, plug: null, net: null, alarm: null, ringer: null }); ok("an older phone's status is all unknown");
+assert.deepEqual(phoneStatus({ charging: true, plug: "usb", net: "wifi", alarm: 1700000000000, ringer: "silent" }), { charging: true, plug: "usb", net: "wifi", alarm: 1700000000000, ringer: "silent" }); ok("the phone's values are kept");
+assert.deepEqual(phoneStatus({ charging: "yes", plug: "laser", net: "satellite", alarm: 0, ringer: "loud" }), { charging: null, plug: null, net: null, alarm: null, ringer: null }); ok("values that are not the phone's are dropped");
+assert.equal(phoneStatus({ plug: "" }).plug, ""); assert.equal(phoneStatus({ alarm: -5 }).alarm, null); assert.equal(phoneStatus(null).net, null); ok("an empty plug is kept as empty; a zero or negative alarm is none");
 console.log(`phone-model: ${n} checks passed`);

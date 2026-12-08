@@ -1,4 +1,4 @@
-"""Polls the companion every minute and backs off when asked to slow down."""
+"""Polls the companion every minute (every 15 s while tracking) and backs off when asked to slow down."""
 
 from __future__ import annotations
 
@@ -11,11 +11,18 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import AuthError, PhoneGuardClient, PhoneGuardError, RateLimitedError, State
-from .const import DOMAIN, MAX_BACKOFF, SCAN_INTERVAL
+from .const import DOMAIN, MAX_BACKOFF, SCAN_INTERVAL, TRACKING_SCAN_INTERVAL
 
 _LOGGER = logging.getLogger(__name__)
 
 type PhoneGuardConfigEntry = ConfigEntry[PhoneGuardCoordinator]
+
+
+def _interval_for(state: State) -> timedelta:
+    """Poll faster while a phone is waiting for, or doing, a tracking session."""
+    if any(phone.tracking is not None for phone in state.phones):
+        return TRACKING_SCAN_INTERVAL
+    return SCAN_INTERVAL
 
 
 class PhoneGuardCoordinator(DataUpdateCoordinator[State]):
@@ -46,7 +53,7 @@ class PhoneGuardCoordinator(DataUpdateCoordinator[State]):
         except PhoneGuardError as err:
             raise UpdateFailed(str(err)) from err
 
-        self.update_interval = SCAN_INTERVAL
+        self.update_interval = _interval_for(state)
         return state
 
     def _back_off(self, retry_after: float | None) -> None:

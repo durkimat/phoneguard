@@ -77,6 +77,12 @@ class Location:
 
 
 @dataclass(frozen=True, slots=True)
+class Tracking:
+    state: str  # "waiting", "tracking" or "stopping"
+    until: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class Phone:
     id: str
     name: str
@@ -90,6 +96,17 @@ class Phone:
     override: str | None
     boost: Boost | None
     location: Location | None
+    tracking: Tracking | None = None  # None when idle, or when the companion is too old to say
+    # Everything below is None when an older companion does not send it.
+    charging: bool | None = None
+    plug: str | None = None  # "ac", "usb", "wireless" or "" (not plugged in)
+    network: str | None = None  # "wifi", "mobile" or "none"
+    next_alarm: int | None = None  # ms since epoch
+    ringer: str | None = None  # "normal", "vibrate" or "silent"
+    screen_time_today_min: int | None = None
+    security_patch: str | None = None  # "YYYY-MM-DD"
+    system_update_available: bool | None = None
+    app_update_available: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +159,11 @@ def _opt_str(value: Any) -> str | None:
     return None if value is None else str(value)
 
 
+def _opt_bool(value: Any) -> bool | None:
+    """Only a real JSON boolean counts; anything else is treated as unknown."""
+    return value if isinstance(value, bool) else None
+
+
 def _parse_phone(data: dict[str, Any]) -> Phone:
     boost = data.get("boost")
     location = data.get("location")
@@ -167,7 +189,24 @@ def _parse_phone(data: dict[str, Any]) -> Phone:
             accuracy=_opt_int(location.get("accuracy")),
             at=int(location["at"]),
         ),
+        tracking=_parse_tracking(data.get("tracking")),
+        charging=_opt_bool(data.get("charging")),
+        plug=_opt_str(data.get("plug")),
+        network=_opt_str(data.get("network")),
+        next_alarm=_opt_int(data.get("next_alarm")),
+        ringer=_opt_str(data.get("ringer")),
+        screen_time_today_min=_opt_int(data.get("screen_time_today_min")),
+        security_patch=_opt_str(data.get("security_patch")),
+        system_update_available=_opt_bool(data.get("system_update_available")),
+        app_update_available=_opt_bool(data.get("app_update_available")),
     )
+
+
+def _parse_tracking(data: Any) -> Tracking | None:
+    """Companions older than 0.21.0 omit the key entirely; null means not tracking."""
+    if data is None:
+        return None
+    return Tracking(state=str(data["state"]), until=_opt_int(data.get("until")))
 
 
 def parse_state(data: Any) -> State:
@@ -223,6 +262,30 @@ class PhoneGuardClient:
         body = await self._request("POST", path, {"mode": mode})
         if body.get("ok") is not True:
             raise InvalidResponseError("Companion did not confirm the mode change")
+
+    async def set_tracking(self, phone_id: str, minutes: int) -> None:
+        """Start tracking a phone for ``minutes`` (1-60), or stop with 0."""
+        path = f"/phones/{quote(phone_id, safe='')}/track"
+        body = await self._request("POST", path, {"minutes": minutes})
+        if body.get("ok") is not True:
+            raise InvalidResponseError("Companion did not confirm the tracking change")
+
+    async def ring(self, phone_id: str) -> None:
+        """Make the phone ring, even on silent."""
+        path = f"/phones/{quote(phone_id, safe='')}/ring"
+        body = await self._request("POST", path, {})
+        if body.get("ok") is not True:
+            raise InvalidResponseError("Companion did not confirm the ring")
+
+    async def send_message(self, phone_id: str, message: str, title: str | None = None) -> None:
+        """Show a message on the phone. ``title`` becomes the sender line."""
+        path = f"/phones/{quote(phone_id, safe='')}/message"
+        payload: dict[str, Any] = {"message": message}
+        if title is not None:
+            payload["title"] = title
+        body = await self._request("POST", path, payload)
+        if body.get("ok") is not True:
+            raise InvalidResponseError("Companion did not confirm the message")
 
     async def _request(
         self, method: str, path: str, json_body: dict[str, Any] | None = None

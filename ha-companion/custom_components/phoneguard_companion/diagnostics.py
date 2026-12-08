@@ -18,6 +18,7 @@ TO_REDACT = {
     "mode_name",
     "modes",
     "location",
+    "next_alarm",
 }
 
 

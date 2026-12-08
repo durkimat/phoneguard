@@ -14,7 +14,7 @@ import { seal } from "/seal.js";
 import { PROVIDERS, UNSUPPORTED, providerFor } from "/providers.js";
 import { followControls } from "/follow-controls.js";
 import { appRows, appGroups, storePackages, toggleList, overnightSettings, overnightHandles, overnightWith, pendingOf } from "/apps-model.js";
-import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea } from "/phone-model.js";
+import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea, phoneStatus } from "/phone-model.js";
 import { MODE_GROUPS, modeRow, modeOn, groupSummary, weekRuns, weekRowText, modeColours, tamperSummary, copyDay } from "/rules-model.js";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -36,6 +36,11 @@ const closedSet = new Set();   // sections the parent closed stay closed after a
 let coreTimer = 0;   // the one timer that refreshes Core software while something is under way (see refreshCore)
 let appFilter = "all";   // the Apps page's filter chip ("all" or a mode), kept while the parent is in the app
 let ruleModeSel = "";   // the mode whose settings the Rules page lists (its chip)
+let messageOpen = false;   // the "Send message" form is open on the home screen
+let askNote = null;   // { did, text }: the "Asked..." line after a ring or message, until the next one
+const ASK_KINDS = ["ring", "message"];   // the phone asks, queued like apps: shown in the Core software list, not as installs
+const RING_ASKED = "Asked. The phone rings at its next check-in (usually within a few minutes).";
+const MESSAGE_ASKED = "Asked. The phone shows the message at its next check-in (usually within a few minutes).";
 let trackChoosing = false;   // the "Track now" choice of minutes is open (see followControls)
 const colourOf = (s) => COLOURS[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLOURS.length];
 export const AREAS = { mode: "Mode now", location: "Location", screen: "Screen time", battery: "Battery", rules: "Rules", apps: "Apps", services: "Services", software: "Software", phone: "Phone" };
@@ -84,8 +89,11 @@ export async function phoneScreen(ctx, did, area = "") {
     tileEl("Battery", st0.battery != null ? `${st0.battery}%` : "unknown", pw.plugged ? "charging" : pw.hours_left ? `about ${pw.hours_left} h left` : "", st0.battery != null && st0.battery <= 15 && !pw.plugged ? "bad" : "", "battery"));
   // the rest of what the header used to show, as one muted line
   const quotaUsed = v.quota && (v.quota.voice.used || v.quota.geo.used || v.quota.tile.used);
+  const ps = phoneStatus(st0), net = ps.net === "wifi" ? "on Wi-Fi" : ps.net === "mobile" ? "on mobile data" : ps.net === "none" ? "no connection" : null;
   const facts = h("p", { class: "mut small facts" }, [
     `Last seen ${v.active_at && Date.now() - v.active_at < 150_000 ? "in use now" : ago(v.device.last_seen)}`,
+    ps.charging ? "charging" : null,
+    net,
     v.device.version ? `Phone Guard ${v.device.version}${st0.owner === false ? ", not managed" : ""}` : null,
     st0.data?.allowance > 0 ? `Mobile data ${dataLeft(st0.data)} left (${dataGb(st0.data.used)} of ${dataGb(st0.data.allowance)} used)` : null,
     quotaUsed ? `Voice and maps today: ${v.quota.voice.used} of ${v.quota.voice.cap} voice, ${v.quota.geo.used} of ${v.quota.geo.cap} searches and journeys, ${v.quota.tile.used} of ${v.quota.tile.cap} map pictures (resets at 00:00 UTC)` : null,
@@ -99,7 +107,22 @@ export async function phoneScreen(ctx, did, area = "") {
     return h("div", { class: "card quick" }, h("div", { class: "row" },
       v.boost ? h("button", { on: { click: () => act("/boost/cancel", {}, stQ, "Boost cancelled.").then(redraw, () => {}) } }, "Cancel boost")
         : h("button", { on: { click: () => act("/boost", { mode: quickMode, minutes: 15 }, stQ, "Boost set.").then(redraw, () => {}) } }, `+15 min of ${mname(quickMode)}`),
-      ...fc.buttons), fc.status, stQ.el);
+      ...fc.buttons), fc.status, stQ.el,
+      // ring the phone, or send it a message: asked now, delivered at its next check-in; the jobs list shows what became of it
+      h("div", { class: "row" },
+        h("button", { on: { click: () => { if (confirm(`Make ${v.name}'s phone ring loudly for a minute, even if it is on silent?`)) ask("/ring", {}, RING_ASKED); } } }, "Ring phone"),
+        h("button", { on: { click: () => { messageOpen = !messageOpen; redraw(); } } }, messageOpen ? "Close message" : "Send message")),
+      messageOpen ? messageForm() : null,
+      askNote && askNote.did === did ? h("p", { class: "ok", role: "status" }, askNote.text) : null, stAsk.el);
+  };
+  const stAsk = status();
+  // sends a ring or message; on success the home screen redraws with the "Asked" line, on a problem the reason shows here
+  const ask = (subp, body, okText) => act(`${subp}`, body, stAsk, okText).then(() => { askNote = { did, text: okText }; messageOpen = false; redraw(); }, () => {});
+  const messageForm = () => {
+    const text = h("input", { type: "text", maxlength: "200", placeholder: "Up to 200 characters", "aria-label": `Message for ${v.name}`, autocomplete: "off" });
+    const send = (e) => { e.preventDefault(); const t = text.value.trim(); if (!t) return stAsk("bad", "Write a message first."); ask("/message", { text: t }, MESSAGE_ASKED); };
+    return h("form", { class: "row", on: { submit: send } }, text, h("button", { type: "submit", class: "pri" }, "Send"),
+      h("button", { type: "button", on: { click: () => { messageOpen = false; redraw(); } } }, "Cancel"));
   };
 
   // ---- the home screen's area list: one line each --------------------------------------------------------------------------------
@@ -322,7 +345,8 @@ export async function phoneScreen(ctx, did, area = "") {
           r.state === "available" && r.detail ? h("small", { class: "mut" }, r.detail) : null),
         h("td", { "data-label": "" }, action));
     };
-    const others = (v.app_commands ?? []).filter((c) => !LOG_UPDATE.includes(c.kind)), logs = (v.app_log ?? []).filter((e) => !LOG_UPDATE.includes(e[2])), hist = (v.app_log ?? []).filter((e) => LOG_UPDATE.includes(e[2]));
+    const others = (v.app_commands ?? []).filter((c) => !LOG_UPDATE.includes(c.kind) && !ASK_KINDS.includes(c.kind)), logs = (v.app_log ?? []).filter((e) => !LOG_UPDATE.includes(e[2])), hist = (v.app_log ?? []).filter((e) => LOG_UPDATE.includes(e[2]));
+    const asks = (v.app_commands ?? []).filter((c) => ASK_KINDS.includes(c.kind));
     return sec("Core software",
       toSettings(on ? "Updates from here are on." : "Updates from here are off, so the Update buttons below are disabled."),
       h("p", { class: "mut" }, companionLine(fam.companion?.version, fam.latest?.companion?.version, fam.latest?.checked ? ago(fam.latest.checked) : "")),
@@ -331,9 +355,10 @@ export async function phoneScreen(ctx, did, area = "") {
         : h("p", { class: "mut" }, "This phone has not reported its software yet."),
       ready.length >= 2 ? h("button", { class: "pri", disabled: !on, on: { click: updateAll } }, `Update all (${ready.length})`) : null,
       h("p", { class: "mut" }, "Apps you install yourself are not managed here: update them on the phone in its app store."),
-      others.length || logs.length ? h("h3", {}, "Removals and installs") : null,
+      others.length || logs.length || asks.length ? h("h3", {}, "Removals and installs") : null,
+      asks.map((c) => h("div", { class: "row" }, `${c.name}: ${c.progress ? `${c.progress} (as of ${ago(v.device.last_seen)})` : "waiting for the phone (within a minute or so if it is in use, otherwise about 15 minutes)"}`, h("button", { on: { click: () => act("/apps/command/cancel", { id: c.id }, stUp).then(refreshCore, () => {}) } }, "Cancel"))),
       others.map((c) => h("div", { class: "row" }, `${c.kind === "remove" ? "Remove" : "Install"} ${c.name}: ${c.progress ? `${c.progress} (as of ${ago(v.device.last_seen)})` : "waiting for the phone (within a minute or so if it is in use, otherwise about 15 minutes)"}`, h("button", { on: { click: () => act("/apps/command/cancel", { id: c.id }, stUp).then(refreshCore, () => {}) } }, "Cancel"))),
-      logs.map((e) => h("div", { class: e[3] === "done" ? "ok" : "bad" }, `${new Date(e[0]).toLocaleString()}: ${e[2]} ${e[1]}: ${e[3]}${e[4] ? " (" + e[4] + ")" : ""}`)),
+      logs.map((e) => h("div", { class: e[3] === "done" ? "ok" : "bad" }, `${new Date(e[0]).toLocaleString()}: ${ASK_KINDS.includes(e[2]) ? e[1] : `${e[2]} ${e[1]}`}: ${e[3]}${e[4] ? " (" + e[4] + ")" : ""}`)),
       h("details", { class: "hist" }, h("summary", {}, "History"), hist.length ? hist.map((e) => h("div", { class: e[3] === "done" ? "ok" : "bad" }, `${new Date(e[0]).toLocaleString()}: ${e[1]}: ${e[3] === "done" ? "installed" : "failed"}${e[4] ? " (" + e[4] + ")" : ""}`)) : h("p", { class: "mut" }, "No updates yet.")),
       stUp.el);
   };

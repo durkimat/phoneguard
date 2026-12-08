@@ -1,4 +1,4 @@
-"""Phone Guard companion: read phones' location, battery and mode, and set their mode."""
+"""Phone Guard companion: read phones' state, and set mode, tracking, ringing and messages."""
 
 from __future__ import annotations
 
@@ -11,7 +11,14 @@ from .api import InvalidAddressError, PhoneGuardClient
 from .const import CONF_ACCESS_KEY, CONF_ADDRESS
 from .coordinator import PhoneGuardConfigEntry, PhoneGuardCoordinator
 
-PLATFORMS: list[Platform] = [Platform.DEVICE_TRACKER, Platform.SELECT, Platform.SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.DEVICE_TRACKER,
+    Platform.NOTIFY,
+    Platform.SELECT,
+    Platform.SENSOR,
+]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PhoneGuardConfigEntry) -> bool:

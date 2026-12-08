@@ -144,8 +144,11 @@ export function buildConfig(child, nowMs, options = null) {
   if (child.calendars?.length) cfg.calendars = child.calendars.map((c) => ({ id: c.id, name: c.name, secret: "calendar." + c.id }));
   if (child.lock?.rev) cfg.lock = { rev: child.lock.rev, op: child.lock.op, secret: "lock.pin" };
   const cmds = (child.commands ?? []).filter((c) => c && typeof c === "object");
-  if (cmds.length) cfg.appCommands = cmds.map((c) => ({ id: c.id ?? "", kind: c.kind ?? "", pkg: c.pkg ?? "", name: c.name ?? "", url: c.url ?? "", sha256: c.sha256 ?? "", size: intOr(c.size, 0),
-    ...(c.kind === "sysupdate" ? { payloadOffset: intOr(c.payloadOffset, 0), payloadSize: intOr(c.payloadSize, 0), headers: (Array.isArray(c.headers) ? c.headers : []).map(String), build: intOr(c.build, 0), device: String(c.device ?? ""), vendor: String(c.vendor ?? ""), at: intOr(c.at, 0) } : {}) }));
+  // "ring" and "message" carry only their own fields; every other command keeps its shape exactly as before
+  if (cmds.length) cfg.appCommands = cmds.map((c) => c.kind === "ring" ? { id: c.id ?? "", kind: "ring", name: c.name ?? "", seconds: intOr(c.seconds, 60), at: intOr(c.at, 0) }
+    : c.kind === "message" ? { id: c.id ?? "", kind: "message", name: c.name ?? "", text: String(c.text ?? ""), from: String(c.from ?? ""), at: intOr(c.at, 0) }
+    : { id: c.id ?? "", kind: c.kind ?? "", pkg: c.pkg ?? "", name: c.name ?? "", url: c.url ?? "", sha256: c.sha256 ?? "", size: intOr(c.size, 0),
+    ...(c.kind === "sysupdate" ? { payloadOffset: intOr(c.payloadOffset, 0), payloadSize: intOr(c.payloadSize, 0), headers: (Array.isArray(c.headers) ? c.headers : []).map(String), build: intOr(c.build, 0), device: String(c.device ?? ""), vendor: String(c.vendor ?? ""), at: intOr(c.at, 0) } : {}) });
   const stations = (child.radio_stations ?? []).filter((x) => x && typeof x === "object").map((x) => ({ name: String(x.name ?? "").trim().slice(0, 40), url: String(x.url ?? "").trim() })).filter((x) => x.name && x.url.startsWith("https://"));
   if (stations.length) cfg.radioStations = stations;
   if (child.idle_dry_run) cfg.idleDryRun = true;

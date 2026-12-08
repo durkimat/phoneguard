@@ -42,11 +42,75 @@
       },
       "current_mode": {
         "name": "Current mode"
+      },
+      "tracking": {
+        "name": "Tracking",
+        "state": {
+          "off": "Off",
+          "waiting": "Waiting",
+          "tracking": "Tracking",
+          "stopping": "Stopping"
+        }
+      },
+      "network": {
+        "name": "Connection",
+        "state": {
+          "wifi": "Wi-Fi",
+          "mobile": "Mobile data",
+          "none": "No connection"
+        }
+      },
+      "next_alarm": {
+        "name": "Next alarm"
+      },
+      "ringer": {
+        "name": "Ringer",
+        "state": {
+          "normal": "Normal",
+          "vibrate": "Vibrate",
+          "silent": "Silent"
+        }
+      },
+      "screen_time_today": {
+        "name": "Screen time today"
+      },
+      "security_patch": {
+        "name": "Security patch"
+      },
+      "app_version": {
+        "name": "App version"
       }
     },
     "select": {
       "mode": {
         "name": "Mode"
+      }
+    },
+    "button": {
+      "track_now": {
+        "name": "Track now"
+      },
+      "stop_tracking": {
+        "name": "Stop tracking"
+      },
+      "ring_phone": {
+        "name": "Ring phone"
+      }
+    },
+    "binary_sensor": {
+      "charging": {
+        "name": "Charging"
+      },
+      "system_update_available": {
+        "name": "System update available"
+      },
+      "app_update_available": {
+        "name": "App update available"
+      }
+    },
+    "notify": {
+      "message": {
+        "name": "Message"
       }
     }
   }

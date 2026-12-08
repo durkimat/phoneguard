@@ -38,13 +38,16 @@ const sync = async (payload) => {
   const n = crypto.randomBytes(12).toString("hex"), p = JSON.stringify(payload), c = ++ctr;
   const r = await call("POST", "/api/sync", { body: { v: 1, did, ctr: c, n, p, s: sign(`1|${did}|${c}|${n}|${p}`) } });
   assert.equal(r.status, 200, r.text);
+  return JSON.parse(r.body.p);   // the signed answer: config (or unchanged) and appCommands inside it
 };
 // The phone's "anything new?" question. Returns the current revision number the server answers with.
 const revision = async (rev) => { const n = crypto.randomBytes(12).toString("hex"); const r = await call("POST", "/api/check", { body: { v: 1, did, n, rev, s: sign(`1|${did}|0|${n}|check:${rev}`) } }); assert.equal(r.status, 200, r.text); return JSON.parse(r.body.p); };
 
 const FIX_AT = Date.now() - 60_000;
-await sync({ state: { battery: 83, secret_probe: "SHOULD-NOT-LEAK", email: "probe@example.com" }, loc: [[FIX_AT, 51.5072, -0.1276, 12.4, "gps", "day"]] });
-ok("the phone reports a battery, a place and a secret probe (none of which may reach Home Assistant)");
+const ALARM_AT = Date.now() + 8 * 3600e3, TODAY = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+await sync({ state: { battery: 83, charging: true, plug: "usb", net: "wifi", alarm: ALARM_AT, ringer: "silent", version: "0.19.0", system: { build: 1733000000, securityPatch: "2026-12-01", device: "probe", vendor: "probe" }, secret_probe: "SHOULD-NOT-LEAK", email: "probe@example.com" },
+  usage: { [TODAY]: { "com.example.a": 600, "com.example.b": 330 } }, loc: [[FIX_AT, 51.5072, -0.1276, 12.4, "gps", "day"]] });
+ok("the phone reports a battery, charging, network, alarm, ringer, screen time, a place and a secret probe (none of which may reach Home Assistant beyond the listed fields)");
 
 // ---- keys: making, listing, the parent-only routes ------------------------------------------------------------------------------------
 console.log("Keys");
@@ -110,8 +113,11 @@ assert.equal(state.status, 200, state.text);
 assert.deepEqual(Object.keys(state.body).sort(), ["companion", "phones", "version"]); assert.equal(state.body.version, 1); assert.equal(state.body.companion, COMPANION_VERSION);
 assert.equal(state.headers.get("access-control-allow-origin"), null); ok("state answers version 1 with the companion version, and no CORS header");
 const p = state.body.phones.find((x) => x.id === did); assert.ok(p, "our phone is listed");
-assert.deepEqual(Object.keys(p).sort(), ["app", "battery", "boost", "id", "last_seen", "location", "mode", "mode_name", "model", "modes", "name", "override", "tracking"]);
+assert.deepEqual(Object.keys(p).sort(), ["app", "app_update_available", "battery", "boost", "charging", "id", "last_seen", "location", "mode", "mode_name", "model", "modes", "name", "network", "next_alarm", "override", "plug", "ringer", "screen_time_today_min", "security_patch", "system_update_available", "tracking"]);
 assert.equal(p.battery, 83); assert.equal(p.app, "0.19.0"); assert.equal(p.model, "HA Test Phone"); assert.equal(p.name, "HA Test Phone"); assert.equal(typeof p.last_seen, "number");
+assert.equal(p.charging, true); assert.equal(p.plug, "usb"); assert.equal(p.network, "wifi"); assert.equal(p.next_alarm, ALARM_AT); assert.equal(p.ringer, "silent"); ok("the phone's charging, plug, network, next alarm and ringer are shown as the phone sent them");
+assert.equal(p.screen_time_today_min, 15); assert.equal(p.security_patch, "2026-12-01"); assert.equal(p.system_update_available, false); assert.equal(p.app_update_available, false);
+ok("today's screen time (in minutes), the security patch and whether an update is waiting (none here: nothing newer is listed)");
 assert.equal(p.override, null); assert.equal(p.boost, null);
 assert.deepEqual(p.location, { lat: 51.5072, lon: -0.1276, accuracy: 12, at: FIX_AT }); ok("a phone shows its name, model, app, battery, last check-in and last place");
 assert.ok(p.modes.some((m) => m.id === "day" && m.name === "Day") && p.modes.every((m) => Object.keys(m).sort().join() === "id,name")); assert.ok(p.modes.some((m) => m.id === "school")); ok("modes are listed as id and name only");
@@ -194,6 +200,48 @@ expectErr(await asKey(temp.key, "POST", `/api/ha/v1/phones/${did}/mode`, { mode:
 expectErr(await asParent("POST", "/api/tokens/remove", { id: temp.id }), 404, "removing a key twice");
 ok("a removed key stops working at once, and removing it again says so");
 assert.equal((await asKey(control.key, "GET", "/api/ha/v1/state")).status, 200); ok("the other keys still work");
+
+// Ring and message: asked now, delivered at the phone's next check-in
+console.log("Ring and message");
+{
+  const ringPath = `/api/ha/v1/phones/${did}/ring`, msgPath = `/api/ha/v1/phones/${did}/message`;
+  const asks = async () => (await asParent("GET", `/api/devices/${did}/view`)).body.app_commands.filter((c) => c.kind === "ring" || c.kind === "message");
+  expectErr(await asKey(reader.key, "POST", ringPath, {}), 403, "a ring from a read-only key");
+  expectErr(await asKey(reader.key, "POST", msgPath, { message: "hi" }), 403, "a message from a read-only key");
+  expectErr(await asKey(control.key, "POST", "/api/ha/v1/phones/dnotaphone0/ring", {}), 404, "a ring for a phone that does not exist");
+  expectErr(await asKey(control.key, "POST", "/api/ha/v1/phones/dnotaphone0/message", { message: "hi" }), 404, "a message for a phone that does not exist");
+  for (const raw of ["not json", "[]", '"x"']) expectErr(await call("POST", ringPath, { auth: `Bearer ${control.key}`, raw }), 400, `a ring with ${raw}`);
+  for (const body of [{}, { message: 5 }, { message: "hi", title: 7 }, { message: "" }, { message: "x".repeat(201) }]) expectErr(await asKey(control.key, "POST", msgPath, body), 400, `a message with ${JSON.stringify(body).slice(0, 30)}`);
+  ok("a read-only key cannot ring or message (403); unknown phones are 404; bad bodies are 400, and nothing is queued");
+  assert.equal((await asks()).length, 0);
+
+  const ringed = await asKey(control.key, "POST", ringPath, {}); assert.equal(ringed.status, 200, ringed.text); assert.deepEqual(ringed.body, { ok: true }); ok("a control key rings the phone: {ok: true}");
+  assert.equal((await asKey(control.key, "POST", ringPath, {})).status, 200); assert.equal((await asks()).filter((c) => c.kind === "ring").length, 1); ok("asking again while a ring waits is not doubled");
+
+  assert.deepEqual(await asKey(control.key, "POST", msgPath, { message: "Tea is ready", title: "Dad" }).then((x) => x.body), { ok: true });
+  for (let i = 1; i < 5; i++) assert.equal((await asKey(control.key, "POST", msgPath, { message: "message " + i })).status, 200);
+  expectErr(await asKey(control.key, "POST", msgPath, { message: "one too many" }), 429, "a sixth message while five wait");
+  assert.equal((await asks()).filter((c) => c.kind === "message").length, 5); ok("five messages can wait; the sixth is refused with 429");
+  expectErr(await asParent("POST", `/api/devices/${did}/message`, { text: "" }), 400, "the parent page's message with no text");
+
+  // the phone's next check-in carries them, with their own fields only
+  const out = await sync({ state: { battery: 83, charging: true }, usage: {} });
+  const sent = out.cfg?.appCommands ?? out.config?.appCommands ?? [];
+  const ringSent = sent.find((c) => c.kind === "ring"), msgSent = sent.find((c) => c.kind === "message" && c.text === "Tea is ready");
+  assert.ok(ringSent, "the ring is in the phone's configuration"); assert.deepEqual(Object.keys(ringSent).sort(), ["at", "id", "kind", "name", "seconds"]); assert.equal(ringSent.seconds, 60); assert.equal(ringSent.name, "Ring the phone");
+  assert.ok(msgSent, "the message is in the phone's configuration"); assert.deepEqual(Object.keys(msgSent).sort(), ["at", "from", "id", "kind", "name", "text"]); assert.equal(msgSent.from, "Dad");
+  ok("the phone is sent the ring and the message with their fields");
+
+  // the phone reports the ring done: it is logged, and the message text never is
+  await sync({ state: { battery: 83 }, appResults: [[ringSent.id, "done", "rang", Date.now()]] });
+  const after = await asParent("GET", `/api/devices/${did}/view`);
+  assert.ok(!after.body.app_commands.some((c) => c.id === ringSent.id), "the ring is no longer waiting");
+  assert.ok(after.body.app_log.some((e) => e[1] === "Ring the phone" && e[2] === "ring" && e[3] === "done"), "the ring is logged as done");
+  assert.ok(!after.text.includes("Tea is ready"), "the message text appears nowhere in the parent view"); ok("a ring the phone reports on is logged as done, and no message text is kept");
+
+  for (const c of await asks()) assert.equal((await asParent("POST", `/api/devices/${did}/apps/command/cancel`, { id: c.id })).status, 200);
+  assert.equal((await asks()).length, 0); ok("the asks left over are cancelled");
+}
 
 // Track now
 const trackPath = `/api/ha/v1/phones/${did}/track`, phoneNow = async () => (await asKey(control.key, "GET", "/api/ha/v1/state")).body.phones.find((x) => x.id === did);

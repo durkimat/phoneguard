@@ -7,6 +7,7 @@ which imports Home Assistant.
 from __future__ import annotations
 
 import asyncio
+import copy
 import importlib.util
 import socket
 import sys
@@ -97,9 +98,22 @@ def make_app(seen: list[dict[str, Any]], status_for: dict[str, int] | None = Non
             return _error(forced["mode"], request)
         return web.json_response({"ok": True})
 
+    def action(name: str):
+        async def handler(request: web.Request) -> web.Response:
+            body = await request.json()
+            seen.append({"method": "POST", "path": request.raw_path, "auth": request.headers.get("Authorization"), "body": body})
+            if name in forced:
+                return _error(forced[name], request)
+            return web.json_response({"ok": True})
+
+        return handler
+
     app = web.Application()
     app.router.add_get("/api/ha/v1/state", state)
     app.router.add_post("/api/ha/v1/phones/{id}/mode", mode)
+    app.router.add_post("/api/ha/v1/phones/{id}/track", action("track"))
+    app.router.add_post("/api/ha/v1/phones/{id}/ring", action("ring"))
+    app.router.add_post("/api/ha/v1/phones/{id}/message", action("message"))
     return app
 
 
@@ -171,6 +185,84 @@ def test_parse_state_full_and_sparse_phones() -> None:
     assert sam.override is None and sam.boost is None
 
 
+def _state_with_tracking(tracking: Any) -> dict[str, Any]:
+    """SAMPLE_STATE with a tracking value on the first phone (or the key left out)."""
+    data = copy.deepcopy(SAMPLE_STATE)
+    if tracking is not NO_KEY:
+        data["phones"][0]["tracking"] = tracking
+    return data
+
+
+NO_KEY = object()
+
+
+@pytest.mark.parametrize(
+    "tracking, expected",
+    [
+        (NO_KEY, None),  # older companion: key absent
+        (None, None),  # idle
+        ({"state": "waiting", "until": None}, api.Tracking(state="waiting", until=None)),
+        (
+            {"state": "tracking", "until": 1_765_000_300_000},
+            api.Tracking(state="tracking", until=1_765_000_300_000),
+        ),
+        ({"state": "stopping", "until": 1_765_000_100_000}, api.Tracking(state="stopping", until=1_765_000_100_000)),
+    ],
+)
+def test_parse_tracking(tracking: Any, expected: Any) -> None:
+    state = api.parse_state(_state_with_tracking(tracking))
+    assert state.phones[0].tracking == expected
+    assert state.phones[1].tracking is None
+
+
+EXTRAS = {
+    "charging": True,
+    "plug": "usb",
+    "network": "wifi",
+    "next_alarm": 1_765_100_000_000,
+    "ringer": "vibrate",
+    "screen_time_today_min": 95,
+    "security_patch": "2026-11-01",
+    "system_update_available": False,
+    "app_update_available": True,
+}
+
+
+def test_parse_extra_fields_when_sent() -> None:
+    data = copy.deepcopy(SAMPLE_STATE)
+    data["phones"][0].update(EXTRAS)
+    alex = api.parse_state(data).phones[0]
+    assert alex.charging is True and alex.plug == "usb" and alex.network == "wifi"
+    assert alex.next_alarm == 1_765_100_000_000 and alex.ringer == "vibrate"
+    assert alex.screen_time_today_min == 95 and alex.security_patch == "2026-11-01"
+    assert alex.system_update_available is False and alex.app_update_available is True
+
+
+def test_parse_extra_fields_absent_from_older_companion() -> None:
+    alex = api.parse_state(SAMPLE_STATE).phones[0]
+    assert alex.charging is None and alex.plug is None and alex.network is None
+    assert alex.next_alarm is None and alex.ringer is None
+    assert alex.screen_time_today_min is None and alex.security_patch is None
+    assert alex.system_update_available is None and alex.app_update_available is None
+
+
+def test_parse_extra_fields_wrong_types_are_unknown() -> None:
+    data = copy.deepcopy(SAMPLE_STATE)
+    data["phones"][0].update(
+        {"charging": "yes", "system_update_available": 1, "app_update_available": None, "plug": None}
+    )
+    alex = api.parse_state(data).phones[0]
+    assert alex.charging is None
+    assert alex.system_update_available is None
+    assert alex.app_update_available is None
+    assert alex.plug is None
+
+
+def test_parse_tracking_malformed_is_invalid_response() -> None:
+    with pytest.raises(api.InvalidResponseError):
+        api.parse_state(_state_with_tracking({"until": 5}))
+
+
 @pytest.mark.parametrize("bad", [None, [], {"version": 1}, {"version": 1, "companion": "x", "phones": [{"id": "a"}]}])
 def test_parse_state_rejects_malformed(bad: Any) -> None:
     with pytest.raises(api.InvalidResponseError):
@@ -223,6 +315,107 @@ def test_status_codes_map_to_typed_errors(status: int, error_type: type) -> None
             await client.get_state()
 
     run(with_server(make_app([], {"state": status}), scenario))
+
+
+def test_set_tracking_posts_minutes_and_quotes_path() -> None:
+    seen: list[dict[str, Any]] = []
+
+    async def scenario(session: aiohttp.ClientSession, base: str) -> None:
+        client = api.PhoneGuardClient(session, base, KEY, allow_insecure=True)
+        await client.set_tracking("phone-a", 5)
+        await client.set_tracking("phone b/odd", 0)
+
+    run(with_server(make_app(seen), scenario))
+    assert seen[0] == {
+        "method": "POST",
+        "path": "/api/ha/v1/phones/phone-a/track",
+        "auth": f"Bearer {KEY}",
+        "body": {"minutes": 5},
+    }
+    assert seen[1]["body"] == {"minutes": 0}
+    assert seen[1]["path"] == "/api/ha/v1/phones/phone%20b%2Fodd/track"
+
+
+@pytest.mark.parametrize(
+    "status, error_type",
+    [
+        (403, api.ReadOnlyKeyError),
+        (404, api.NotFoundError),
+        (400, api.RequestRejectedError),
+        (429, api.RateLimitedError),
+        (500, api.PhoneGuardError),
+    ],
+)
+def test_set_tracking_status_codes_map_to_typed_errors(status: int, error_type: type) -> None:
+    async def scenario(session: aiohttp.ClientSession, base: str) -> None:
+        client = api.PhoneGuardClient(session, base, KEY, allow_insecure=True)
+        with pytest.raises(error_type, match=f"boom {status}"):
+            await client.set_tracking("phone-a", 5)
+
+    run(with_server(make_app([], {"track": status}), scenario))
+
+
+def test_set_tracking_without_ok_is_invalid_response() -> None:
+    async def track(request: web.Request) -> web.Response:
+        return web.json_response({"started": True})
+
+    app = web.Application()
+    app.router.add_post("/api/ha/v1/phones/{id}/track", track)
+
+    async def scenario(session: aiohttp.ClientSession, base: str) -> None:
+        client = api.PhoneGuardClient(session, base, KEY, allow_insecure=True)
+        with pytest.raises(api.InvalidResponseError):
+            await client.set_tracking("phone-a", 5)
+
+    run(with_server(app, scenario))
+
+
+def test_ring_posts_empty_body() -> None:
+    seen: list[dict[str, Any]] = []
+
+    async def scenario(session: aiohttp.ClientSession, base: str) -> None:
+        client = api.PhoneGuardClient(session, base, KEY, allow_insecure=True)
+        await client.ring("phone b/odd")
+
+    run(with_server(make_app(seen), scenario))
+    assert seen[0]["path"] == "/api/ha/v1/phones/phone%20b%2Fodd/ring"
+    assert seen[0]["body"] == {}
+
+
+def test_send_message_posts_text_and_optional_title() -> None:
+    seen: list[dict[str, Any]] = []
+
+    async def scenario(session: aiohttp.ClientSession, base: str) -> None:
+        client = api.PhoneGuardClient(session, base, KEY, allow_insecure=True)
+        await client.send_message("phone-a", "Dinner is ready")
+        await client.send_message("phone-a", "Dinner is ready", "Home")
+
+    run(with_server(make_app(seen), scenario))
+    assert seen[0]["path"] == "/api/ha/v1/phones/phone-a/message"
+    assert seen[0]["body"] == {"message": "Dinner is ready"}
+    assert seen[1]["body"] == {"message": "Dinner is ready", "title": "Home"}
+
+
+@pytest.mark.parametrize("route", ["ring", "message"])
+@pytest.mark.parametrize(
+    "status, error_type",
+    [
+        (403, api.ReadOnlyKeyError),
+        (404, api.NotFoundError),
+        (400, api.RequestRejectedError),
+        (429, api.RateLimitedError),
+    ],
+)
+def test_ring_and_message_status_codes(route: str, status: int, error_type: type) -> None:
+    async def scenario(session: aiohttp.ClientSession, base: str) -> None:
+        client = api.PhoneGuardClient(session, base, KEY, allow_insecure=True)
+        with pytest.raises(error_type):
+            if route == "ring":
+                await client.ring("phone-a")
+            else:
+                await client.send_message("phone-a", "hi")
+
+    run(with_server(make_app([], {route: status}), scenario))
 
 
 def test_403_on_set_mode_is_read_only_error() -> None:

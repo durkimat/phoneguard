@@ -37,3 +37,16 @@ export function phoneLine({ lockSet = false, timeLocal = false } = {}) {
 
 /** Where a "still to set up" item opens: a home-screen area, or one service's page (services/whatsapp, ...). */
 export const todoArea = (tab) => (tab === "timetable" ? "rules" : tab === "services" ? "services" : `services/${tab}`);
+
+const PLUGS = ["ac", "usb", "wireless", ""], NETS = ["wifi", "mobile", "none"], RINGERS = ["normal", "vibrate", "silent"];
+/** The phone's live status from its sync state (charging, plug, net, alarm, ringer), each only when it is one of the values the phone sends; else null. Older phones send none. */
+export function phoneStatus(state = {}) {
+  const o = state && typeof state === "object" ? state : {};
+  return {
+    charging: typeof o.charging === "boolean" ? o.charging : null,
+    plug: PLUGS.includes(o.plug) ? o.plug : null,
+    net: NETS.includes(o.net) ? o.net : null,
+    alarm: Number.isSafeInteger(o.alarm) && o.alarm > 0 ? o.alarm : null,
+    ringer: RINGERS.includes(o.ringer) ? o.ringer : null,
+  };
+}

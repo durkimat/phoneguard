@@ -28,6 +28,9 @@ class LauncherActivity : Activity() {
         /** There is a new notice about an update: show it now if the launcher is in front (otherwise when it next is). */
         fun showAnnouncement() { current?.let { l -> l.runOnUiThread { l.showAnnouncementNow() } } }
 
+        /** A message from the parent's phone is waiting: show it now if the launcher is in front (otherwise when it next is). */
+        fun showMessages() { current?.let { l -> l.runOnUiThread { l.showMessagesNow() } } }
+
         /** A request for the idle screen, as the Home and hang-up keys send it: our own screens use it for their End key. */
         fun homeIntent(c: Context): Intent = Intent(c, LauncherActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -509,6 +512,12 @@ class LauncherActivity : Activity() {
     private var demoArt: io.github.durkimat.phoneguard.music.Art? = null
     private fun debugExtras(i: Intent?) {
         i ?: return
+        i.getStringExtra("pg_live_demo")?.let { v -> // "ring" or "message": runs one live command as if the companion had sent it
+            i.removeExtra("pg_live_demo")
+            val cmd = io.github.durkimat.phoneguard.core.AppCmd("demo" + System.currentTimeMillis(), v, "", "", "", "", 0, at = System.currentTimeMillis(), seconds = 15, from = "Dad", text = "Tea is ready, come downstairs when you can please")
+            val app = applicationContext
+            Thread { io.github.durkimat.phoneguard.live.LiveCommands.run(app, listOf(cmd), { false }) { _, st, d -> android.util.Log.i("pg-demo", "$st $d") } }.start()
+        }
         i.getStringExtra("pg_update_demo")?.let { v -> // "id;address;sha256;size;name"
             i.removeExtra("pg_update_demo"); val p = v.split(';')
             if (p.size == 5) io.github.durkimat.phoneguard.AppInstaller.debugRun(this, io.github.durkimat.phoneguard.core.AppCmd(p[0], "update", packageName, p[4], p[1], p[2], p[3].toLongOrNull() ?: 0))
@@ -698,6 +707,7 @@ class LauncherActivity : Activity() {
     }
 
     private fun refresh() {
+        showMessagesNow()
         trackWhere()
         redraw()
         if (model.screen != loadedScreen) dirty.getAndUpdate { it or D.SCREEN }
@@ -1590,6 +1600,12 @@ class LauncherActivity : Activity() {
     }
 
     private fun announcementSeen() { announced?.let { io.github.durkimat.phoneguard.AppInstaller.announcementRead(this, it); announced = null } }
+
+    /** Puts the next waiting message from the parent's phone over the screen, when no other pop-up is up (one at a time, each until OK). */
+    private fun showMessagesNow() {
+        if (!model.canShowIncoming || !getSystemService(android.os.PowerManager::class.java).isInteractive) return
+        io.github.durkimat.phoneguard.live.MessageBox.next()?.let { (title, body) -> model.showIncoming(title, body); redraw() }
+    }
 
     /** A message page with a picture on the phone: have it ready to draw, and redraw when it is. */
     private fun loadMessagePicture() {

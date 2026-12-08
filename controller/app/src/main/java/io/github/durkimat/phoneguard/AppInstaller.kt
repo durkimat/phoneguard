@@ -12,6 +12,8 @@ import android.os.BatteryManager
 import android.os.Environment
 import android.os.StatFs
 import io.github.durkimat.phoneguard.core.AppCmd
+import io.github.durkimat.phoneguard.core.LiveRules
+import io.github.durkimat.phoneguard.live.LiveCommands
 import io.github.durkimat.phoneguard.core.ImageApps
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,7 +46,7 @@ object AppInstaller {
 
     /** The finished jobs: [id, "done" or "failed", detail, time ms]; kept until HA has them. */
     @Synchronized
-    private fun record(c: Context, id: String, status: String, detail: String) {
+    internal fun record(c: Context, id: String, status: String, detail: String) {
         progress.remove(id)
         try {
             prefs(c).edit().putString("r_$id", status).apply()
@@ -156,9 +158,11 @@ object AppInstaller {
         progress.keys.retainAll(jobs.map { it.id }.toSet()) // a job the parent has cancelled is not being worked on
         // an update that was waiting and is no longer asked for (the parent cancelled it) is not waiting any more
         status(app)?.let { s -> if ((s.phase == Phase.WAITING || s.phase == Phase.DOWNLOADING) && jobs.none { it.id == s.job } && !running.get()) save(app, null) }
+        // find my phone and messages are handled at once, here, not behind the installer's Wi-Fi and battery rules (LiveCommands)
+        LiveCommands.run(app, jobs, { id -> prefs(app).getString("r_$id", null) != null }, { id, s, d -> record(app, id, s, d) })
         // a system update takes a long time and ends after a restart, so it runs on its own (SystemUpdater)
         SystemUpdater.tick(app, jobs.firstOrNull { it.kind == "sysupdate" }?.extra, { id -> prefs(app).getString("r_$id", null) != null }, { id, s, d -> record(app, id, s, d) }, { report(app) })
-        if (jobs.none { it.kind != "sysupdate" } || !running.compareAndSet(false, true)) return
+        if (jobs.none { it.kind != "sysupdate" && !LiveRules.isLive(it.kind) } || !running.compareAndSet(false, true)) return
         Thread { try { process(app) } catch (e: Exception) { Log.log(app, "app jobs: ${e.javaClass.simpleName}") } finally { running.set(false) } }.start()
     }
 
@@ -181,6 +185,7 @@ object AppInstaller {
         for (cmd in jobs) {
             if (cmd.id.isEmpty() || p.getString("r_${cmd.id}", null) != null) continue // done already
             if (cmd.kind == "sysupdate") continue // SystemUpdater
+            if (LiveRules.isLive(cmd.kind)) continue // handled at once, in processSoon (LiveCommands)
             if (selfInstall(c)?.job == cmd.id) continue // handed to Android: waiting to see it
             val ownUpdate = cmd.kind == "update" && cmd.pkg == c.packageName
             val wait = whyWait(c, cmd) ?: if (cmd.kind == "storeinstall") StoreInstall.whyWait(c) else null

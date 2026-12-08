@@ -39,7 +39,9 @@ import io.github.durkimat.phoneguard.launcher.PaintedSkin
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** What is ringing now: [kind] is "alarm" or "timer" (a snooze ringing again is an alarm). Read by the ring screen. */
-data class RingInfo(val kind: String, val id: Int, val tone: String, val time: String, val silentForCall: Boolean = false, val vol: Int = 5, val gradual: Boolean = false)
+data class RingInfo(val kind: String, val id: Int, val tone: String, val time: String, val silentForCall: Boolean = false, val vol: Int = 5, val gradual: Boolean = false,
+    /** For kind "ring" (find my phone): how long it sounds, in seconds. It has no snooze and stops at any key. */
+    val secs: Int = 0)
 
 object RingState {
     @Volatile var info: RingInfo? = null; private set
@@ -92,7 +94,7 @@ class RingService : Service() {
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (i.action == Intent.ACTION_SCREEN_ON) sawOn = true
-            else if (sawOn && info != null && Clock.now() - startedAt > 2000) { Log.log(c, "alarms: screen off, snoozed"); snooze() }
+            else if (sawOn && info != null && info?.kind != "ring" && Clock.now() - startedAt > 2000) { Log.log(c, "alarms: screen off, snoozed"); snooze() }
         }
     }
 
@@ -103,7 +105,7 @@ class RingService : Service() {
             ACT_SNOOZE -> { snooze(); return START_NOT_STICKY }
             ACT_STOP -> { stop(); return START_NOT_STICKY }
         }
-        val ri = i?.let { RingInfo(it.getStringExtra("kind") ?: "alarm", it.getIntExtra("id", 0), it.getStringExtra("tone") ?: Tones.DEFAULT, it.getStringExtra("time") ?: "", vol = it.getIntExtra("vol", 5), gradual = it.getBooleanExtra("gradual", false)) } ?: return START_NOT_STICKY
+        val ri = i?.let { RingInfo(it.getStringExtra("kind") ?: "alarm", it.getIntExtra("id", 0), it.getStringExtra("tone") ?: Tones.DEFAULT, it.getStringExtra("time") ?: "", vol = it.getIntExtra("vol", 5), gradual = it.getBooleanExtra("gradual", false), secs = it.getIntExtra("secs", 0)) } ?: return START_NOT_STICKY
         if (info != null) { stop(false) } // a second alarm at the same minute: one ring, the later one wins
         info = ri; mode = 0; startedAt = Clock.now(); lastShow = startedAt
         sawOn = getSystemService(PowerManager::class.java).isInteractive
@@ -120,10 +122,11 @@ class RingService : Service() {
             }
         } catch (e: Exception) { Log.log(this, "alarms: filter ${e.javaClass.simpleName}") }
         val show = PendingIntent.getActivity(this, 1, Intent(this, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = Notification.Builder(this, CH).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(if (ri.kind == "timer") "Timer" else "Alarm " + ri.time)
+        val title = when (ri.kind) { "timer" -> "Timer"; "ring" -> "Find my phone"; else -> "Alarm " + ri.time }
+        val n = Notification.Builder(this, CH).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(title)
             .setCategory(Notification.CATEGORY_ALARM).setOngoing(true).setContentIntent(show).setFullScreenIntent(show, true)
-            .addAction(Notification.Action.Builder(null, "Stop", PendingIntent.getService(this, 2, Intent(this, RingService::class.java).setAction(ACT_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
-            .apply { if (ri.kind != "timer") addAction(Notification.Action.Builder(null, "Snooze", PendingIntent.getService(this@RingService, 3, Intent(this@RingService, RingService::class.java).setAction(ACT_SNOOZE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()) }.build()
+            .addAction(Notification.Action.Builder(null, if (ri.kind == "ring") "Found it" else "Stop", PendingIntent.getService(this, 2, Intent(this, RingService::class.java).setAction(ACT_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
+            .apply { if (ri.kind != "timer" && ri.kind != "ring") addAction(Notification.Action.Builder(null, "Snooze", PendingIntent.getService(this@RingService, 3, Intent(this@RingService, RingService::class.java).setAction(ACT_SNOOZE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()) }.build()
         startForeground(NOTE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         try { startActivity(Intent(this, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { Log.log(this, "alarms: ring screen not opened (${e.javaClass.simpleName}); the notification shows it") }
         ui.post(step)
@@ -143,7 +146,8 @@ class RingService : Service() {
                 lastShow = now; Log.log(this@RingService, "alarms: ring screen not in front, showing it again")
                 try { startActivity(Intent(this@RingService, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
             }
-            if (now - startedAt > RING_MS) { if (ri.kind == "timer") stop() else snooze(auto = true); return }
+            val limit = if (ri.kind == "ring") ri.secs * 1000L else RING_MS
+            if (now - startedAt > limit) { if (ri.kind == "timer" || ri.kind == "ring") stop() else snooze(auto = true); return }
             ui.postDelayed(this, 1000)
         }
     }
@@ -172,7 +176,7 @@ class RingService : Service() {
     /** Snooze: ring again in nine minutes (a timer has no snooze: it stops). */
     private fun snooze(auto: Boolean = false) {
         val ri = info ?: return stop()
-        if (ri.kind == "timer") return stop()
+        if (ri.kind == "timer" || ri.kind == "ring") return stop()
         val sp = createDeviceProtectedStorageContext().getSharedPreferences("alarms", MODE_PRIVATE)
         val n = if (auto) sp.getInt("autoSnoozes", 0) + 1 else 0
         sp.edit().putInt("autoSnoozes", n).apply()
@@ -183,9 +187,11 @@ class RingService : Service() {
 
     private fun stop(end: Boolean = true) {
         ui.removeCallbacks(step)
+        val wasRing = info?.kind == "ring"
         silence(); vibrate(false)
         try { wake?.takeIf { it.isHeld }?.release() } catch (_: Exception) { }
         info = null; savedFilter = -1
+        if (wasRing) io.github.durkimat.phoneguard.live.FindPhoneVolume.restore(this) // the owner's alarm volume comes back
         try { unregisterReceiver(screen) } catch (_: Exception) { }
         RingState.sounding = false
         if (!end) return
@@ -202,7 +208,7 @@ class RingService : Service() {
         const val ACT_SNOOZE = "io.github.durkimat.phoneguard.RING_SNOOZE"; const val ACT_STOP = "io.github.durkimat.phoneguard.RING_STOP"
         private const val RING_MS = 5 * 60_000L
         fun start(c: Context, i: RingInfo) {
-            c.startForegroundService(Intent(c, RingService::class.java).putExtra("kind", i.kind).putExtra("id", i.id).putExtra("tone", i.tone).putExtra("time", i.time).putExtra("vol", i.vol).putExtra("gradual", i.gradual))
+            c.startForegroundService(Intent(c, RingService::class.java).putExtra("kind", i.kind).putExtra("id", i.id).putExtra("tone", i.tone).putExtra("time", i.time).putExtra("vol", i.vol).putExtra("gradual", i.gradual).putExtra("secs", i.secs))
         }
         fun snooze(c: Context) { c.startService(Intent(c, RingService::class.java).setAction(ACT_SNOOZE)) }
         fun stop(c: Context) { c.startService(Intent(c, RingService::class.java).setAction(ACT_STOP)) }
@@ -268,6 +274,8 @@ class RingActivity : Activity() {
         time = i.time, date = "", modeLine = "", badges = emptyList(), batteryPct = 100, charging = false, signalBars = 0, softLeft = "", softRight = "")
 
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+        // find my phone: any key at all says "found it" (no snooze, no keys to choose between)
+        if (RingState.info?.kind == "ring") { if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) perform(Action.AlarmStop); return true }
         // every other key (volume, camera, side keys) snoozes, as on any phone: an alarm must never be left ringing with no way to quiet it
         val k = KeyMap.of(ev.keyCode) ?: return if (ev.keyCode == KeyEvent.KEYCODE_POWER) super.dispatchKeyEvent(ev) else {
             if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) perform(Action.AlarmSnooze); true }

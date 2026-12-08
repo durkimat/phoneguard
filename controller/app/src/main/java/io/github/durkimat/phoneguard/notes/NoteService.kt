@@ -79,7 +79,9 @@ class NoteService : NotificationListenerService() {
         // never touched: ongoing things (a call, a recording, a running service), alarms, calls, progress, and group headings
         if (n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_GROUP_SUMMARY) != 0) return
         if (n.category in setOf(Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM, Notification.CATEGORY_PROGRESS, Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_SERVICE)) return
-        if (!Notes.enabled || Notes.hidden(sbn.packageName)) { try { cancelNotification(sbn.key) } catch (_: Exception) { }; Notes.remove(sbn.key); return }
+        // our own message from the parent's phone is listed here even though the app itself is hidden (see LiveCommands)
+        val ours = sbn.packageName == packageName && n.channelId == io.github.durkimat.phoneguard.live.LiveCommands.CH_MSG
+        if (!Notes.enabled || (!ours && Notes.hidden(sbn.packageName))) { try { cancelNotification(sbn.key) } catch (_: Exception) { }; Notes.remove(sbn.key); return }
         val ex = n.extras
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()

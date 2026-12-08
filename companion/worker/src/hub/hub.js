@@ -229,6 +229,54 @@ export function autoSpotify(ch, rt, options, nowMs) {
 }
 export const cancelApp = (ch, id) => { ch.commands = (ch.commands ?? []).filter((c) => c.id !== id); };
 
+// ---- asks: "Ring the phone" and "Message" (not apps: no package, no checksum). Queued like the others and sent in cfg.appCommands.
+export const RING_TTL_MS = 3600e3, MESSAGE_TTL_MS = 24 * 3600e3, MESSAGES_WAITING = 5, RING_SECONDS = 60;
+export const ASK_KINDS = ["ring", "message"];
+const refuse = (msg, status = 400) => Object.assign(new Error(msg), { status });
+/** Tabs and line breaks become spaces, other control characters go, and the ends are trimmed. */
+export const cleanAskText = (v) => String(v ?? "").replace(/[\t\n\r]/g, " ").replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim();
+const chars = (s) => Array.from(s).length;
+
+/** Drops a ring older than an hour and a message older than a day that the phone has not taken, and logs each as failed. Called where the phone's report is merged (not on a timer). */
+export function expireAsks(ch, nowMs) {
+  const cmds = ch.commands ?? [];
+  const late = cmds.filter((c) => (c.kind === "ring" && nowMs - c.at > RING_TTL_MS) || (c.kind === "message" && nowMs - c.at > MESSAGE_TTL_MS));
+  if (!late.length) return;
+  ch.commands = cmds.filter((c) => !late.includes(c));
+  ch.app_log = [...(ch.app_log ?? []), ...late.map((c) => [nowMs, c.name, c.kind, "failed", "the phone did not check in in time"])].slice(-40);
+}
+
+/** At most one ring waits: asking again returns the one already waiting. */
+export function queueRing(ch, nowMs, newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 12)) {
+  expireAsks(ch, nowMs);
+  const cmds = (ch.commands ??= []);
+  const waiting = cmds.find((c) => c.kind === "ring");
+  if (waiting) return waiting;
+  const cmd = { id: newId(), kind: "ring", name: "Ring the phone", seconds: RING_SECONDS, at: nowMs };
+  cmds.push(cmd); return cmd;
+}
+
+/** A message of 1 to 200 characters from up to 30 characters; at most five wait at once (the sixth is refused with 429). The log keeps the name "Message", never the text. */
+export function queueMessage(ch, { text, from = "" } = {}, nowMs, newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 12)) {
+  expireAsks(ch, nowMs);
+  const t = cleanAskText(text), f = cleanAskText(from);
+  if (chars(t) < 1 || chars(t) > 200) throw refuse("the message has to be 1 to 200 characters");
+  if (chars(f) > 30) throw refuse("the sender has to be 30 characters or fewer");
+  const cmds = (ch.commands ??= []);
+  if (cmds.filter((c) => c.kind === "message").length >= MESSAGES_WAITING) throw refuse("five messages are already waiting for the phone; try again once they have arrived", 429);
+  const cmd = { id: newId(), kind: "message", name: "Message", text: t, from: f, at: nowMs };
+  cmds.push(cmd); return cmd;
+}
+
+/** How much of the day's screen time, in whole minutes, in the phone's time zone. null when the phone has never reported any. */
+export function screenToday(usage, tz, nowMs) {
+  if (!usage || typeof usage !== "object" || !Object.keys(usage).length) return null;
+  let day;
+  try { day = new Date(nowMs).toLocaleDateString("en-CA", { timeZone: tz || undefined }); } catch { day = new Date(nowMs).toISOString().slice(0, 10); }
+  const secs = Object.values(usage[day] ?? {}).reduce((x, y) => x + (Number.isFinite(y) ? y : 0), 0);
+  return Math.floor(secs / 60);
+}
+
 // The phone reports each finished job as [id, "done" or "failed", detail, time].
 export function mergeAppResults(ch, results) {
   if (!Array.isArray(results)) return;
@@ -349,6 +397,7 @@ export function mergeSync(ch, rt, payload, nowMs) {
   rt.reaped = PW.mergeReaped(rt.reaped ?? [], payload.reaped);
   rt.radios = RD.merge(rt.radios ?? [], payload.radios, nowMs);
   mergeAppResults(ch, payload.appResults);
+  expireAsks(ch, nowMs);   // a ring or message the phone has not taken in time is dropped before this check-in is answered
   mergeFix(rt, payload.loc);
   rt.locTries = LT.merge(rt.locTries, payload.locTry);
   if (payload.labels && typeof payload.labels === "object") for (const [k, v] of Object.entries(payload.labels)) if (typeof v === "string") (rt.labels ??= {})[k] = v.slice(0, 80);

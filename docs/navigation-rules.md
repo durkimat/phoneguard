@@ -21,6 +21,7 @@ In every theme: **the D-pad moves, OK selects, and the two keys under the screen
 
 - Home no longer copies the two keys under the screen onto D-pad Left and Right.
 - In the Alarms list, **#** switches an alarm on or off (it was Left and Right).
+- Find my phone ringing (docs/find-and-message.md): **any key** stops it, so the arrows do stop it there (the ringing-alarm row above stays for alarms). A message pop-up closes only with OK; Back and Home leave it up.
 - The "To" line of a new message: Right opens contacts.
 
 ### Keys help

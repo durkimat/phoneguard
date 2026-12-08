@@ -755,7 +755,7 @@ class LauncherModel(
         Screen.ALARMS -> "Alarms"
         Screen.TIMER -> "Timer"
         Screen.STOPWATCH -> "Stopwatch"
-        Screen.RING -> if (ringKind == "timer") "Timer" else "Alarm"
+        Screen.RING -> when (ringKind) { "timer" -> "Timer"; "ring" -> "Find my phone"; else -> "Alarm" }
         Screen.POWERMENU -> "Phone"
         Screen.EXTRAS -> "Extras"
         Screen.PHONEMENU -> "Phone"
@@ -783,7 +783,7 @@ class LauncherModel(
     }
 
     /** The two labels under the screen, which the two keys beneath it and D-pad Left/Right carry out. */
-    val softKeys: Pair<String, String> get() = popup?.let { (if (it.isQuestion) "Select" else "OK") to "Back" } ?: if (emojiBox != null) "Delete" to "Back" else when (screen) {
+    val softKeys: Pair<String, String> get() = popup?.let { (if (it.isQuestion) "Select" else "OK") to (if (it.okOnly) "" else "Back") } ?: if (emojiBox != null) "Delete" to "Back" else when (screen) {
         Screen.HOME -> if (homeFocus >= 0) "Select" to "Back" else "Menu" to "Contacts"
         Screen.CALC -> "Equals" to "Clear"
         Screen.CALLLOG -> (if (dialler) "Contacts" else "Call") to "Back"
@@ -806,7 +806,7 @@ class LauncherModel(
         Screen.CLOCK, Screen.ALARMS -> "Select" to "Back"
         Screen.TIMER -> (if (timer.running) "Pause" else if (timer.paused) "Resume" else "Start") to "Back"
         Screen.STOPWATCH -> (if (stopwatch.running) "Stop" else "Start") to "Back"
-        Screen.RING -> (if (ringKind == "timer") "" else "Snooze") to "Stop"
+        Screen.RING -> when (ringKind) { "timer" -> "" to "Stop"; "ring" -> "Found it" to "Found it"; else -> "Snooze" to "Stop" }
         Screen.POWERMENU -> "Select" to "Back"
         Screen.RADIO -> "Options" to "Back"
         Screen.RADIORES -> "Play" to "Back"
@@ -942,11 +942,17 @@ class LauncherModel(
     private fun message(title: String, body: String, onOk: () -> Action = { Action.Redraw }): Action {
         shownPopup = Popup(title, body, emptyList(), onOk); popupOn = screen; popupSel = 0; return Action.Redraw
     }
+    /** A message from the parent's phone, over whatever screen is up: it stays until OK (see [canShowIncoming]). */
+    fun showIncoming(title: String, body: String) {
+        shownPopup = Popup(title, body, emptyList(), { Action.Redraw }, okOnly = true); popupOn = screen; popupSel = 0
+    }
+    /** Whether an incoming message may go up now: not over a call, a ringing alarm or find-my-phone, or the power menu, which take the keys. */
+    val canShowIncoming: Boolean get() = popup == null && screen != Screen.CALL && screen != Screen.RING && screen != Screen.POWERMENU
     private fun popupKey(p: Popup, key: Key): Action = when (key) {
         Key.UP, Key.DOWN -> if (p.isQuestion) { popupSel = 1 - popupSel; Action.Redraw } else Action.None
         Key.OK, Key.SOFT_LEFT -> { shownPopup = null; if (!p.isQuestion || popupSel == 1) p.onChoose() else Action.Redraw }
-        Key.SOFT_RIGHT -> { shownPopup = null; Action.Redraw } // Back is always the safe way out
-        Key.END -> { shownPopup = null; goHome(); Action.Redraw }
+        Key.SOFT_RIGHT -> if (p.okOnly) Action.None else { shownPopup = null; Action.Redraw } // Back is always the safe way out
+        Key.END -> if (p.okOnly) Action.None else { shownPopup = null; goHome(); Action.Redraw }
         else -> Action.None
     }
 
@@ -2771,7 +2777,7 @@ class LauncherModel(
 
     private fun ringKey(key: Key): Action = when (key) {
         Key.SOFT_RIGHT, Key.END -> Action.AlarmStop
-        else -> if (ringKind == "timer") Action.AlarmStop else Action.AlarmSnooze // any other key quiets it: the ringing must never be left with nothing to press
+        else -> if (ringKind == "timer" || ringKind == "ring") Action.AlarmStop else Action.AlarmSnooze // any other key quiets it: the ringing must never be left with nothing to press
     }
 
     // ---- "Navigate": type or speak a place, pick it, see the ways to get there (the Worker's /api/geo calls; docs/where-to-protocol.md)

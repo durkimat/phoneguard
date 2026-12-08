@@ -845,6 +845,13 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
 
         private fun ringScreen(c: Canvas, m: LauncherModel, u: Float) {
             titleBar(c, m.title, u)
+            if (m.ringKind == "ring") { // find my phone: says who is looking, and any key or Found it stops it
+                text(c, "Ringing", 240f, 220f, 72f, u, bold = true, align = Paint.Align.CENTER, role = DISPLAY)
+                text(c, "someone is looking", 240f, 300f, 30f, u, bold = true, align = Paint.Align.CENTER)
+                text(c, "for this phone", 240f, 340f, 30f, u, bold = true, align = Paint.Align.CENTER)
+                softKeys(c, m.softKeys.first, m.softKeys.second, u)
+                return
+            }
             text(c, m.ringTime, 240f, 270f, if (m.ringKind == "timer") 80f else 120f, u, bold = true, align = Paint.Align.CENTER, role = DISPLAY)
             text(c, if (m.ringKind == "timer") "Time is up" else "Snooze: ${io.github.durkimat.phoneguard.alarm.AlarmMath.SNOOZE_MIN} minutes", 240f, 340f, 30f, u, bold = true, align = Paint.Align.CENTER)
             if (m.ringQuiet) text(c, "Quiet while on a call", 240f, 390f, 26f, u, align = Paint.Align.CENTER)
@@ -948,7 +955,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                 }
             }
             badges(c, i, u)
-            softKeys(c, if ((model?.homeFocus ?: -1) >= 0) "Select" else i.softLeft, model?.softKeys?.second ?: i.softRight, u) // the model knows whether the right key is Music or Contacts
+            softKeys(c, if (model?.popup != null) model!!.softKeys.first else if ((model?.homeFocus ?: -1) >= 0) "Select" else i.softLeft, model?.softKeys?.second ?: i.softRight, u) // the model knows whether the right key is Music or Contacts
         }
 
         private fun menu(c: Canvas, m: LauncherModel, u: Float) {

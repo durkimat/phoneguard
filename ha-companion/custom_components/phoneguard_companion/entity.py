@@ -5,13 +5,52 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import Phone
+from .api import (
+    NotFoundError,
+    Phone,
+    PhoneGuardError,
+    RateLimitedError,
+    ReadOnlyKeyError,
+    RequestRejectedError,
+)
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import PhoneGuardConfigEntry, PhoneGuardCoordinator
+
+READ_ONLY_MESSAGE = (
+    "This access key is read-only. Create a key with write access on the "
+    "Phone Guard parent page and reauthenticate the integration."
+)
+
+
+def companion_action_error(
+    err: PhoneGuardError,
+    *,
+    unsupported: str,
+    failed: str,
+    rate_limited: str = "The companion is rate limiting requests. Try again shortly.",
+) -> HomeAssistantError:
+    """Turn a client error from a phone action into a message for the user.
+
+    ``unsupported`` completes "does not support ... yet" and ``failed`` completes
+    "Could not ..." (for example "ring the phone").
+    """
+    if isinstance(err, ReadOnlyKeyError):
+        return HomeAssistantError(READ_ONLY_MESSAGE)
+    if isinstance(err, NotFoundError):
+        return HomeAssistantError(
+            f"This companion does not support {unsupported} yet. Update the companion to "
+            "0.21.0 or newer, then try again."
+        )
+    if isinstance(err, RateLimitedError):
+        return HomeAssistantError(rate_limited)
+    if isinstance(err, RequestRejectedError):
+        return HomeAssistantError(f"The companion rejected the request: {err}")
+    return HomeAssistantError(f"Could not {failed}: {err}")
 
 
 class PhoneGuardEntity(CoordinatorEntity[PhoneGuardCoordinator]):

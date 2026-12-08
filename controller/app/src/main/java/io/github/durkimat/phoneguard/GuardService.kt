@@ -105,6 +105,7 @@ class GuardService : Service() {
             Context.RECEIVER_EXPORTED,
         )
         contentResolver.registerContentObserver(Settings.Secure.getUriFor(Enforcer.grayKey()), false, gray)
+        io.github.durkimat.phoneguard.live.FindPhoneVolume.restoreIfLeftOver(this) // a find-my-phone ring cut short by a restart
         registerReceiver(CallBlocker.receiver, IntentFilter(android.telephony.TelephonyManager.ACTION_PHONE_STATE_CHANGED), Context.RECEIVER_EXPORTED)
         registerReceiver(sound, IntentFilter().apply {
             addAction(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION)

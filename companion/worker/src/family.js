@@ -8,7 +8,9 @@ import * as BD from "./hub/badge.js";
 import * as FW from "./hub/follow.js";
 import * as PW from "./hub/power.js";
 import * as LT from "./hub/location-tries.js";
-import { cleanSystemUpdate } from "./hub/system-update.js";
+import { cleanSystemUpdate, reportedSystem } from "./hub/system-update.js";
+import { softwareView } from "./hub/software.js";
+import { phoneStatus } from "./page/phone-model.js";
 import { packState, readState } from "./hub/phone-state.js";
 import { parseRelease, parseReleaseJson, parseSha256Text, parseCompanionInfo } from "./hub/store.js";
 import { migrate } from "./migrations.js";
@@ -160,6 +162,23 @@ export class Family extends DurableObject {
       const res = await this.fetch(new Request(`https://family/devices/${did}/override`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: body.mode }) }));
       return res.ok ? json({ ok: true }) : res;
     }
+    // Ring the phone: {} asks for one ring (a ring already waiting is not doubled). Message: {"message": text, "title"?: sender}; at most five wait.
+    const am = route.match(/^\/phones\/([a-z0-9]+)\/(ring|message)$/);
+    if (am && m === "POST") {
+      if (key.scope !== "control") return json({ error: "this key can only read; a key that can change things is needed" }, 403);
+      const did = am[1];
+      if (!this.sql.exec("SELECT did FROM devices WHERE did=?", did).toArray()[0]) return json({ error: "unknown phone" }, 404);
+      let body = null; try { body = JSON.parse(await req.text()); } catch { /* refused below */ }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: am[2] === "ring" ? "send {} to ring the phone" : 'send {"message": "text", "title": "optional sender"}' }, 400);
+      let res;
+      if (am[2] === "ring") res = await this.fetch(new Request(`https://family/devices/${did}/ring`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+      else {
+        if (typeof body.message !== "string" || (body.title != null && typeof body.title !== "string"))
+          return json({ error: 'send {"message": "text", "title": "optional sender"}; the message is text, the title is text too' }, 400);
+        res = await this.fetch(new Request(`https://family/devices/${did}/message`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: body.message, from: body.title ?? "" }) }));
+      }
+      return res.ok ? json({ ok: true }) : res;
+    }
     // Track now: {"minutes": 1..60} starts it (nothing to do if one is already under way), {"minutes": 0} stops it. The same as the parent page's button.
     const tm = route.match(/^\/phones\/([a-z0-9]+)\/track$/);
     if (tm && m === "POST") {
@@ -193,9 +212,16 @@ export class Family extends DurableObject {
         const cfg = S.buildConfig(h.ch, now, this.options()), boost = H.activeBoost(h.rt, now), mode = S.resolveMode(cfg, boost, now);
         const run = this.follow(r.did); FW.overlay(h.rt, run);   // positions found while tracking count too (this copy is not saved)
         const battery = readState(r.state).battery, fix = h.rt.fix, track = FW.status(run, now);
+        // read only: the software rows and the phone's own report are worked out, nothing is saved
+        const ps = phoneStatus(h.rt.state), sys = reportedSystem(h.rt.state), rows = softwareView(h.rt, this.latest(), h.ch.commands ?? [], h.ch.app_log ?? [], this.options()).rows;
+        const waiting = (key) => { const x = rows.find((y) => y.key === key); return x ? !["current", "restart"].includes(x.state) : null; };
         return {
           id: r.did, name: String(h.ch.name || r.model || "Phone"), model: String(r.model ?? ""), app: r.app || null, last_seen: r.last_seen ?? null,
           battery: Number.isInteger(battery) ? battery : null,
+          charging: ps.charging, plug: ps.plug, network: ps.net, next_alarm: ps.alarm, ringer: ps.ringer,
+          screen_time_today_min: H.screenToday(h.rt.usage, h.ch.tz, now),
+          security_patch: sys?.securityPatch || null,
+          system_update_available: waiting("system"), app_update_available: waiting("app"),
           mode, mode_name: String(cfg.modes[mode]?.name ?? mode),
           modes: Object.entries(cfg.modes).map(([id, x]) => ({ id, name: String(x.name ?? id) })),
           override: cfg.override ?? null,
@@ -461,6 +487,8 @@ export class Family extends DurableObject {
         if (sub === "apps/update") { const c = H.queueImageUpdate(h.ch, h.rt, this.latest(), opts, String(body.pkg), now); return done({ command: c }); }
         if (sub === "system/update") { const c = H.queueSystemUpdate(h.ch, h.rt, this.latest(), opts, now); return done({ command: c }); }
         if (sub === "apps/command/cancel") { H.cancelApp(h.ch, String(body.id)); return done(); }
+        if (sub === "ring") { const c = H.queueRing(h.ch, now); return done({ command: c }); }
+        if (sub === "message") { const c = H.queueMessage(h.ch, { text: body.text, from: body.from }, now); return done({ command: c }); }
         if (sub === "update") { const c = H.queueUpdate(h.ch, h.rt, this.latest(), opts, now, body.override ?? null); return done({ command: c }); }
         if (sub === "copy") { const src = this.load(String(body.from)); if (!src || body.from === did) throw new Error("choose a different phone to copy from"); const parts = H.copySettings(src.ch, h.ch, body.parts ?? [], now, opts); return done({ copied: parts }); }
         if (sub === "rename") { const name = String(body.name ?? "").trim().slice(0, 60); if (!name) throw new Error("a name is needed"); H.updateChild(h.ch, { name, person: body.person ?? h.ch.person }, now, opts); return done(); }
@@ -473,7 +501,7 @@ export class Family extends DurableObject {
         if (sub === "track/clear") { this.sql.exec("DELETE FROM fixes WHERE did=?", did); return json({ ok: true }); }
         if (sub === "release") { h.rt.release = true; this.save(did, h); return json({ ok: true }); }
         if (sub === "forget") { for (const t of ["devices", "config", "hub", "fixes"]) this.sql.exec(`DELETE FROM ${t} WHERE did=?`, did); this.dropExtras(did); return json({ ok: true }); }
-      } catch (e) { return json({ error: e.message }, 400); }
+      } catch (e) { return json({ error: e.message }, e.status ?? 400); }
     }
     return json({ error: "not found" }, 404);
   }
