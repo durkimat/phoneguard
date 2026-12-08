@@ -18,6 +18,8 @@ export const MIGRATIONS = [
   (sql) => sql.exec(`CREATE TABLE IF NOT EXISTS passkeys (id TEXT PRIMARY KEY, alg INTEGER, jwk TEXT, name TEXT, created INTEGER, last_used INTEGER, counter INTEGER DEFAULT 0);
       CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT, created INTEGER, last_used INTEGER, expires INTEGER);
       CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, kind TEXT, extra TEXT, expires INTEGER);`),
+  // 5: Home Assistant access keys (only a SHA-256 of each key is kept; the key itself is shown once, when it is made)
+  (sql) => sql.exec(`CREATE TABLE IF NOT EXISTS ha_keys (id TEXT PRIMARY KEY, name TEXT, scope TEXT, hash TEXT UNIQUE, created INTEGER, last_used INTEGER);`),
 ];
 
 /** Brings the database up to the newest schema. Returns {stored, schema, tooNew}. `stored` is what was there before (0 = a database made before schema numbers existed). */

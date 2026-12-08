@@ -4,7 +4,7 @@
 import { qrSvg } from "/qr.js";
 import { enrolPayload } from "/enrol.js";
 import { exchangeCode, storeRefreshToken } from "/spotify.js";
-import { h, ago, cmpVer, section, locationWarning, status, check, select, companionLine } from "/ui.js";
+import { h, ago, cmpVer, section, locationWarning, status, check, select, field, companionLine } from "/ui.js";
 import { supported, signInWithPasskey, addPasskey, addWithInvite } from "/passkey.js";
 import { phoneScreen } from "/phone.js";
 import { familyView } from "/family.js";
@@ -216,10 +216,48 @@ function settingsPage(fam) {
       sw("Put Spotify on phones once connected", "The Spotify app is put on the phone by itself once Spotify is signed in.", fam.spotify_app_auto !== false, (c) => ({ spotify_app_auto: c })),
       h("label", { class: "fld" }, h("span", {}, "Keep location history", h("small", {}, "Positions are kept in your own companion for this many days, then deleted.")), hist),
       st.el),
+    h("h2", {}, "Home Assistant"),
+    homeAssistantCard(),
     h("h2", {}, "About"),
     h("div", { class: "card" }, about,
       h("div", { class: "row" }, h("button", { on: { click: () => api("/check-updates", "POST", {}).then(render, () => {}) } }, "Check for a newer release"), h("a", { href: "/guide" }, "Guide and help"))),
   ];
+}
+
+// Home Assistant keys: each lets the Home Assistant add-on read the phones (and, with "switch modes", change a phone's mode). The key is shown
+// once, when it is made, and is kept only in this page's memory: it is never stored in the browser.
+function homeAssistantCard() {
+  const list = h("div", {}, h("p", { class: "mut" }, "Loading..."));
+  const made = h("div", {}), msg = h("p", { class: "bad" });
+  const name = h("input", { value: "Home Assistant", maxlength: "40", "aria-label": "Name of the key" });
+  const scope = select([["control", "Read and switch modes"], ["read", "Read only"]], "control", () => {}, { "aria-label": "What the key may do" });
+  const fail = (e) => { msg.textContent = e.message; };
+  async function draw() {
+    msg.textContent = "";
+    try {
+      const keys = await api("/tokens");
+      list.replaceChildren(...(keys.length ? keys.map((k) => h("div", { class: "row" },
+        h("span", {}, `${k.name}: ${k.scope === "control" ? "read and switch modes" : "read only"}. Created ${ago(k.created)}; last used ${ago(k.last_used)}.`),
+        h("button", { on: { click: async () => { if (!confirm(`Remove the key "${k.name}"? Home Assistant will stop working with it.`)) return; try { await api("/tokens/remove", "POST", { id: k.id }); made.replaceChildren(); draw(); } catch (e) { fail(e); } } } }, "Remove"))) : [h("p", { class: "mut" }, "No keys yet.")]));
+    } catch (e) { list.replaceChildren(h("p", { class: "bad" }, e.message)); }
+  }
+  const showOnce = (r) => {
+    const copied = h("p", { class: "mut", "aria-live": "polite" }), box = h("input", { readonly: true, value: r.key, "aria-label": "The new key" });
+    return h("div", { class: "card" }, h("strong", {}, `Key "${r.name}" is ready`),
+      h("p", {}, "In the Home Assistant add-on, enter this key and this companion address: ", h("strong", {}, location.origin), "."),
+      h("div", { class: "row" }, box, h("button", { on: { click: async () => { box.select(); try { await navigator.clipboard.writeText(r.key); copied.textContent = "Copied."; } catch { copied.textContent = "Copying did not work: select the key and copy it yourself."; } } } }, "Copy key")), copied,
+      h("p", {}, h("strong", {}, "This key will not be shown again."), " Copy it now. If you lose it, remove it here and make a new one."),
+      h("button", { on: { click: () => made.replaceChildren() } }, "Done"));
+  };
+  const create = h("button", { class: "pri", on: { click: async () => {
+    msg.textContent = ""; made.replaceChildren();
+    try { const r = await api("/tokens", "POST", { name: name.value.trim(), scope: scope.value }); made.replaceChildren(showOnce(r)); draw(); } catch (e) { fail(e); }
+  } } }, "Create key");
+  draw();
+  return h("div", { class: "card" },
+    h("p", { class: "mut" }, "Home Assistant can show each phone's mode, battery, last check-in and last known place. A key that can switch modes also lets it force a phone into a mode or return it to the timetable, the same as \"Mode now\" on a phone's page. A key can do nothing else, and can be removed at any time."),
+    list, made,
+    h("div", { class: "row" }, field("Name", name), field("Access", scope), create), msg);
 }
 
 // Add a phone: the one-time code and address, shown in the slot the page gives.

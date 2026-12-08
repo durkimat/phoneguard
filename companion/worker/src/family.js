@@ -15,12 +15,14 @@ import { migrate } from "./migrations.js";
 import { DAILY_CAP, MODES as VOICE_MODES } from "./voice.js";
 import { GEO_CAP, TILE_CAP, WHAT as GEO_WHAT } from "./geo.js";
 import { passkeyRoute } from "./passkey-routes.js";
+import { listKeys, createKey, removeKey, keyFor, touchKey } from "./ha-keys.js";
 import { COMPANION_VERSION, SCHEMA, PROTOCOL } from "./version.js";
 import { b64, unb64, importPub, importPriv, newServerKeys, signDer, verifyDer, sha256, hex, matchNumber, randomCode } from "./crypto.js";
 
 const V = 1;
 const TOKEN_TTL_MS = 10 * 60 * 1000;
 const MAX_PAIR_TRIES = 3;
+const HA_WINDOW_MS = 10 * 60 * 1000, HA_MAX_REQUESTS = 120, HA_TOUCH_MS = 10 * 60 * 1000;   // per Home Assistant key: 120 requests in 10 minutes; last_used is written at most every 10 minutes
 const json = (o, status = 200) => Response.json(o, { status });
 // The newest system image: the newest published release tagged image-... that has system-update.json. A failed fetch keeps what was known before; a list with no such release drops it.
 async function systemImage(head, known) {
@@ -38,6 +40,7 @@ export class Family extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.haHits = new Map();   // key id -> times of its recent requests (in memory: a restart only resets the count)
     const run = () => migrate(this.sql);
     this.db = ctx.storage.transactionSync ? ctx.storage.transactionSync(run) : run();
   }
@@ -135,8 +138,63 @@ export class Family extends DurableObject {
   rev() { return Number(this.sql.exec("SELECT v FROM meta WHERE k='rev'").toArray()[0]?.v ?? 0); }
   bumpRev() { this.sql.exec("INSERT OR REPLACE INTO meta VALUES ('rev', ?)", String(this.rev() + 1)); }
 
+  /** Home Assistant (/ha/v1, reached through /api/ha/v1). The front door has checked the key's prefix; the key itself is checked here. Nothing is
+   *  written except last_used, and a mode change goes through the same route the parent page uses, so the phone hears of it at once. */
+  async haApi(req, url) {
+    if (this.db.tooNew) return json({ error: "This family's data is newer than this Worker's code. Update the companion with the setup tool." }, 503);
+    const now = Date.now(), route = url.pathname.slice("/ha/v1".length), m = req.method;
+    const key = await keyFor(this.sql, req.headers.get("x-pg-ha-key") ?? "");
+    if (!key) return json({ error: "this key is unknown or was removed" }, 401);
+    if (!this.haAllowed(key.id, now)) return json({ error: "too many requests for this key: at most 120 in 10 minutes" }, 429);
+    if (key.last_used == null || now - key.last_used >= HA_TOUCH_MS) touchKey(this.sql, key.id, now);
+    if (route === "/state" && m === "GET") return json(this.haState(now));
+    const mm = route.match(/^\/phones\/([a-z0-9]+)\/mode$/);
+    if (mm && m === "POST") {
+      if (key.scope !== "control") return json({ error: "this key can only read; a key that can switch modes is needed" }, 403);
+      const did = mm[1];
+      if (!this.sql.exec("SELECT did FROM devices WHERE did=?", did).toArray()[0]) return json({ error: "unknown phone" }, 404);
+      let body = null; try { body = JSON.parse(await req.text()); } catch { /* refused below */ }
+      if (!body || typeof body !== "object" || Array.isArray(body) || !("mode" in body) || !(body.mode === null || typeof body.mode === "string"))
+        return json({ error: 'send {"mode": "<mode id>"}, or {"mode": null} to follow the timetable again' }, 400);
+      if (body.mode !== null && !Object.keys(this.load(did)?.ch.modes ?? {}).includes(body.mode)) return json({ error: "this phone has no mode with that id" }, 400);
+      const res = await this.fetch(new Request(`https://family/devices/${did}/override`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: body.mode }) }));
+      return res.ok ? json({ ok: true }) : res;
+    }
+    return json({ error: "not found" }, 404);
+  }
+  /** At most HA_MAX_REQUESTS for a key in any HA_WINDOW_MS. A refused request is not counted, so waiting clears it. */
+  haAllowed(id, now) {
+    const hits = (this.haHits.get(id) ?? []).filter((t) => now - t < HA_WINDOW_MS), ok = hits.length < HA_MAX_REQUESTS;
+    if (ok) hits.push(now);
+    this.haHits.set(id, hits);
+    return ok;
+  }
+  /** The only things Home Assistant is told about a phone. Read only: the mode is worked out from the settings without saving them. */
+  haState(now) {
+    const rows = this.sql.exec("SELECT did, model, app, last_seen, state FROM devices ORDER BY created, did").toArray();
+    return {
+      version: 1, companion: COMPANION_VERSION,
+      phones: rows.map((r) => {
+        const h = this.load(r.did) ?? { ch: S.defaultChild(r.model || "Phone"), rt: H.newRuntime() };
+        const cfg = S.buildConfig(h.ch, now, this.options()), boost = H.activeBoost(h.rt, now), mode = S.resolveMode(cfg, boost, now);
+        const battery = readState(r.state).battery, fix = h.rt.fix;
+        return {
+          id: r.did, name: String(h.ch.name || r.model || "Phone"), model: String(r.model ?? ""), app: r.app || null, last_seen: r.last_seen ?? null,
+          battery: Number.isInteger(battery) ? battery : null,
+          mode, mode_name: String(cfg.modes[mode]?.name ?? mode),
+          modes: Object.entries(cfg.modes).map(([id, x]) => ({ id, name: String(x.name ?? id) })),
+          override: cfg.override ?? null,
+          boost: boost ? { mode: boost.mode, until: boost.until } : null,
+          location: Array.isArray(fix) ? { lat: fix[1], lon: fix[2], accuracy: Number.isFinite(fix[3]) ? Math.round(fix[3]) : null, at: fix[0] } : null,
+        };
+      }),
+    };
+  }
+
   async fetch(req) {
-    const url = new URL(req.url), parentChange = req.method === "POST" && (url.pathname === "/options" || url.pathname.startsWith("/devices/"));
+    const url = new URL(req.url);
+    if (url.pathname.startsWith("/ha/")) return this.haApi(req, url);
+    const parentChange = req.method === "POST" && (url.pathname === "/options" || url.pathname.startsWith("/devices/"));
     const res = await this.handle(req);
     if (parentChange && res.ok) this.bumpRev();   // any of them: simpler than listing which ones reach the phone, and never misses one
     return res;
@@ -150,6 +208,11 @@ export class Family extends DurableObject {
     if (path === "/info") return json({ v: V, serverKey: (await this.keys()).pub });
     const pk = await passkeyRoute({ sql: this.sql, path, method: m, body, origin: req.headers.get("x-pg-origin") ?? "", bearer: req.headers.get("x-pg-bearer") ?? "", now: Date.now() });
     if (pk) return pk;
+
+    // parent: Home Assistant access keys (the Settings card). Only a hash of each key is kept; the key comes back once, from the POST.
+    if (path === "/tokens" && m === "GET") return json(listKeys(this.sql));
+    if (path === "/tokens" && m === "POST") { try { return json(await createKey(this.sql, body, Date.now())); } catch (e) { return json({ error: e.message }, 400); } }
+    if (path === "/tokens/remove" && m === "POST") return removeKey(this.sql, body?.id) ? json({ ok: true }) : json({ error: "no such key" }, 404);
 
     // parent: create a one-time enrolment token (the QR / typed code)
     if (path === "/enrol/new" && m === "POST") {
