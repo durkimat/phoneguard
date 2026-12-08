@@ -1553,11 +1553,14 @@ class LauncherActivity : Activity() {
     private fun aboutInfo(): AboutInfo {
         val version = io.github.durkimat.phoneguard.BuildConfig.VERSION_NAME
         val worker = io.github.durkimat.phoneguard.companion.WorkerLink.isPaired(this)
-        if (!worker && !io.github.durkimat.phoneguard.Link.isPaired(this)) return AboutInfo(version, canCheck = false)
+        val sys = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK).format(java.util.Date(android.os.Build.TIME)) + ", security " + android.os.Build.VERSION.SECURITY_PATCH
+        if (!worker && !io.github.durkimat.phoneguard.Link.isPaired(this)) return AboutInfo(version, canCheck = false, system = sys)
         val (at, failed) = if (worker) io.github.durkimat.phoneguard.companion.WorkerLink.lastCheck(this) else io.github.durkimat.phoneguard.Link.lastCheck(this)
         val last = if (at == 0L) "" else java.text.SimpleDateFormat(if (android.text.format.DateUtils.isToday(at)) "HH:mm" else "d MMM HH:mm", java.util.Locale.UK).format(java.util.Date(at)) +
             if (failed.isEmpty()) ", worked" else ", failed: " + io.github.durkimat.phoneguard.update.UpdateStatus.plainError(failed)
-        return AboutInfo(version, true, last, io.github.durkimat.phoneguard.AppInstaller.status(this)?.words.orEmpty(), checkingNow)
+        val busy = io.github.durkimat.phoneguard.AppInstaller.status(this)?.takeIf { it.phase != io.github.durkimat.phoneguard.update.Phase.DONE && it.phase != io.github.durkimat.phoneguard.update.Phase.FAILED }?.words
+            ?: io.github.durkimat.phoneguard.SystemUpdater.status(this)?.takeIf { it.state != "done" && it.state != "failed" }?.let { "A system update is being installed." }
+        return AboutInfo(version, true, last, busy.orEmpty(), checkingNow, sys)
     }
 
     /** Keeps About phone up to date while it is on screen. */

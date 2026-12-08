@@ -46,6 +46,8 @@ details.sec{background:var(--card);border:1px solid var(--line);border-radius:12
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:0 14px;align-items:start}
 .welcome{border-color:var(--ok)}
 @media(max-width:34rem){main{padding:12px}.tiles{grid-template-columns:repeat(2,1fr)}}
+table.soft{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}table.soft th,table.soft td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}table.soft td small{display:block}details.hist{margin-top:10px}
+@media(max-width:34rem){table.soft thead{display:none}table.soft,table.soft tbody,table.soft tr,table.soft td{display:block;width:auto}table.soft tr{padding:10px 0;border-bottom:1px solid var(--line)}table.soft td{border:0;padding:1px 0}table.soft td:first-child{font-weight:600}table.soft td[data-label="Newest"]::before{content:"New: "}table.soft td.none{display:none}table.soft td button{margin-top:6px}}
 </style></head>
 <body><main><h1>Phone Guard</h1><div id="app" aria-live="polite"></div></main>
 <script type="module" src="/app.js"></script></body></html>

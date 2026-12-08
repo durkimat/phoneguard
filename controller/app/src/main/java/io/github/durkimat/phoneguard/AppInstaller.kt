@@ -45,6 +45,7 @@ object AppInstaller {
     /** The finished jobs: [id, "done" or "failed", detail, time ms]; kept until HA has them. */
     @Synchronized
     private fun record(c: Context, id: String, status: String, detail: String) {
+        progress.remove(id)
         try {
             prefs(c).edit().putString("r_$id", status).apply()
             file(c).appendText(JSONArray().put(id).put(status).put(detail.take(120)).put(System.currentTimeMillis()).toString() + "\n")
@@ -57,6 +58,18 @@ object AppInstaller {
             if (!done) announce(c, "Update failed. See Settings, This phone, About phone")
         }
         report(c) // now, not at the next check-in: otherwise the parent's page goes on saying "waiting"
+    }
+
+    // ---- where each job has got to, for the parent's page: id -> [id, "waiting" | "downloading" | "installing", detail, percent or -1]
+    private val progress = ConcurrentHashMap<String, JSONArray>()
+
+    fun jobProgress(): JSONArray = JSONArray().also { all -> progress.values.take(10).forEach(all::put) }
+
+    /** Notes it; checks in only when the stage or the reason changes, not for each percent or point of battery. */
+    private fun working(c: Context, id: String, state: String, detail: String = "", percent: Int = -1) {
+        val was = progress.put(id, JSONArray().put(id).put(state).put(detail.take(120)).put(percent))
+        fun key(stage: String, why: String) = stage + why.replace(Regex("[0-9]+"), "#")
+        if (was == null || key(was.optString(1), was.optString(2)) != key(state, detail.take(120))) report(c)
     }
 
     // ---- the update of Phone Guard itself: where it has got to
@@ -140,6 +153,7 @@ object AppInstaller {
     fun processSoon(c: Context) {
         val app = c.applicationContext
         val jobs = Store.config(app)?.appCommands.orEmpty()
+        progress.keys.retainAll(jobs.map { it.id }.toSet()) // a job the parent has cancelled is not being worked on
         // an update that was waiting and is no longer asked for (the parent cancelled it) is not waiting any more
         status(app)?.let { s -> if ((s.phase == Phase.WAITING || s.phase == Phase.DOWNLOADING) && jobs.none { it.id == s.job } && !running.get()) save(app, null) }
         // a system update takes a long time and ends after a restart, so it runs on its own (SystemUpdater)
@@ -172,6 +186,7 @@ object AppInstaller {
             val wait = whyWait(c, cmd) ?: if (cmd.kind == "storeinstall") StoreInstall.whyWait(c) else null
             if (wait != null) {
                 Log.log(c, "app job ${cmd.id} waits: $wait")
+                working(c, cmd.id, "waiting", UpdateStatus.waitingWords(wait))
                 if (ownUpdate) moveTo(c, UpdateStatus(cmd.id, UpdateStatus.versionIn(cmd.name), Phase.WAITING, wait, at = System.currentTimeMillis()))
                 continue
             }
@@ -249,8 +264,10 @@ object AppInstaller {
             announce(c, "Updating Phone Guard...")
         }
         var shown = 0
-        val apk = download(c, cmd) { pct -> following?.let { if (pct >= shown + 5 || (pct == 100 && shown != 100)) { shown = pct; save(c, it.copy(percent = pct)) } } } ?: return
+        working(c, cmd.id, "downloading", percent = 0)
+        val apk = download(c, cmd) { pct -> if (pct >= shown + 5 || (pct == 100 && shown != 100)) { shown = pct; following?.let { save(c, it.copy(percent = pct)) }; working(c, cmd.id, "downloading", percent = pct) } } ?: return
         check(apk)?.let { record(c, cmd.id, "failed", it); apk.delete(); return }
+        working(c, cmd.id, "installing")
         try {
             val pi = c.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)

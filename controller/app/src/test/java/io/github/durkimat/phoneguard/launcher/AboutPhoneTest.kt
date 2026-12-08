@@ -17,9 +17,9 @@ class AboutPhoneTest {
     @Test fun itShowsTheVersionTheLastCheckAndTheUpdate() {
         val m = about(AboutInfo("0.5.1", true, "14:02, worked", "Waiting to get 0.5.2: needs Wi-Fi"))
         assertEquals("About phone", m.title); assertEquals("Phone Guard 0.5.1", m.pageHead)
-        assertEquals("Last check-in: 14:02, worked\n\nUpdate: Waiting to get 0.5.2: needs Wi-Fi", m.pageBody)
+        assertEquals("Last check-in: 14:02, worked\n\nWaiting to get 0.5.2: needs Wi-Fi", m.pageBody)
         assertEquals("Check now" to "Back", m.softKeys)
-        assertTrue(AboutInfo("0.5.1", true).body.endsWith("Update: none waiting"))
+        assertEquals("System: 8 Dec 2026\n\nLast check-in: not yet", AboutInfo("0.5.1", true, system = "8 Dec 2026").body) // nothing under way: no update line
     }
 
     @Test fun checkNowAsksOnceAndSaysItIsChecking() {

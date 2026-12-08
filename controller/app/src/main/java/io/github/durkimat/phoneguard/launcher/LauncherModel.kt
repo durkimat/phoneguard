@@ -155,10 +155,10 @@ const val SETTINGS_PKG = "pg:settings"
  * What About phone shows: the [version] running; whether this phone has a parent to check in with; when it [lastCheck]ed and how
  * that went; the latest [update] of Phone Guard in words ("" for none); and whether a check asked for here is under way.
  */
-data class AboutInfo(val version: String, val canCheck: Boolean, val lastCheck: String = "", val update: String = "", val checking: Boolean = false) {
-    val body: String get() = if (!canCheck) "This phone is not managed by a parent, so there is nothing to check in with." else
-        "Last check-in: " + (if (checking) "checking now..." else lastCheck.ifEmpty { "not yet" }) +
-            "\n\nUpdate: " + update.ifEmpty { if (checking) "..." else "none waiting" }
+/** [system] is the phone's system in words; [update] is only what is under way now (versions are shown from what runs, never from history). */
+data class AboutInfo(val version: String, val canCheck: Boolean, val lastCheck: String = "", val update: String = "", val checking: Boolean = false, val system: String = "") {
+    val body: String get() = (if (system.isEmpty()) "" else "System: $system\n\n") + if (!canCheck) "This phone is not managed by a parent, so there is nothing to check in with." else
+        "Last check-in: " + (if (checking) "checking now..." else lastCheck.ifEmpty { "not yet" }) + (if (update.isEmpty()) "" else "\n\n$update")
 }
 /** A button under the write screen's text box; [label] is what the left soft key says while it has the focus. */
 enum class WriteButton(val label: String) { MIC("Speak"), EMOJI("Emoji"), STICKER("Stickers") }

@@ -1,6 +1,6 @@
 // One phone's screen: what is happening now, the controls, the timetable, apps and modes, settings, Spotify, reports and phone management.
 // Every control calls one Worker endpoint and then redraws from the server's answer, so what is shown is always what the phone will be told.
-import { h, ago, hm, toMin, left, status, section, field, select, check, companionLine, phoneAppLine, locationWarning } from "/ui.js";
+import { h, ago, hm, toMin, left, status, section, field, select, check, companionLine, locationWarning } from "/ui.js";
 import { describe, metres } from "/location-text.js";
 import { locationCard } from "/location-card.js";
 import { face, squarePicture } from "/face.js";
@@ -35,6 +35,7 @@ const MODE_ROWS = [
 ];
 const closedSet = new Set();   // sections the parent closed stay closed after a redraw (everything else is open)
 let openTab = "today";
+let coreTimer = 0;   // the one timer that refreshes Core software while something is under way (see refreshCore)
 
 export async function phoneScreen(ctx, did) {
   const { api, back, app } = ctx;
@@ -292,29 +293,74 @@ export async function phoneScreen(ctx, did) {
   }
   const battery = sec("Battery and power saver", ...bat);
 
-  // ---- updates and removals ------------------------------------------------------------------------------------------------
-  const stUp = status(), U = v.update;
-  // the whole system (a new image, installed beside the old one): what runs, what is offered, and how an install is going
-  const SY = v.system_update, sysBusy = Boolean(SY?.queued || (SY?.status && !["done", "failed"].includes(SY.status.state)));
-  const sysDate = (b) => new Date(b * 1000).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
-  const sysWords = (t) => t.state === "downloading" ? `Downloading the system update: ${t.pct}%` : t.state === "waiting" ? `Waiting for ${t.detail || "Wi-Fi or power"}.`
-    : t.state === "installing" ? `Installing the system update: ${t.pct}%` : t.state === "restart" ? "Installed. It will restart when the phone is idle." : t.state === "done" ? "System update installed." : `System update failed${t.detail ? ": " + t.detail : "."}`;
-  const sysSec = SY ? [h("h3", {}, "System software"),
-    h("p", {}, `This phone runs the system from ${sysDate(SY.current.build)}, security level ${SY.current.securityPatch || "unknown"}.`),
-    SY.available ? h("p", {}, `A newer system is available: ${SY.available.label}, security level ${SY.available.securityPatch}.`) : h("p", { class: "mut" }, "No newer system is listed for this phone."),
-    SY.available && !sysBusy ? h("button", { disabled: !v.options?.updates_enabled, on: { click: () => { if (confirm(`The phone downloads about ${Math.round(SY.available.size / 1e6)} MB over Wi-Fi, installs in the background and restarts by itself when it is not being used. If the new system does not start, it goes back to the old one.`)) act("/system/update", {}, stUp, "System update queued for the phone.").then(redraw, () => {}); } } }, "Install system update") : null,
-    SY.queued && !SY.status ? h("p", { class: "mut" }, "Waiting for the phone (within a minute or so if it is in use, otherwise about 15 minutes).") : null,
-    SY.status ? h("p", SY.status.state === "failed" ? { class: "bad" } : {}, sysWords(SY.status)) : null] : [];
-  const jobs = h("div", {}, ...v.app_commands.map((c) => h("div", { class: "row" }, `${c.kind === "remove" ? "Remove" : "Update"} ${c.name}: ${c.progress ? `${c.progress} (as of ${ago(v.device.last_seen)})` : "waiting for the phone (within a minute or so if it is in use, otherwise about 15 minutes)"}`, h("button", { on: { click: () => act("/apps/command/cancel", { id: c.id }, stUp).then(redraw, () => {}) } }, "Cancel"))), ...v.app_log.map((e) => h("div", { class: e[3] === "done" ? "ok" : "bad" }, `${new Date(e[0]).toLocaleString()}: ${e[2]} ${e[1]}: ${e[3]}${e[4] ? " (" + e[4] + ")" : ""}`)));
-  const updates = sec("Updates and removals", h("label", { class: "fld chk" }, check(fam.updates_enabled, async (c) => { try { await api("/options", "POST", { updates_enabled: c }); redraw(); } catch (e) { stUp("bad", e.message); } }), h("span", {}, "Allow updating Phone Guard from here", h("small", {}, "Off until you switch it on, so nobody presses it by accident."))),
-    h("p", { class: "mut" }, companionLine(fam.companion?.version, fam.latest?.companion?.version, fam.latest?.checked ? ago(fam.latest.checked) : "")),
-    U ? h("p", {}, phoneAppLine(U.installed, U.version, U.available, fam.latest?.checked ? ago(fam.latest.checked) : "") + " ", U.available ? (U.ready ? h("button", { class: "pri", disabled: !U.enabled, on: { click: () => { if (confirm(`Update Phone Guard to ${U.version} on this phone?`)) act("/update", {}, stUp, "Update queued for the phone.").then(redraw, () => {}); } } }, "Update this phone") : "(no checksum published yet)") : null) : h("p", { class: "mut" }, "Looking for the newest release…"),
-    ...sysSec,
-    ...(v.image_apps?.length ? [h("h3", {}, "Apps that come with the phone's software"), ...v.image_apps.map((a) => h("div", { class: "row" }, `${a.name} ${a.installed}: ${a.available ? `${a.available} is available` : "no newer version listed"}`,
-      a.available ? h("button", { disabled: !a.enabled, on: { click: () => { if (confirm(`Update ${a.name} to ${a.available} on this phone?`)) act("/apps/update", { pkg: a.pkg }, stUp, "Update queued for the phone.").then(redraw, () => {}); } } }, "Update") : null))] : []),
-    jobs, stUp.el);
+  // ---- Core software: the phone's system, Phone Guard and the apps of the image, in one table (hub/software.js) -----------------
+  // Only this section is rebuilt when something changes (refreshCore), never the whole page, so nothing typed elsewhere is lost.
+  const SOFT_BUSY = new Set(["queued", "waiting", "downloading", "installing", "restart"]);
+  const NOTHING = /no update ready|no system update/;   // refused because nothing is listed for this phone: show the fresh state, not an error
+  const LOG_UPDATE = ["update", "appupdate", "sysupdate"];
+  const statusWords = (r) => r.state === "current" ? "Up to date" : r.state === "available" ? "Update available" : r.state === "queued" ? "Waiting for the phone"
+    : r.state === "waiting" ? (r.detail ? `Waiting: ${r.detail}` : "Waiting for the phone") : r.state === "downloading" ? `Downloading${r.pct >= 0 ? " " + r.pct + "%" : ""}`
+    : r.state === "installing" ? `Installing${r.pct >= 0 ? " " + r.pct + "%" : ""}` : r.state === "restart" ? "Installed. Restarts when the phone is idle" : `Failed: ${r.detail || "no reason was given"}`;
+  let coreEl = null, coreBusy = false, checkErr = "";
+  const coreSection = (v, fam) => {
+    const stUp = status(), S = v.software ?? { rows: [], phone_seen: null, checked: null }, rows = S.rows ?? [], on = Boolean(fam.updates_enabled), SY = v.system_update;
+    const plan = (r) => r.key === "system" ? { ask: `The phone downloads about ${Math.round((SY?.available?.size ?? 0) / 1e6)} MB over Wi-Fi, installs in the background and restarts by itself when it is not being used. If the new system does not start, it goes back to the old one.`, sub: "/system/update", body: {} }
+      : r.key === "app" ? { ask: `Update Phone Guard to ${r.newest} on this phone?`, sub: "/update", body: {} }
+        : { ask: `Update ${r.name} to ${r.newest} on this phone?`, sub: "/apps/update", body: { pkg: r.key } };
+    const queueOne = (r) => { const p = plan(r); if (confirm(p.ask)) act(p.sub, p.body, null).then(refreshCore, (e) => (NOTHING.test(e.message) ? refreshCore() : stUp("bad", e.message))); };
+    const cancel = (r) => act("/apps/command/cancel", { id: r.job }, null).then(refreshCore, (e) => stUp("bad", e.message));
+    const ready = rows.filter((r) => r.state === "available" && !r.job && !r.detail);
+    const updateAll = async () => {
+      let ask = `Update ${ready.map((r) => `${r.name} to ${r.newest}`).join(", ")} on this phone?`;
+      if (ready.some((r) => r.key === "system")) ask += " The system update downloads over Wi-Fi, installs in the background and restarts by itself when the phone is not being used.";
+      if (!confirm(ask)) return;
+      for (const r of ready) { const p = plan(r); try { await act(p.sub, p.body, null); } catch (e) { if (!NOTHING.test(e.message)) { stUp("bad", e.message); return; } } }
+      refreshCore();
+    };
+    const rowEl = (r) => {
+      const late = (r.state === "queued" || r.state === "waiting") && r.at && Date.now() - r.at > 30 * 60e3;
+      let action = null;
+      if (r.job && ["queued", "waiting", "current"].includes(r.state)) action = h("button", { on: { click: () => cancel(r) } }, "Cancel");
+      else if (!r.job && r.state === "available" && !r.detail) action = h("button", { class: "pri", disabled: !on, on: { click: () => queueOne(r) } }, "Update");
+      else if (!r.job && r.state === "failed") action = h("button", { class: "pri", disabled: !on, on: { click: () => queueOne(r) } }, "Try again");
+      return h("tr", {}, h("td", { "data-label": "Software" }, r.name), h("td", { "data-label": "On the phone" }, r.installed), h("td", { "data-label": "Newest", class: r.newest && r.state !== "current" ? "" : "none" }, r.newest && r.state !== "current" ? r.newest : "-"),
+        h("td", { "data-label": "Status", class: r.state === "failed" ? "bad" : "" }, statusWords(r),
+          late ? h("small", {}, ` (the phone was last heard from ${ago(S.phone_seen)})`) : null,
+          r.state === "available" && r.detail ? h("small", { class: "mut" }, r.detail) : null),
+        h("td", { "data-label": "" }, action));
+    };
+    const others = (v.app_commands ?? []).filter((c) => !LOG_UPDATE.includes(c.kind)), logs = (v.app_log ?? []).filter((e) => !LOG_UPDATE.includes(e[2])), hist = (v.app_log ?? []).filter((e) => LOG_UPDATE.includes(e[2]));
+    return sec("Core software",
+      h("label", { class: "fld chk" }, check(on, async (c) => { try { await api("/options", "POST", { updates_enabled: c }); refreshCore(); } catch (e) { stUp("bad", e.message); } }), h("span", {}, "Allow updates from here", h("small", {}, "Off until you switch it on, so nobody presses it by accident."))),
+      h("p", { class: "mut" }, companionLine(fam.companion?.version, fam.latest?.companion?.version, fam.latest?.checked ? ago(fam.latest.checked) : "")),
+      h("p", { class: "mut" }, `Phone last checked in ${ago(S.phone_seen)} · Newest versions checked ${ago(S.checked)} `, h("button", { on: { click: () => { checkErr = ""; api("/check-updates", "POST", {}).then(refreshCore, (e) => { checkErr = `Could not look for a newer release: ${e.message}`; refreshCore(); }); } } }, "Check now"), checkErr ? h("span", { class: "bad" }, " " + checkErr) : null),
+      rows.length ? h("table", { class: "soft" }, h("thead", {}, h("tr", {}, ["Software", "On the phone", "Newest", "Status", ""].map((t) => h("th", {}, t)))), h("tbody", {}, rows.map(rowEl)))
+        : h("p", { class: "mut" }, "This phone has not reported its software yet."),
+      ready.length >= 2 ? h("button", { class: "pri", disabled: !on, on: { click: updateAll } }, `Update all (${ready.length})`) : null,
+      h("p", { class: "mut" }, "Apps you install yourself are not managed here: update them on the phone in its app store."),
+      others.length || logs.length ? h("h3", {}, "Removals and installs") : null,
+      others.map((c) => h("div", { class: "row" }, `${c.kind === "remove" ? "Remove" : "Install"} ${c.name}: ${c.progress ? `${c.progress} (as of ${ago(v.device.last_seen)})` : "waiting for the phone (within a minute or so if it is in use, otherwise about 15 minutes)"}`, h("button", { on: { click: () => act("/apps/command/cancel", { id: c.id }, stUp).then(refreshCore, () => {}) } }, "Cancel"))),
+      logs.map((e) => h("div", { class: e[3] === "done" ? "ok" : "bad" }, `${new Date(e[0]).toLocaleString()}: ${e[2]} ${e[1]}: ${e[3]}${e[4] ? " (" + e[4] + ")" : ""}`)),
+      h("details", { class: "hist" }, h("summary", {}, "History"), hist.length ? hist.map((e) => h("div", { class: e[3] === "done" ? "ok" : "bad" }, `${new Date(e[0]).toLocaleString()}: ${e[1]}: ${e[3] === "done" ? "installed" : "failed"}${e[4] ? " (" + e[4] + ")" : ""}`)) : h("p", { class: "mut" }, "No updates yet.")),
+      stUp.el);
+  };
+  // the section is rebuilt in place from the phone's and the family's answers; it asks again every 20 seconds while something is under way
+  const again = () => { clearTimeout(coreTimer); coreTimer = setTimeout(refreshCore, 20000); };
+  const refreshCore = async () => {
+    clearTimeout(coreTimer); coreTimer = 0;
+    if (!coreEl?.isConnected) return;   // the section is not on screen any more (another tab, or the page was redrawn): stop
+    if (coreEl.contains(document.activeElement)) return again();   // the parent is using a control in it: look again later
+    try {
+      const [nv, nf] = await Promise.all([api(`/devices/${did}/view`), api("/options")]);
+      if (!coreEl.isConnected) return;
+      const el = coreSection(nv, nf); coreEl.replaceWith(el); coreEl = el; coreBusy = (nv.software?.rows ?? []).some((r) => SOFT_BUSY.has(r.state));
+    } catch { /* keep the old picture; the next look tries again */ }
+    if (coreBusy) again();
+  };
+  coreEl = coreSection(v, fam); coreBusy = (v.software?.rows ?? []).some((r) => SOFT_BUSY.has(r.state));
+  clearTimeout(coreTimer); coreTimer = 0; if (coreBusy) again();
   // the newest release is looked up without being asked: when this page is opened and the last look is over 10 minutes old
-  if (!fam.latest?.checked || Date.now() - fam.latest.checked > 10 * 60_000) api("/check-updates", "POST", {}).then(() => redraw()).catch((e) => stUp("mut", `Could not look for a newer release: ${e.message}`));
+  if (!fam.latest?.checked || Date.now() - fam.latest.checked > 10 * 60_000) api("/check-updates", "POST", {}).then(refreshCore, (e) => { checkErr = `Could not look for a newer release: ${e.message}`; refreshCore(); });
 
   // ---- managing the phone ------------------------------------------------------------------------------------------------
   const stM = status(), nm = h("input", { value: v.name, "aria-label": "Phone name" }), others = all.filter((x) => x.did !== did), copyFrom = { id: others[0]?.did, parts: { timetable: true, holiday: false, restrictions: false, mode_options: false, whatsapp: false } };
@@ -348,9 +394,9 @@ export async function phoneScreen(ctx, did) {
     h("div", { class: "row" }, face({ ...v.badge, initials: initials(v.name) }, 64), picker, v.badge?.pic ? h("button", { on: { click: () => setBadge({ pic: null }, "Initials will be shown.") } }, "Use initials") : null),
     h("div", { class: "row", role: "group", "aria-label": "Colour" }, COLOURS.map((c, i) => h("button", { class: `swatch${v.badge?.colour === c ? " on" : ""}`, style: `--c:${c}`, "aria-label": `Colour ${i + 1}`, "aria-pressed": String(v.badge?.colour === c), on: { click: () => setBadge({ colour: c }, "Colour saved.") } }))),
     stBadge.el);
-  const TABS = [["today", "Today", [whereCard, todoCard, right, histSec, usage, battery]], ["timetable", "Timetable", [timetable, modes, restr]], ["apps", "Apps", [apps, storeSec, updSec, nokia]], ["services", "Services", [whatsapp, spotify, emailSec, calSec, radioSec, weather]], ["phone", "The phone", [badgeSec, look, lockSec, updates, manage]]];
+  const TABS = [["today", "Today", [whereCard, todoCard, right, histSec, usage, battery]], ["timetable", "Timetable", [timetable, modes, restr]], ["apps", "Apps", [apps, storeSec, updSec, nokia]], ["services", "Services", [whatsapp, spotify, emailSec, calSec, radioSec, weather]], ["phone", "The phone", [badgeSec, look, lockSec, () => coreEl, manage]]];
   const body = h("div", { class: "cols" }), bar = h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) => h("button", { class: "tab", role: "tab", "data-tab": id, on: { click: () => tabShow(id) } }, label)));
-  tabShow = (id) => { if (!TABS.some((t) => t[0] === id)) id = "today"; openTab = id; for (const b of bar.children) { const on = b.dataset.tab === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); } body.replaceChildren(...TABS.find((t) => t[0] === id)[2].filter(Boolean)); };
+  tabShow = (id) => { if (!TABS.some((t) => t[0] === id)) id = "today"; openTab = id; for (const b of bar.children) { const on = b.dataset.tab === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); } body.replaceChildren(...TABS.find((t) => t[0] === id)[2].map((x) => (typeof x === "function" ? x() : x)).filter(Boolean)); if (id === "phone" && coreBusy) refreshCore(); };
   tabShow(openTab);
   app.replaceChildren(...(ctx.top ? [ctx.top] : []), header, bar, body);
 }

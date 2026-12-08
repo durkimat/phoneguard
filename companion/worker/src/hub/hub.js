@@ -8,6 +8,7 @@ import * as LT from "./location-tries.js";
 import { validPkg, isNewer } from "./store.js";
 import { IMAGE_APPS, imageAppsFor, imageUpdate } from "./image-apps.js";
 import { reportedSystem, systemAvailable, systemUpdateFor } from "./system-update.js";
+import { softwareView, cleanJobs } from "./software.js";
 
 // The one app store a parent can install from here. The address and checksum are pinned in this file: a caller can never choose them.
 /** Apps the phone fetches itself through the app store (Aurora): it opens the store page and presses Install. Needs a phone app that reports `storeInstall`. */
@@ -247,7 +248,7 @@ export function updateFor(rt, latest, options) {
   return { version: latest.version, notes: latest.notes ?? "", installed: have, available: Boolean(latest.url) && isNewer(latest.version, have), ready: Boolean(latest.sha256), enabled: Boolean(options?.updates_enabled) };
 }
 export function queueUpdate(ch, rt, latest, options, nowMs, override = null) {
-  if (!options?.updates_enabled) fail("updates are switched off (the switch is in the Updates and removals section)");
+  if (!options?.updates_enabled) fail("updates are switched off (the switch is in the Core software section)");
   if (override) return queueApp(ch, "update", OWN_PACKAGE, "Phone Guard " + (override.version ?? "test build"), nowMs, { url: override.url, sha256: override.sha256, size: override.size ?? 0 });
   const u = updateFor(rt, latest, options);
   if (!u || !u.available || !latest?.sha256) fail("there is no update ready for that phone");
@@ -256,7 +257,7 @@ export function queueUpdate(ch, rt, latest, options, nowMs, override = null) {
 
 /** Queues the newer version of one of the image's own apps (hub/image-apps.js): only what the release lists, never an address sent by the page. */
 export function queueImageUpdate(ch, rt, latest, options, pkg, nowMs, newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 12)) {
-  if (!options?.updates_enabled) fail("updates are switched off (the switch is in the Updates and removals section)");
+  if (!options?.updates_enabled) fail("updates are switched off (the switch is in the Core software section)");
   const e = imageUpdate(rt, latest, pkg);
   if (!e) fail("there is no update ready for that app on this phone");
   const cmds = (ch.commands ??= []);
@@ -267,7 +268,7 @@ export function queueImageUpdate(ch, rt, latest, options, pkg, nowMs, newId = ()
 
 /** Queues the whole system update for this phone (hub/system-update.js): only the one the release lists, for the same device and vendor. */
 export function queueSystemUpdate(ch, rt, latest, options, nowMs, newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 12)) {
-  if (!options?.updates_enabled) fail("updates are switched off (the switch is in the Updates and removals section)");
+  if (!options?.updates_enabled) fail("updates are switched off (the switch is in the Core software section)");
   const a = systemAvailable(rt?.state, latest); if (!a) fail("there is no system update for this phone");
   const cmds = (ch.commands ??= []);
   if (cmds.some((c) => c.kind === "sysupdate")) fail("the system update is already waiting for the phone");
@@ -340,6 +341,7 @@ export function mergeSync(ch, rt, payload, nowMs) {
   rt.last_seen = nowMs;
   rt.state = payload.state && typeof payload.state === "object" ? payload.state : {};
   const sys = reportedSystem(rt.state); if (sys) rt.state.system = sys; else delete rt.state.system;   // only the cleaned system report is kept
+  rt.state.jobs = cleanJobs(rt.state.jobs);   // what the phone says about the commands it is working on (app 0.16 and later; older phones send none)
   rt.apps = Array.isArray(payload.apps) ? payload.apps.filter((a) => a && typeof a.pkg === "string").map((a) => ({ pkg: a.pkg, label: String(a.label ?? a.pkg).slice(0, 80), hidden: Boolean(a.hidden) })) : [];
   if (typeof payload.cfgh === "string") rt.cfgh = payload.cfgh;
   mergeUsage(rt, payload.usage);
@@ -396,6 +398,7 @@ export function view(ch, rt, options, latest, nowMs) {
     usage: rt.usage ?? {}, labels: rt.labels ?? {},
     app_commands: (ch.commands ?? []).map((c) => ({ id: c.id, kind: c.kind, pkg: c.pkg, name: c.name, progress: updateProgress(c, rt.state) })), app_log: [...(ch.app_log ?? [])].reverse().slice(0, 8),
     update: updateFor(rt, latest, options), image_apps: imageAppsFor(rt, latest, options), system_update: systemUpdateFor(rt, latest, ch.commands ?? []),
+    software: softwareView(rt, latest, ch.commands ?? [], ch.app_log ?? [], options),
     power: PW.summarize(rt.power ?? [], nowMs), reaped: PW.summarizeReaped(rt.reaped ?? [], nowMs), radios: RD.summarize(rt.radios ?? [], rt.last_seen, nowMs),
     lock: { sent: ch.lock ?? null, phone: rt.state?.lock ?? null },
     store: { name: STORE_APPS["com.aurora.store"].name, version: STORE_APPS["com.aurora.store"].version, installed: rt.apps.some((a) => a.pkg === "com.aurora.store"), waiting: (ch.commands ?? []).some((c) => c.kind === "install" && c.pkg === "com.aurora.store"), auto: options?.app_store_auto !== false },
