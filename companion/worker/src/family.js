@@ -216,7 +216,7 @@ export class Family extends DurableObject {
         const ps = phoneStatus(h.rt.state), sys = reportedSystem(h.rt.state), rows = softwareView(h.rt, this.latest(), h.ch.commands ?? [], h.ch.app_log ?? [], this.options()).rows;
         const waiting = (key) => { const x = rows.find((y) => y.key === key); return x ? !["current", "restart"].includes(x.state) : null; };
         return {
-          id: r.did, name: String(h.ch.name || r.model || "Phone"), model: String(r.model ?? ""), app: r.app || null, last_seen: r.last_seen ?? null,
+          id: r.did, name: String(h.ch.name || r.model || "Phone"), model: String(r.model ?? ""), app: String(readState(r.state).version || r.app || "") || null, last_seen: r.last_seen ?? null,
           battery: Number.isInteger(battery) ? battery : null,
           charging: ps.charging, plug: ps.plug, network: ps.net, next_alarm: ps.alarm, ringer: ps.ringer,
           screen_time_today_min: H.screenToday(h.rt.usage, h.ch.tz, now),
