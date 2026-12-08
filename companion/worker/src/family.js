@@ -160,6 +160,20 @@ export class Family extends DurableObject {
       const res = await this.fetch(new Request(`https://family/devices/${did}/override`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: body.mode }) }));
       return res.ok ? json({ ok: true }) : res;
     }
+    // Track now: {"minutes": 1..60} starts it (nothing to do if one is already under way), {"minutes": 0} stops it. The same as the parent page's button.
+    const tm = route.match(/^\/phones\/([a-z0-9]+)\/track$/);
+    if (tm && m === "POST") {
+      if (key.scope !== "control") return json({ error: "this key can only read; a key that can change things is needed" }, 403);
+      const did = tm[1];
+      if (!this.sql.exec("SELECT did FROM devices WHERE did=?", did).toArray()[0]) return json({ error: "unknown phone" }, 404);
+      let body = null; try { body = JSON.parse(await req.text()); } catch { /* refused below */ }
+      const mins = body?.minutes;
+      if (!Number.isInteger(mins) || mins < 0 || mins > 60) return json({ error: 'send {"minutes": 1 to 60} to start tracking, or {"minutes": 0} to stop' }, 400);
+      const under = ["waiting", "tracking"].includes(FW.status(this.follow(did), now).state);
+      if ((mins === 0) !== under) return json({ ok: true });   // nothing to stop, or already running
+      const res = await this.fetch(new Request(`https://family/devices/${did}/${mins ? "follow" : "follow/stop"}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(mins ? { minutes: mins } : {}) }));
+      return res.ok ? json({ ok: true }) : res;
+    }
     return json({ error: "not found" }, 404);
   }
   /** At most HA_MAX_REQUESTS for a key in any HA_WINDOW_MS. A refused request is not counted, so waiting clears it. */
@@ -177,7 +191,8 @@ export class Family extends DurableObject {
       phones: rows.map((r) => {
         const h = this.load(r.did) ?? { ch: S.defaultChild(r.model || "Phone"), rt: H.newRuntime() };
         const cfg = S.buildConfig(h.ch, now, this.options()), boost = H.activeBoost(h.rt, now), mode = S.resolveMode(cfg, boost, now);
-        const battery = readState(r.state).battery, fix = h.rt.fix;
+        const run = this.follow(r.did); FW.overlay(h.rt, run);   // positions found while tracking count too (this copy is not saved)
+        const battery = readState(r.state).battery, fix = h.rt.fix, track = FW.status(run, now);
         return {
           id: r.did, name: String(h.ch.name || r.model || "Phone"), model: String(r.model ?? ""), app: r.app || null, last_seen: r.last_seen ?? null,
           battery: Number.isInteger(battery) ? battery : null,
@@ -185,6 +200,7 @@ export class Family extends DurableObject {
           modes: Object.entries(cfg.modes).map(([id, x]) => ({ id, name: String(x.name ?? id) })),
           override: cfg.override ?? null,
           boost: boost ? { mode: boost.mode, until: boost.until } : null,
+          tracking: ["waiting", "tracking", "stopping"].includes(track.state) ? { state: track.state, until: track.until ?? null } : null,
           location: Array.isArray(fix) ? { lat: fix[1], lon: fix[2], accuracy: Number.isFinite(fix[3]) ? Math.round(fix[3]) : null, at: fix[0] } : null,
         };
       }),

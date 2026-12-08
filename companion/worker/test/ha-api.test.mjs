@@ -110,7 +110,7 @@ assert.equal(state.status, 200, state.text);
 assert.deepEqual(Object.keys(state.body).sort(), ["companion", "phones", "version"]); assert.equal(state.body.version, 1); assert.equal(state.body.companion, COMPANION_VERSION);
 assert.equal(state.headers.get("access-control-allow-origin"), null); ok("state answers version 1 with the companion version, and no CORS header");
 const p = state.body.phones.find((x) => x.id === did); assert.ok(p, "our phone is listed");
-assert.deepEqual(Object.keys(p).sort(), ["app", "battery", "boost", "id", "last_seen", "location", "mode", "mode_name", "model", "modes", "name", "override"]);
+assert.deepEqual(Object.keys(p).sort(), ["app", "battery", "boost", "id", "last_seen", "location", "mode", "mode_name", "model", "modes", "name", "override", "tracking"]);
 assert.equal(p.battery, 83); assert.equal(p.app, "0.19.0"); assert.equal(p.model, "HA Test Phone"); assert.equal(p.name, "HA Test Phone"); assert.equal(typeof p.last_seen, "number");
 assert.equal(p.override, null); assert.equal(p.boost, null);
 assert.deepEqual(p.location, { lat: 51.5072, lon: -0.1276, accuracy: 12, at: FIX_AT }); ok("a phone shows its name, model, app, battery, last check-in and last place");
@@ -194,6 +194,18 @@ expectErr(await asKey(temp.key, "POST", `/api/ha/v1/phones/${did}/mode`, { mode:
 expectErr(await asParent("POST", "/api/tokens/remove", { id: temp.id }), 404, "removing a key twice");
 ok("a removed key stops working at once, and removing it again says so");
 assert.equal((await asKey(control.key, "GET", "/api/ha/v1/state")).status, 200); ok("the other keys still work");
+
+// Track now
+const trackPath = `/api/ha/v1/phones/${did}/track`, phoneNow = async () => (await asKey(control.key, "GET", "/api/ha/v1/state")).body.phones.find((x) => x.id === did);
+expectErr(await asKey(reader.key, "POST", trackPath, { minutes: 5 }), 403, "tracking with a read-only key");
+for (const bad of [{}, { minutes: -1 }, { minutes: 61 }, { minutes: "5" }, { minutes: 2.5 }]) expectErr(await asKey(control.key, "POST", trackPath, bad), 400, `tracking with ${JSON.stringify(bad)}`);
+assert.equal((await phoneNow()).tracking, null); ok("a read-only key and bad minutes start nothing");
+assert.equal((await asKey(control.key, "POST", trackPath, { minutes: 0 })).status, 200); ok("stopping when nothing runs is not an error");
+assert.equal((await asKey(control.key, "POST", trackPath, { minutes: 5 })).status, 200);
+assert.equal((await phoneNow()).tracking.state, "waiting"); ok("a control key asks for tracking; it waits for the phone");
+assert.equal((await asKey(control.key, "POST", trackPath, { minutes: 5 })).status, 200); ok("asking again while one is under way is not an error");
+assert.equal((await asKey(control.key, "POST", trackPath, { minutes: 0 })).status, 200); assert.equal((await phoneNow()).tracking, null); ok("and stops it");
+expectErr(await asKey(control.key, "POST", "/api/ha/v1/phones/dnotaphone0/track", { minutes: 5 }), 404, "tracking a phone that does not exist");
 
 // tidy: remove the keys this test made
 for (const id of made) await asParent("POST", "/api/tokens/remove", { id });

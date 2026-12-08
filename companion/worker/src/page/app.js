@@ -230,7 +230,7 @@ function homeAssistantCard() {
   const list = h("div", {}, h("p", { class: "mut" }, "Loading..."));
   const made = h("div", {}), msg = h("p", { class: "bad" });
   const name = h("input", { value: "Home Assistant", maxlength: "40", "aria-label": "Name of the key" });
-  const scope = select([["control", "Read and switch modes"], ["read", "Read only"]], "control", () => {}, { "aria-label": "What the key may do" });
+  const scope = select([["control", "Read, switch modes and track"], ["read", "Read only"]], "control", () => {}, { "aria-label": "What the key may do" });
   const fail = (e) => { msg.textContent = e.message; };
   async function draw() {
     msg.textContent = "";
