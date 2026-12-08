@@ -1,17 +1,32 @@
-// Parent page: confirm new phones, see phones, edit the weekly timetable. All text from the server is set with textContent (phone names are untrusted).
+// Parent page: three sections (Family, Devices, Settings) under one bar. Family: one map, a tile per phone, and what needs a decision.
+// Devices: a phone chosen from the chips, its screen below. Settings: sign-in, the switches that apply to all phones, and the companion's version.
+// All text from the server is set with textContent (phone names are untrusted).
 import { qrSvg } from "/qr.js";
 import { enrolPayload } from "/enrol.js";
 import { exchangeCode, storeRefreshToken } from "/spotify.js";
-import { h, ago, cmpVer, section, locationWarning } from "/ui.js";
+import { h, ago, cmpVer, section, locationWarning, status, check, select, companionLine } from "/ui.js";
 import { supported, signInWithPasskey, addPasskey, addWithInvite } from "/passkey.js";
-import { phoneScreen } from "/phone.js";
+import { phoneScreen, jumpPhone } from "/phone.js";
 import { familyView } from "/family.js";
 import { trackScreen } from "/track-view.js";
+import { needsYou } from "/needs-model.js";
+import { face } from "/face.js";
+import { initials } from "/family-model.js";
 
 const $app = document.getElementById("app");
+const SECTIONS = [["family", "Family", "⌂"], ["devices", "Devices", "▯"], ["settings", "Settings", "⚙"]];
+const HASH = /#(family|devices|settings)(?:\/([a-z0-9]+))?$/;
 
-let key = null, deepSpotify = null, onHome = false, welcome = false, invite = null;   // the quiet refresh below only runs on the home view
-try { const m = /[#&]k=([\w-]+)/.exec(location.hash); deepSpotify = /[#&]spotify=(\w+)/.exec(location.hash)?.[1] ?? null; if (/[#&]welcome=1/.test(location.hash)) { welcome = true; localStorage.removeItem("pgWelcomeDone"); } if (m) { localStorage.setItem("pgKey", m[1]); history.replaceState(null, "", location.pathname); } const iv = /[#&]add=([\w-]+)/.exec(location.hash); if (iv) { invite = iv[1]; history.replaceState(null, "", location.pathname); } key = localStorage.getItem("pgKey"); } catch { /* private mode */ }
+let key = null, deepSpotify = null, welcome = false, invite = null, section_ = "family", devDid = null;
+let onHome = false;   // the family section is showing: the poll below brings it up to date
+try {
+  const hsh = location.hash, m = /[#&]k=([\w-]+)/.exec(hsh); deepSpotify = /[#&]spotify=(\w+)/.exec(hsh)?.[1] ?? null;
+  if (/[#&]welcome=1/.test(hsh)) { welcome = true; localStorage.removeItem("pgWelcomeDone"); }
+  const at = HASH.exec(hsh); if (at) { section_ = at[1]; devDid = at[2] ?? null; }
+  if (m) { localStorage.setItem("pgKey", m[1]); history.replaceState(null, "", location.pathname); }
+  const iv = /[#&]add=([\w-]+)/.exec(hsh); if (iv) { invite = iv[1]; history.replaceState(null, "", location.pathname); }
+  key = localStorage.getItem("pgKey");
+} catch { /* private mode */ }
 
 async function api(path, method = "GET", body) {
   const r = await fetch("/api" + path, { method, headers: { authorization: "Bearer " + key, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
@@ -21,41 +36,95 @@ async function api(path, method = "GET", body) {
   return j;
 }
 
+// Going to a section (or a phone) is a history step, so browser back returns to the section before. A redraw that finishes late does nothing.
+function go(sec, did, to = null) {
+  const before = section_; section_ = sec; if (did !== undefined) devDid = did;
+  if (to?.tab) jumpPhone(to.tab, to.focus);
+  const hash = "#" + sec + (sec === "devices" && devDid ? "/" + devDid : "");
+  if (location.hash !== hash) { try { history.pushState({ pg: 1, sec, did: devDid }, "", location.pathname + hash); } catch { /* private mode */ } }
+  if (sec !== before) window.scrollTo(0, 0);
+  render();
+}
+addEventListener("popstate", (e) => {
+  const at = HASH.exec(location.hash); if (!e.state?.pg && location.hash && !at) return;   // another hash (an add-a-device link) is handled by hashchange; the first page is Family
+  if (e.state?.pg) { section_ = e.state.sec; devDid = e.state.did ?? null; } else { section_ = at?.[1] ?? "family"; devDid = at?.[2] ?? null; }
+  render();
+});
 
-// The family page, while it is showing: brought up to date in place, so the map stays as the parent left it.
-let family = null, familyWaiting = "";
+// The family section while it is showing: brought up to date in place, so the map stays as the parent left it.
+let family = null, familyWaiting = "", needsEl = null, homeLooked = 0, lookedAt = 0, seq = 0;
 const alertsFor = (list) => Object.fromEntries(list.filter((d) => d.location_alert).map((d) => [d.did, "Location is not arriving. " + locationWarning(d.location_alert, d.state?.version)]));
 const waitingKey = (list) => list.map((p) => p.id).join(",");
+const newerCompanion = (fam) => { const c = fam?.latest?.companion, mine = fam?.companion?.version; return c?.version && mine && cmpVer(c.version, mine) > 0 ? { version: c.version, mine, url: String(fam.latest.html_url ?? "") } : null; };
+const viewsOf = async (phones) => Object.fromEntries(await Promise.all(phones.map(async (d) => [d.did, await api(`/devices/${d.did}/view`).catch(() => null)])));
 
 async function render() {
-  onHome = true; family = null;
+  const my = ++seq; onHome = section_ === "family"; family = null; needsEl = null;
   $app.replaceChildren();
   if (invite) return $app.append(addDeviceView());
   if (!key) return $app.append(signIn());
   try {
     const [waiting, phones, fam] = await Promise.all([api("/pairings"), api("/devices"), api("/options")]);
-    if (!onHome) return;
-    if (deepSpotify) { const d = phones.find((x) => x.did === deepSpotify); deepSpotify = null; if (d) return open(d.did); }
-    familyWaiting = waitingKey(waiting);
-    const adding = waitingView(waiting), extras = h("div", {}, passkeyPrompt(), accountSection());
-    if (!phones.length) return $app.replaceChildren(welcomeCard(), updateNotice(fam), adding, extras);
-    family = familyView({ open: (did) => open(did), api, changed: () => refreshHome() });
-    // a phone waiting to be approved goes first; otherwise adding one is below the family
-    $app.replaceChildren(welcomeCard(), updateNotice(fam), ...(waiting.length ? [adding, family.el] : [family.el, adding]), extras);
-    family.update(phones, alertsFor(phones));
+    if (my !== seq) return;
+    if (deepSpotify) { const d = phones.find((x) => x.did === deepSpotify); deepSpotify = null; if (d) { section_ = "devices"; devDid = d.did; } }
+    onHome = section_ === "family"; familyWaiting = waitingKey(waiting);
+    const views = onHome ? await viewsOf(phones) : {};
+    if (my !== seq) return;
+    const body = section_ === "devices" ? devicesPage(phones, fam) : section_ === "settings" ? settingsPage(fam) : familyPage(phones, waiting, fam, views);
+    $app.replaceChildren(navBar(), ...body);
+    if (onHome) lookAtCompanion(fam);
   } catch (e) { $app.append(h("p", { class: "bad" }, e.message)); }
 }
 
-let homeLooked = 0;
+function navBar() {
+  return h("nav", { class: "tabbar", "aria-label": "Sections" }, SECTIONS.map(([id, label, icon]) => h("button", { class: `navb${section_ === id ? " on" : ""}`, "aria-current": section_ === id ? "page" : null, on: { click: () => go(id) } },
+    h("span", { class: "ico", "aria-hidden": "true" }, icon), h("span", {}, label))));
+}
+
+function familyPage(phones, waiting, fam, views) {
+  const parts = [welcomeCard()];
+  if (phones.length) { family = familyView({ open: (did) => go("devices", did), api, changed: () => refreshHome() }); parts.push(family.el); family.update(phones, alertsFor(phones)); }
+  else parts.push(h("p", { class: "mut" }, "No phones yet. Use Devices to add one."));
+  needsEl = h("div", {}, needsItems(needsYou({ pairings: waiting, phones, views, companion: newerCompanion(fam) })));
+  parts.push(needsEl);
+  return parts;
+}
+
 async function refreshHome() {
   if (!family?.el.isConnected) return render();
   homeLooked = Date.now();
   try {
-    const [waiting, phones] = await Promise.all([api("/pairings"), api("/devices")]);
+    const [waiting, phones, fam] = await Promise.all([api("/pairings"), api("/devices"), api("/options")]);
     if (!onHome || !family?.el.isConnected) return;
     if (waitingKey(waiting) !== familyWaiting || !phones.length) return render();
     family.update(phones, alertsFor(phones));
+    // the list is not redrawn while the parent is typing in it (a pairing code)
+    if (needsEl && !needsEl.contains(document.activeElement)) needsEl.replaceChildren(...needsItems(needsYou({ pairings: waiting, phones, views: await viewsOf(phones), companion: newerCompanion(fam) })));
   } catch { /* the next look may work */ }
+}
+
+// The newest companion release is asked for when the family page is opened and the last look is over 10 minutes old.
+function lookAtCompanion(fam) {
+  if (fam.latest?.checked && Date.now() - fam.latest.checked <= 10 * 60_000) return;
+  if (Date.now() - lookedAt < 10 * 60_000) return;
+  lookedAt = Date.now(); api("/check-updates", "POST", {}).then(() => { if (onHome) refreshHome(); }).catch(() => {});
+}
+
+// "Needs you": the items the Family page lists (empty means the list is hidden).
+function needsItems(items) {
+  if (!items.length) return [];
+  return [h("h2", {}, "Needs you"), ...items.map((it) => it.kind === "pairing" ? pairingCard(it) : it.kind === "companion" ? companionCard(it) : needRow(it))];
+}
+function needRow(it) {
+  const go_ = () => go("devices", it.did, { tab: it.tab, focus: it.focus });
+  const [title, sub] = it.kind === "apps" ? [`${it.name}: ${it.labels.length === 1 ? "new app" : `${it.labels.length} new apps`} waiting`, `${it.labels.join(", ")}. Decide whether it may run.`]
+    : [`${it.name}: software updates available`, `${it.names.join(", ")}. Update them from Core software.`];
+  return h("div", { class: "card needrow", role: "button", tabindex: "0", on: { click: go_, keydown: (e) => { if (e.key === "Enter") go_(); } } },
+    h("div", { class: "pbody" }, h("strong", {}, title), h("div", { class: "mut" }, sub)), h("span", { class: "chev", "aria-hidden": "true" }, "›"));
+}
+function companionCard(it) {
+  const more = it.url.startsWith("https://github.com/") ? h("a", { href: it.url, target: "_blank", rel: "noopener" }, "What is new") : null;
+  return h("div", { class: "card" }, h("strong", {}, `A newer companion is available: ${it.version} (this one is ${it.mine})`), h("p", { class: "mut" }, "Nothing is lost when you update. On the computer you set this up with, run the setup tool and choose ", h("strong", {}, "Update my companion"), ". It takes about a minute. ", more));
 }
 
 // Shown once after the wizard: the move from setting up to looking after the phone.
@@ -65,18 +134,6 @@ function welcomeCard() {
   const box = h("div", { class: "card welcome" }, h("strong", {}, "Setup finished"), h("p", {}, "Your family's companion is set up and the phone is connected. From now on this is your control page."),
     h("p", { class: "mut" }, "This is your family page: each phone on a map, with how it is doing beside it. Open a phone to see more and change its settings; anything you skipped in the wizard is there under Still to set up. Bookmark this page, and keep the link private."),
     h("button", { class: "pri", on: { click: () => { welcome = false; try { localStorage.setItem("pgWelcomeDone", "1"); } catch { /* private mode */ } box.remove(); } } }, "Got it"));
-  return box;
-}
-
-// "A newer companion is available": compares this Worker's version with the newest GitHub release (looked at again when the page is opened and the last look is over 10 minutes old).
-function updateNotice(fam) {
-  const box = h("div", {}), show = (f) => {
-    const c = f?.latest?.companion, mine = f?.companion?.version; if (!c || !mine || cmpVer(c.version, mine) <= 0) return box.replaceChildren();
-    const more = String(f.latest.html_url ?? "").startsWith("https://github.com/") ? h("a", { href: f.latest.html_url, target: "_blank", rel: "noopener" }, "What is new") : null;
-    box.replaceChildren(h("div", { class: "card" }, h("strong", {}, `A newer companion is available: ${c.version} (this one is ${mine})`), h("p", { class: "mut" }, "Nothing is lost when you update. On the computer you set this up with, run the setup tool and choose ", h("strong", {}, "Update my companion"), ". It takes about a minute. ", more)));
-  };
-  show(fam);
-  if (!fam.latest?.checked || Date.now() - fam.latest.checked > 10 * 60_000) api("/check-updates", "POST", {}).then(() => api("/options")).then(show).catch(() => {});
   return box;
 }
 
@@ -95,24 +152,16 @@ function addDeviceView() {
     h("div", { class: "row" }, h("button", { class: "pri", on: { click: async () => { msg.textContent = ""; try { key = await addWithInvite(invite); try { localStorage.setItem("pgKey", key); } catch { /* private mode */ } invite = null; render(); } catch (e) { msg.textContent = e.message; } } } }, "Add this device")), msg);
 }
 
-// Offered once on a browser that signed in with the long key and has no passkey yet.
-function passkeyPrompt() {
-  let have = false, hide = false; try { have = localStorage.getItem("pgPasskey") === "1"; hide = localStorage.getItem("pgPasskeyHide") === "1"; } catch { /* private mode */ }
-  if (!supported() || have || hide) return h("div", {});
-  const msg = h("p", { class: "bad" }), box = h("div", { class: "card" }, h("strong", {}, "Sign in with your fingerprint or face"), h("p", { class: "mut" }, "Set up a passkey on this device so you do not need the long parent key here. The parent key keeps working as a way back in."),
-    h("div", { class: "row" }, h("button", { class: "pri", on: { click: async () => { try { await addPasskey(api); box.replaceChildren(h("strong", {}, "Passkey added."), h("p", { class: "mut" }, "Next time, press Sign in with a passkey.")); } catch (e) { msg.textContent = e.message; } } } }, "Set up a passkey"),
-      h("button", { on: { click: () => { try { localStorage.setItem("pgPasskeyHide", "1"); } catch { /* private mode */ } box.remove(); } } }, "Not now")), msg);
-  return box;
-}
+// Offered once on a browser that signed in with the long key and has no passkey yet (shown under Settings).
 
 async function signOut() {
   if (key?.startsWith("s.")) { try { await api("/session/signout", "POST", {}); } catch { /* already signed out */ } }
   try { localStorage.removeItem("pgKey"); } catch { /* private mode */ } key = null; render();
 }
 
-// Under "The phone": passkeys, other signed-in browsers and the add-a-device link.
-function accountSection() {
-  const body = h("div", {}, h("p", { class: "mut" }, "Loading...")), sec = section("Account: sign-in and passkeys", false, body), msg = h("p", { class: "bad" });
+// Passkeys, other signed-in browsers and the add-a-device link (the Signing in part of Settings).
+function accountSection(title, open) {
+  const body = h("div", {}, h("p", { class: "mut" }, "Loading...")), sec = section(title, open, body), msg = h("p", { class: "bad" });
   const when = (t) => (t ? ago(t) : "never"), fail = (e) => { msg.textContent = e.message; };
   async function draw(invited) {
     const d = await api("/passkeys");
@@ -126,32 +175,67 @@ function accountSection() {
         h("button", { on: { click: async () => { if (!confirm("Sign out of every browser that used a passkey? Your parent key and the link still work.")) return; try { await api("/session/signout-all", "POST", {}); draw(); } catch (e) { fail(e); } } } }, "Sign out everywhere")), msg].filter(Boolean));
   }
   sec.addEventListener("toggle", () => { if (sec.open) draw().catch(fail); });
+  if (open) draw().catch(fail);
   return sec;
 }
 
-async function addPhone() {
+// The Devices section: a chip per phone (and Add), then the chosen phone's screen.
+function devicesPage(phones, fam) {
+  const addSlot = h("div", { id: "add" }), add = () => addPhone(addSlot).catch((e) => alert(e.message));
+  if (phones.length && !phones.some((p) => p.did === devDid)) devDid = phones[0].did;
+  const chips = h("div", { class: "chips", role: "group", "aria-label": "Phones" }, phones.map((p) => h("button", { class: `chip${p.did === devDid ? " on" : ""}`, "aria-pressed": String(p.did === devDid), on: { click: () => go("devices", p.did) } }, face({ ...p.badge, initials: initials(p.name || p.model) }, 22), p.name || p.model || "Phone")),
+    h("button", { class: "chip", on: { click: add } }, "+ Add"));
+  const out = [chips, addSlot];
+  if (!phones.length) out.push(h("div", { class: "card" }, h("strong", {}, "No phones yet"), h("p", { class: "mut" }, "On the child's phone open Phone Guard and scan the code shown here, or type the address and code. The phone then waits under Needs you on the Family page to be approved."),
+    h("div", { class: "row" }, h("button", { class: "pri", on: { click: add } }, "Add a phone"), h("a", { href: "/guide" }, "How this works and how to set things up"))));
+  else {
+    const screen = h("div", { class: "phonescreen" });
+    out.push(screen);
+    phoneScreen({ api, back: () => go("devices"), app: screen, go, track: (id, name, tz, slot) => trackScreen({ api, app: slot, back: () => go("devices", id) }, id, name, tz) }, devDid)
+      .catch((e) => screen.replaceChildren(h("p", { class: "bad" }, e.message)));
+  }
+  return out;
+}
+
+// The Settings section: the switches that apply to every phone, the sign-in, and the companion's version.
+function settingsPage(fam) {
+  const st = status(), save = (patch, ok = "Saved.") => api("/options", "POST", patch).then(() => st("ok", ok), (e) => st("bad", e.message));
+  const sw = (label, sub, on, patch) => h("label", { class: "fld chk" }, check(on, (c) => save(patch(c))), h("span", {}, label, sub ? h("small", {}, sub) : null));
+  const hist = select([[0, "Off"], [1, "1 day"], [3, "3 days"], [7, "7 days"], [14, "14 days"]], fam.history_days ?? 7, (x) => save({ history_days: Number(x) }, Number(x) ? `Keeping ${x} days.` : "History off and cleared."));
+  const about = h("p", { class: "mut" }, companionLine(fam.companion?.version, fam.latest?.companion?.version, fam.latest?.checked ? ago(fam.latest.checked) : ""));
+  return [
+    accountSection("Signing in", true),
+    h("h2", {}, "For all phones"),
+    h("div", { class: "card" },
+      sw("Allow updates from here", "Off until you switch it on, so nobody presses it by accident. Core software on each phone uses this.", fam.updates_enabled, (c) => ({ updates_enabled: c })),
+      sw("Put the app store on new phones", "Aurora Store, from Google Play, with no Google account.", fam.app_store_auto !== false, (c) => ({ app_store_auto: c })),
+      sw("Put Spotify on phones once connected", "The Spotify app is put on the phone by itself once Spotify is signed in.", fam.spotify_app_auto !== false, (c) => ({ spotify_app_auto: c })),
+      h("label", { class: "fld" }, h("span", {}, "Keep location history", h("small", {}, "Positions are kept in your own companion for this many days, then deleted.")), hist),
+      st.el),
+    h("h2", {}, "About"),
+    h("div", { class: "card" }, about,
+      h("div", { class: "row" }, h("button", { on: { click: () => api("/check-updates", "POST", {}).then(render, () => {}) } }, "Check for a newer release"), h("a", { href: "/guide" }, "Guide and help"))),
+  ];
+}
+
+// Add a phone: the one-time code and address, shown in the slot the page gives.
+async function addPhone(slot) {
   const e = await api("/enrol/new", "POST"), p = await enrolPayload({ host: location.host, token: e.token, serverKey: e.serverKey });
-  let slot = document.getElementById("add"); if (!slot) { slot = h("div", { id: "add" }); $app.prepend(slot); }
   slot.replaceChildren(h("div", { class: "card" }, h("strong", {}, "Add a phone"), h("p", { class: "mut" }, "On the child's phone open Phone Guard and scan this, or type the address and code. It works for about 10 minutes."),
     h("div", { class: "qr", html: qrSvg(p.qr) }), h("p", { class: "mut" }, "Address"), h("div", { class: "big" }, p.address), h("p", { class: "mut" }, "Code"), h("div", { class: "big" }, p.code)));
 }
 
-function waitingView(list) {
-  const add = h("div", { id: "add" }, h("p", {}, h("a", { href: "/guide" }, "How this works and how to set things up")), h("p", {}, h("button", { on: { click: () => addPhone().catch((e) => alert(e.message)) } }, "Add a phone")));
-  if (!list.length) return h("div", {}, add);
-  return h("div", {}, add, h("h2", {}, "New phone waiting"), list.map((p) => {
-    const input = h("input", { class: "code", inputmode: "numeric", maxlength: "4", "aria-label": "Four digits shown on the phone" }), msg = h("p", { class: "mut" });
-    return h("div", { class: "card" }, h("div", {}, p.model || "A phone"), h("p", { class: "mut" }, "Type the 4 digits the phone is showing. This checks you are approving the phone in your hand."),
-      h("div", { class: "row" }, input, h("button", { class: "pri", on: { click: async () => { try { const r = await api(`/pairings/${p.id}/confirm`, "POST", { match: input.value.trim() }); showRecovery(r.recoveryKey); } catch (e) { msg.textContent = e.message === "numbers do not match" ? "Those digits do not match the phone." : e.message; msg.className = "bad"; } } } }, "Approve")), msg);
-  }));
+// A phone waiting to be approved: the four digits it shows must be typed here.
+function pairingCard(p) {
+  const input = h("input", { class: "code", inputmode: "numeric", maxlength: "4", "aria-label": "Four digits shown on the phone" }), msg = h("p", { class: "mut" });
+  return h("div", { class: "card" }, h("strong", {}, `New phone: ${p.model || "A phone"}`), h("p", { class: "mut" }, "Type the 4 digits the phone is showing. This checks you are approving the phone in your hand."),
+    h("div", { class: "row" }, input, h("button", { class: "pri", on: { click: async () => { try { const r = await api(`/pairings/${p.id}/confirm`, "POST", { match: input.value.trim() }); showRecovery(r.recoveryKey); } catch (e) { msg.textContent = e.message === "numbers do not match" ? "Those digits do not match the phone." : e.message; msg.className = "bad"; } } } }, "Approve")), msg);
 }
 
 function showRecovery(k) {
   onHome = false;
   $app.replaceChildren(h("h2", {}, "Phone approved"), h("p", {}, "Write down this recovery key and keep it somewhere safe. It is shown only once and lets you take back control if you lose this page."), h("div", { class: "key" }, k), h("button", { class: "pri", on: { click: render } }, "I have saved it"));
 }
-
-async function open(did) { onHome = false; family = null; try { await phoneScreen({ api, back: render, app: $app, top: h("div", {}), add: () => { render().then(() => addPhone()).catch((e) => alert(e.message)); }, track: (id, name, tz) => trackScreen({ api, app: $app, back: () => open(id) }, id, name, tz) }, did); window.scrollTo(0, 0); } catch (e) { $app.replaceChildren(h("button", { on: { click: render } }, "Back"), h("p", { class: "bad" }, e.message)); } }
 
 async function spotifyCallback() {
   $app.replaceChildren(h("p", { class: "mut" }, "Finishing the Spotify sign-in..."));

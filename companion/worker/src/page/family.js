@@ -22,9 +22,9 @@ function pinElement(c) {
 export function familyView({ open, api, changed }) {
   const mapDiv = h("div", { class: "family-map", role: "img", "aria-label": "Map showing where each phone is" });
   const mapNote = h("p", { class: "mut" });
-  const cardsBox = h("div", { class: "family-cards" });
+  const cardsBox = h("div", { class: "ptiles" });
   const fitButton = h("button", { on: { click: () => fit() } }, "Fit everyone");
-  const el = h("div", {}, h("div", { class: "row" }, h("h2", { style: "margin:0;flex:1" }, "Family"), fitButton), mapDiv, mapNote, cardsBox);
+  const el = h("div", {}, h("div", { class: "row fitrow" }, fitButton), mapDiv, mapNote, cardsBox);
   let L = null, map = null, cards = [], selected = null, fitted = false, loading = null;
   const layers = new Map();   // did -> { circle, dot, pin, el, key }
   const trails = new Map();   // did -> the line of where a tracked phone has been since tracking began
@@ -83,33 +83,35 @@ export function familyView({ open, api, changed }) {
     if (c?.marker && mapDiv.getBoundingClientRect().bottom < 120) mapDiv.scrollIntoView({ block: "start", behavior: "smooth" });
   }
   function drawCards() {
-    const focused = document.activeElement?.closest?.(".fcard")?.dataset.did;
+    const focused = document.activeElement?.closest?.(".ptile")?.dataset.did;
     cardsBox.replaceChildren(...cards.map((c) => {
       const track = followControls({ api, did: c.did, name: c.name, follow: c.follow, lastSeen: c.lastSeen, version: c.version, choosing: choosing.has(c.did),
         setChoosing: (on) => (on ? choosing.add(c.did) : choosing.delete(c.did)), changed });
-      return h("div", { class: `fcard${selected === c.did ? " sel" : ""}${c.live ? " live" : ""}`, style: `--c:${c.colour}`, "data-did": c.did, on: { click: (e) => { if (!e.target.closest("button")) choose(c.did); } } },
-        h("button", { class: "fwho", "aria-pressed": String(selected === c.did), on: { click: () => choose(c.did) } }, face(c, 44), h("strong", {}, c.name)),
-        h("div", { class: "fbody" },
-          h("strong", { class: "narrow" }, c.name),
-          h("div", { class: `fline wide ${c.level === "bad" ? "bad" : ""}` }, c.line), h("div", { class: `fline narrow ${c.level === "bad" ? "bad" : ""}` }, c.short),
+      // the whole tile opens the phone in Devices; its own buttons (Track now, Stop, ...) act in place
+      return h("div", { class: `ptile${selected === c.did ? " sel" : ""}${c.live ? " live" : ""}`, style: `--c:${c.colour}`, "data-did": c.did, role: "link", tabindex: "0", "aria-label": `Open ${c.name}`,
+        on: { click: (e) => { if (!e.target.closest("button")) open(c.did); }, keydown: (e) => { if (e.key === "Enter" && e.target === e.currentTarget) open(c.did); } } },
+        face(c, 44),
+        h("div", { class: "pbody" },
+          h("strong", {}, c.name),
+          h("div", { class: `mut${c.level === "bad" ? " bad" : ""}` }, c.short),
           c.alert ? h("div", { class: "bad small" }, c.alert) : null,
-          h("div", { class: "mut wide" }, c.detail && c.level === "bad" ? c.detail : c.checked),
-          h("div", { class: "mut" }, h("span", { class: "narrow-inline" }, c.checked, c.battery ? " · " : ""), c.battery ? h("span", { class: c.low ? "bad" : "" }, c.battery) : null),
-          c.mode ? h("div", { class: "mut wide" }, c.mode) : null),
-        track.status,
-        h("div", { class: "facts" }, track.buttons, h("button", { on: { click: () => open(c.did) } }, "Open")));
+          track.status,
+          // "Track now" lives on the phone's own screen; a tile only shows buttons while a track is under way (to stop it)
+          track.buttons.some((b) => b.textContent !== "Track now") ? h("div", { class: "row pacts" }, track.buttons) : null),
+        h("div", { class: "pside" },
+          c.battery ? h("span", { class: c.low ? "bad small" : "mut small" }, c.battery) : null, c.mode ? h("span", { class: "pill" }, c.mode) : null, h("span", { class: "chev", "aria-hidden": "true" }, "\u203a")));
     }));
-    if (focused) cardsBox.querySelector(`[data-did="${CSS.escape(focused)}"] .fwho`)?.focus({ preventScroll: true });
+    if (focused) cardsBox.querySelector(`[data-did="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 
-  /** New details from the companion. [alerts]: did -> the location warning's words. */
+  /** New details from the companion. Tiles are kept in the order the phones are listed. [alerts]: did -> the location warning's words. */
   function update(list, alerts = {}) {
     cards = list.map((d) => ({ ...cardFor(d), alert: alerts[d.did] ?? null }));
     if (selected && !cards.some((c) => c.did === selected)) selected = null;
     drawCards();
     const any = cards.some((c) => c.marker);
     mapDiv.hidden = !any; fitButton.hidden = !any || cards.length < 2;
-    mapNote.textContent = any ? "Each circle is the location source's own estimate: the phone is often inside it, but can be outside. A grey picture shows an older position. Map pictures come from OpenStreetMap."
+    mapNote.textContent = any ? "A grey picture is an older position. Map: OpenStreetMap."
       : "No positions to show yet. Switch Location on for a mode (open a phone, Timetable, Mode settings).";
     if (!any) return;
     loading ??= import("/map.js").then((m) => { L = m.default; });

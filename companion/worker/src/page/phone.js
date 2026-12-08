@@ -35,23 +35,29 @@ const MODE_ROWS = [
 ];
 const closedSet = new Set();   // sections the parent closed stay closed after a redraw (everything else is open)
 let openTab = "today";
+let pendingFocus = null;   // a section (by its title) to scroll to once the screen is drawn: set by a header tile or the family page
+export function jumpPhone(tab, focus) { openTab = tab; pendingFocus = focus ?? null; }
 let coreTimer = 0;   // the one timer that refreshes Core software while something is under way (see refreshCore)
 
 export async function phoneScreen(ctx, did) {
-  const { api, back, app } = ctx;
+  const { api, back, app, go } = ctx;
   const v = await api(`/devices/${did}/view`), all = await api("/devices"), fam = await api("/options");
   const modeIds = Object.keys(v.modes), mname = (id) => v.modes[id]?.name ?? id;
   // Redrawing rebuilds the page, which would jump back to the top: keep the page and inner scroll boxes where they were.
   const redraw = async () => {
-    const y = window.scrollY, boxes = [...app.querySelectorAll(".scroll")].map((e) => [e.scrollTop, e.scrollLeft]);
+    const y = window.scrollY, boxes = [...app.querySelectorAll(".scroll")].map((e) => [e.scrollTop, e.scrollLeft]), jumping = pendingFocus != null;
     await phoneScreen(ctx, did);
     app.querySelectorAll(".scroll").forEach((e, i) => { if (boxes[i]) { e.scrollTop = boxes[i][0]; e.scrollLeft = boxes[i][1]; } });
-    window.scrollTo(0, y);
+    if (!jumping) window.scrollTo(0, y);
   };
+  // a header tile opens its tab and scrolls to the part that says more
+  const jumpTo = (tab, focus) => { openTab = tab; pendingFocus = focus ?? "tabs"; redraw(); };
   const act = async (sub, body, st, ok = "Saved.") => { st?.("mut", "Saving..."); try { const r = await api(`/devices/${did}${sub}`, "POST", body); if (st) st("ok", ok); return r; } catch (e) { st?.("bad", e.message); throw e; } };
   const patchChild = (patch, st, ok) => act("/child", { patch }, st, ok).then(redraw, () => {});
-  const sec = (title, ...kids) => { const el = section(title, !closedSet.has(title), ...kids); el.addEventListener("toggle", () => (el.open ? closedSet.delete(title) : closedSet.add(title))); return el; };
+  const sec = (title, ...kids) => { const el = section(title, !closedSet.has(title), ...kids); el.dataset.focus = title.replace(/ \(.*$/, ""); el.addEventListener("toggle", () => (el.open ? closedSet.delete(title) : closedSet.add(title))); return el; };
   const lbl = (pkg) => v.labels[pkg] ?? v.apps.find((a) => a.pkg === pkg)?.label ?? pkg;
+  // the switches that apply to every phone live in Settings: here a muted line says so, with a link
+  const toSettings = (text) => h("p", { class: "mut" }, text, " ", h("a", { href: "#settings", on: { click: (e) => { e.preventDefault(); go("settings"); } } }, "Set for all phones in Settings"));
 
   // ---- header: the phone's status at a glance (what a parent looks at day to day) ----------------------------------------------
   const st0 = v.device.state ?? {}, fix = v.device.fix, pw = v.power ?? {};
@@ -59,23 +65,23 @@ export async function phoneScreen(ctx, did) {
   let todayKey = ""; try { todayKey = new Date().toLocaleDateString("en-CA", { timeZone: v.tz || undefined }); } catch { todayKey = new Date().toLocaleDateString("en-CA"); }
   const dataGb = (b) => (b >= 1e9 ? `${Math.round(b / 1e8) / 10} GB` : `${Math.round(b / 1e6)} MB`), dataLeft = (d) => dataGb(Math.max(0, d.allowance - d.used));
   const todaySec = Object.values(v.usage?.[todayKey] ?? {}).reduce((x, y) => x + y, 0);
-  const tile = (label, value, sub, cls = "") => h("div", { class: "tile" }, h("div", { class: "mut" }, label), h("div", { class: "tv " + cls }, value), sub ? h("div", { class: "mut" }, sub) : null);
+  const tile = (label, value, sub, cls = "", to = null) => h("div", { class: "tile" + (to ? " tap" : ""), role: to ? "button" : null, tabindex: to ? "0" : null, title: to ? "Open " + label.toLowerCase() : null,
+    on: to ? { click: () => jumpTo(...to), keydown: (e) => { if (e.key === "Enter") jumpTo(...to); } } : undefined }, h("div", { class: "mut" }, label), h("div", { class: "tv " + cls }, value), sub ? h("div", { class: "mut" }, sub) : null);
   const mapLink = (f) => h("a", { href: `https://www.openstreetmap.org/?mlat=${f[1]}&mlon=${f[2]}#map=16/${f[1]}/${f[2]}`, target: "_blank", rel: "noopener noreferrer" }, "Open the map");
   const late = v.location_alert ?? null;
   const locNow = v.modes[v.mode_now]?.location, wantsLocation = locNow === "gps" || locNow === "network";
   const locEvery = v.modes[v.mode_now]?.loc_every ?? 30;
   const here = describe({ fix, tries: v.device.tries, lastSeen: v.device.last_seen, expected: wantsLocation, every: locEvery });
   const tiles = h("div", { class: "tiles" },
-    tile("Now", mname(v.mode_now), v.override ? "forced, ignoring the timetable" : v.boost ? `boost for ${left(v.boost.until)} more` : "following the timetable", v.override ? "bad" : v.boost ? "ok" : ""),
-    tile("Battery", st0.battery != null ? `${st0.battery}%` : "unknown", pw.plugged ? "charging" : pw.hours_left ? `about ${pw.hours_left} h left` : "", st0.battery != null && st0.battery <= 15 && !pw.plugged ? "bad" : ""),
-    tile("Last seen", v.active_at && Date.now() - v.active_at < 150_000 ? "in use now" : ago(v.device.last_seen), v.device.version ? `Phone Guard ${v.device.version}${st0.owner === false ? ", not managed" : ""}` : ""),
-    h("div", { class: "tile" }, h("div", { class: "mut" }, "Location"), h("div", { class: "tv " + (here.level === "bad" || late ? "bad" : "") }, here.short), h("div", { class: "mut" }, fix ? ["within ", metres(fix[3]), fix[3] > 100 ? " (approximate). " : ". ", mapLink(fix)] : wantsLocation ? "See Today, below" : "Switch on in Mode settings, Location")),
+    tile("Now", mname(v.mode_now), v.override ? "forced, ignoring the timetable" : v.boost ? `boost for ${left(v.boost.until)} more` : "following the timetable", v.override ? "bad" : v.boost ? "ok" : "", ["today", "Right now"]),
+    tile("Battery", st0.battery != null ? `${st0.battery}%` : "unknown", pw.plugged ? "charging" : pw.hours_left ? `about ${pw.hours_left} h left` : "", st0.battery != null && st0.battery <= 15 && !pw.plugged ? "bad" : "", ["today", "Battery and power saver"]),
+    tile("Last seen", v.active_at && Date.now() - v.active_at < 150_000 ? "in use now" : ago(v.device.last_seen), v.device.version ? `Phone Guard ${v.device.version}${st0.owner === false ? ", not managed" : ""}` : "", "", ["phone"]),
+    h("div", { class: "tile tap", role: "button", tabindex: "0", title: "Open location", on: { click: () => jumpTo("today", "Location"), keydown: (e) => { if (e.key === "Enter") jumpTo("today", "Location"); } } }, h("div", { class: "mut" }, "Location"), h("div", { class: "tv " + (here.level === "bad" || late ? "bad" : "") }, here.short), h("div", { class: "mut" }, fix ? ["within ", metres(fix[3]), fix[3] > 100 ? " (approximate). " : ". ", mapLink(fix)] : wantsLocation ? "See Today, below" : "Switch on in Mode settings, Location")),
     st0.data?.allowance > 0 ? tile("Mobile data", `${dataLeft(st0.data)} left`, `${dataGb(st0.data.used)} of ${dataGb(st0.data.allowance)} used`, st0.data.used >= st0.data.allowance * 0.9 ? "bad" : "") : null,
     v.quota && (v.quota.voice.used || v.quota.geo.used || v.quota.tile.used) ? tile("Voice and maps today", `${v.quota.voice.used} of ${v.quota.voice.cap} voice`, `${v.quota.geo.used} of ${v.quota.geo.cap} searches and journeys, ${v.quota.tile.used} of ${v.quota.tile.cap} map pictures. Resets at 00:00 UTC.`, ["voice", "geo", "tile"].some((k) => v.quota[k].used >= v.quota[k].cap * 0.9) ? "bad" : "") : null,
-    tile("Screen time today", todaySec ? hmin(todaySec) : "none yet", "as reported by the phone"),
-    tile("WhatsApp", st0.wa?.linked ? "Linked" : "Not linked", st0.wa?.linked ? "" : "Set up in the Services tab"));
+    tile("Screen time today", todaySec ? hmin(todaySec) : "none yet", "as reported by the phone", "", ["today", "Screen time"]),
+    tile("WhatsApp", st0.wa?.linked ? "Linked" : "Not linked", st0.wa?.linked ? "" : "Set up in the Services tab", "", ["services", "WhatsApp"]));
   const header = h("div", {},
-    h("div", { class: "row topbar" }, h("button", { on: { click: back } }, "Family"), face({ ...v.badge, initials: initials(v.name) }, 40), h("h2", { style: "margin:0;flex:1" }, v.name), h("button", { on: { click: () => ctx.add?.() } }, "Add a phone"), h("a", { href: "/guide", class: "mut" }, "Guide")),
     late ? h("p", { class: "alert", role: "status" }, h("strong", {}, "Location is not arriving. "), locationWarning(late, v.device.version, mname(late.mode))) : null,   // above the tiles: on a narrow screen it would otherwise be out of sight
     tiles);
 
@@ -175,7 +181,7 @@ export async function phoneScreen(ctx, did) {
   const storeSec = sec("App store (Aurora Store)", h("p", { class: "mut" }, "Aurora lets apps be installed from Google Play, with no Google account. It runs as its own app, not in the Phone Guard look. It stays hidden until you tick it under Apps and modes for the modes where you want it (for example free time); any app it installs also starts hidden until you tick it."),
     h("p", {}, store.installed ? `Aurora Store is on this phone (version ${store.version} was sent).` : store.waiting ? "Waiting for the phone to install it (it needs Wi-Fi and will do it at a check-in)." : "Aurora Store is not on this phone."),
     store.installed || store.waiting ? null : h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => act("/apps/command", { kind: "install", pkg: "com.aurora.store" }, stStore, "Sent. The phone installs it at its next check-in.").then(redraw, () => {}) } }, "Install Aurora Store on this phone")),
-    h("label", { class: "fld chk" }, check(store.auto, async (c) => { try { await api("/options", "POST", { app_store_auto: c }); stStore("ok", "Saved."); } catch (e) { stStore("bad", e.message); } }), h("span", {}, "Install it automatically on new phones")),
+    toSettings(`Installed automatically on new phones: ${store.auto ? "on" : "off"}.`), stStore.el,
     h("p", { class: "mut" }, "First time only: once Aurora is allowed, open it on the phone (in a mode with touch) and follow its welcome screens: pick the session installer, allow notifications, then choose Anonymous to sign in."), stStore.el);
   const nokia = sec("Apps on the Nokia menu", pick("Shown in the main menu", "pinned", v.pinned, "The other allowed apps are under Android Apps."), pick("Notifications cleared as they arrive", "notes_hide", v.notes_hide), pick("Power saver never closes", "keep_running", keepDefault, "Apps that must stay ready to ring, deliver or sync."),
     h("label", { class: "fld chk" }, check(v.idle_dry_run, (c) => patchChild({ idle_dry_run: c }, stDry, "Saved.")), h("span", {}, "Power saver: only report, do not act", h("small", {}, "Shows what it would have closed without closing anything. While this is ticked the radios do not go off either."))), stDry.el,
@@ -234,7 +240,7 @@ export async function phoneScreen(ctx, did) {
   const fail = !sp.installed && !sp.waiting && sp.last && !sp.last.ok ? h("p", { class: "bad" }, "The last try stopped: " + sp.last.detail) : null;
   const spotify = sec("Spotify", h("p", { class: sp.connected ? "ok" : "mut" }, sp.connected ? "Signed in: connected" : "Not connected yet"), h("p", { class: appLine[0] }, appLine[1]), fail,
     !sp.installed && !sp.waiting && sp.store && sp.can ? h("div", { class: "row" }, h("button", { on: { click: () => act("/apps/command", { kind: "storeinstall", pkg: "com.spotify.music" }, stApp, "Asked the phone to fetch Spotify.").then(redraw, () => {}) } }, "Put the Spotify app on the phone")) : null,
-    h("label", { class: "fld chk" }, check(sp.auto, async (c) => { try { await api("/options", "POST", { spotify_app_auto: c }); stApp("ok", "Saved."); } catch (e) { stApp("bad", e.message); } }), h("span", {}, "Put the Spotify app on the phone by itself once Spotify is connected")), stApp.el,
+    toSettings(`Put on by itself once Spotify is connected: ${sp.auto ? "on" : "off"}.`), stApp.el,
     h("p", { class: "mut" }, "Spotify then needs one sign-in on the phone itself with your Premium account (touchscreen, once)."),
     h("ol", { class: "mut" }, h("li", {}, "Go to developer.spotify.com/dashboard (sign in with your Premium account) and create an app."), h("li", {}, "Redirect URI: ", h("code", {}, redirectUri(location.origin))), h("li", {}, "Tick Web API. Under User management add the email of every Spotify account that will be used."), h("li", {}, "Copy the app's Client ID here:")),
     h("div", { class: "row" }, cid, h("button", { class: "pri", on: { click: async () => {
@@ -242,7 +248,7 @@ export async function phoneScreen(ctx, did) {
       try { await api("/options", "POST", { spotify_client_id: clientId }); const { verifier, challenge } = await makePkce(), state = crypto.randomUUID(); sessionStorage.setItem("pgSpotify", JSON.stringify({ verifier, state, clientId: clientId.toLowerCase(), did })); location.href = authorizeUrl({ clientId: clientId.toLowerCase(), origin: location.origin, challenge, state }); } catch (e) { stSp("bad", e.message); } } } }, "Connect Spotify"),
       v.spotify.connected ? h("button", { on: { click: () => act("/secret", { name: "spotify.refresh", sealed: null }, stSp, "Spotify removed from this phone.").then(redraw, () => {}) } }, "Disconnect") : null), stSp.el);
 
-  const histSec = sec("Location history", h("p", { class: "mut" }, "See where the phone has been and play a day back on a map: quiet stretches (school, home) play fast and journeys play slowly. Location must be switched on in Mode settings."), h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => ctx.track(did, v.name, v.tz) } }, "Open the map and playback")));
+  const histSec = sec("Location history", h("p", { class: "mut" }, "See where the phone has been and play a day back on a map: quiet stretches (school, home) play fast and journeys play slowly. Location must be switched on in Mode settings."), h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => ctx.track(did, v.name, v.tz, app) } }, "Open the map and playback")));
 
   // ---- email and calendars ----------------------------------------------------------------------------------------------
   const stMail = status(), mailState = v.device.state?.mail, E = v.email;
@@ -331,7 +337,7 @@ export async function phoneScreen(ctx, did) {
     };
     const others = (v.app_commands ?? []).filter((c) => !LOG_UPDATE.includes(c.kind)), logs = (v.app_log ?? []).filter((e) => !LOG_UPDATE.includes(e[2])), hist = (v.app_log ?? []).filter((e) => LOG_UPDATE.includes(e[2]));
     return sec("Core software",
-      h("label", { class: "fld chk" }, check(on, async (c) => { try { await api("/options", "POST", { updates_enabled: c }); refreshCore(); } catch (e) { stUp("bad", e.message); } }), h("span", {}, "Allow updates from here", h("small", {}, "Off until you switch it on, so nobody presses it by accident."))),
+      toSettings(on ? "Updates from here are on." : "Updates from here are off, so the Update buttons below are disabled."),
       h("p", { class: "mut" }, companionLine(fam.companion?.version, fam.latest?.companion?.version, fam.latest?.checked ? ago(fam.latest.checked) : "")),
       h("p", { class: "mut" }, `Phone last checked in ${ago(S.phone_seen)} · Newest versions checked ${ago(S.checked)} `, h("button", { on: { click: () => { checkErr = ""; api("/check-updates", "POST", {}).then(refreshCore, (e) => { checkErr = `Could not look for a newer release: ${e.message}`; refreshCore(); }); } } }, "Check now"), checkErr ? h("span", { class: "bad" }, " " + checkErr) : null),
       rows.length ? h("table", { class: "soft" }, h("thead", {}, h("tr", {}, ["Software", "On the phone", "Newest", "Status", ""].map((t) => h("th", {}, t)))), h("tbody", {}, rows.map(rowEl)))
@@ -397,6 +403,9 @@ export async function phoneScreen(ctx, did) {
   const TABS = [["today", "Today", [whereCard, todoCard, right, histSec, usage, battery]], ["timetable", "Timetable", [timetable, modes, restr]], ["apps", "Apps", [apps, storeSec, updSec, nokia]], ["services", "Services", [whatsapp, spotify, emailSec, calSec, radioSec, weather]], ["phone", "The phone", [badgeSec, look, lockSec, () => coreEl, manage]]];
   const body = h("div", { class: "cols" }), bar = h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) => h("button", { class: "tab", role: "tab", "data-tab": id, on: { click: () => tabShow(id) } }, label)));
   tabShow = (id) => { if (!TABS.some((t) => t[0] === id)) id = "today"; openTab = id; for (const b of bar.children) { const on = b.dataset.tab === id; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); } body.replaceChildren(...TABS.find((t) => t[0] === id)[2].map((x) => (typeof x === "function" ? x() : x)).filter(Boolean)); if (id === "phone" && coreBusy) refreshCore(); };
+  whereCard.dataset.focus = "Location"; bar.dataset.focus = "tabs";
   tabShow(openTab);
   app.replaceChildren(...(ctx.top ? [ctx.top] : []), header, bar, body);
+  // a jump from a tile or the family page: open that part and bring it into view
+  if (pendingFocus) { const f = pendingFocus; pendingFocus = null; const el = app.querySelector(`[data-focus="${CSS.escape(f)}"]`); if (el) { if (el.tagName === "DETAILS") el.open = true; el.scrollIntoView({ block: "start" }); } }
 }
