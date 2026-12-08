@@ -36,6 +36,9 @@ are satellites; `src` and `state.locSources` say whether GPS, network and the co
 A position is `[taken, lat, lon, accuracy, source, mode, kept]`; the companion and Home Assistant use the first six. The phone's sending goes by `kept`,
 because an old position can be kept after newer ones were sent.
 
+**Wi-Fi scans (app 0.7.3).** The network source needs a recent scan; Android throttles microG's background scans to about one per 30 minutes, so Phone
+Guard requests one at each search and every 30 s while following (`LocationReporter.freshScan`).
+
 ## What makes it arrive (each of these failed once)
 1. **Its own timer number.** The reports and the companion check-in both used PendingIntent number 3 on `AlarmReceiver`, so each replaced the other:
    `TimerIdGuardTest` now refuses a shared number. This, not only the restart fault fixed in 0.6.5, is why reports stopped.

@@ -143,10 +143,13 @@ object Tracker {
                 note(c)
                 WorkerLink.followAsync(c)
                 beat++
+                // a Wi-Fi scan about every 30 s (Android's limit for a foreground app is four in two minutes): see LocationReporter.freshScan
+                if (beat % (30_000L / SEND_MS).coerceAtLeast(1) == 0L) io.github.durkimat.phoneguard.net.WifiControl.scan(c)
                 if (listeners.isEmpty() && beat % 4 == 0L) try { LocationLock.require(c); listeners = LocationReporter.listen(c, LocationPick.GPS) { fix -> onFix(c, fix) } } catch (_: Exception) { }
                 main.postDelayed(this, SEND_MS)
             }
         }
+        io.github.durkimat.phoneguard.net.WifiControl.scan(c)
         tick = t; main.postDelayed(t, 2_000L) // soon, so the parent sees that it has started
         Log.log(c, "track now: started, ${run.mins} min")
     }

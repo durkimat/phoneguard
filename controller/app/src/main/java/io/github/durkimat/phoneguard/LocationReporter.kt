@@ -157,8 +157,20 @@ object LocationReporter {
 
     /** One search for a position, [done] when it is over and what happened has been noted. */
     @SuppressLint("MissingPermission")
+    /**
+     * The Wi-Fi position needs a recent scan. Android lets the location service (in the background) scan only about every half hour, so between those it
+     * can only say which mobile mast is near (seen on the J36: 5 km, against 6 m just after a scan). We run a foreground service, which Android allows
+     * up to four scans in two minutes, and the results are shared with the location service. Asked twice: the radios may only just have woken.
+     */
+    fun freshScan(c: Context) {
+        val app = c.applicationContext
+        io.github.durkimat.phoneguard.net.WifiControl.scan(app)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ io.github.durkimat.phoneguard.net.WifiControl.scan(app) }, 25_000L)
+    }
+
     private fun search(c: Context, mode: String, done: () -> Unit) {
         val started = System.currentTimeMillis()
+        freshScan(c)
         val got = ArrayList<LocationPick.Fix>() // touched only on the pool's one thread
         var states: Map<String, String> = emptyMap()
         var sky: LocationPick.Sky? = null
