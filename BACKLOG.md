@@ -4,6 +4,12 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 
 ## Agreed, not started
 
+### Phone Guard card for Home Assistant (added 2026-12-08)
+A card shipped with the integration that lists every Phone Guard phone (map, mode, battery; Find, Ring, Message), so new phones appear by themselves. Also pending: release companion 0.21.1 (Home Assistant shows the pairing-time app version).
+
+### Research: syncing contacts, calendar and tasks; a simple web browser (added 2026-12-08)
+(1) DAVx5 or similar for contacts, calendar and tasks, against what we have. (2) A simple browser (for example EinkBrowser) to open a single page, possibly greyscale; keypad without touch if possible.
+
 ### Retro ringtones (owner, 2026-12-07)
 Owner suggests the retro ringtones linked from https://www.reddit.com/r/dumbphones/s/ojGieHzVKc (not readable by tooling; owner to paste the links). Check each sound's licence before shipping any: well-known makers' tones are usually copyrighted. Fall back to making our own in the same style, or let the user add their own files.
 The archive named in the post, https://3.onj.me/phonetones/, holds original tones extracted from phones and states no licence: do not ship any. Plan: an "add your own ringtone" option, plus a few original retro-style tones of our own.
