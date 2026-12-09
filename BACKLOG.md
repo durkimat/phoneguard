@@ -15,6 +15,10 @@ WebDAV later); (3) parent-managed contacts and events in the companion, sent to 
 text) to the companion with a restore path, key held by the parent; (5) DAVx5 stays an optional route for real accounts, mainly Open phones. Not planned: the companion as
 a CalDAV/CardDAV server; photos or media on the free plan; email through the companion. To verify before (4): Cloudflare free-plan storage and row limits, and whether
 object storage (R2) needs a card (the project promises none).
+Owner idea (2026-12-09): let the companion connect to Google, Apple and similar for contacts and calendar, so the phone stays simple. Assessment: iCloud, Fastmail and
+Nextcloud work by CalDAV/CardDAV with an app password (no OAuth); Google needs OAuth (a Google Cloud project per family, and sign-in tokens that lapse in test mode), though a
+Google calendar already works read-only through its secret iCal link. Catch: a companion that fetches must hold the account password in a form the Worker can read, unlike
+today's sealed ones; the parent should be told and the parent chooses which contacts and calendars reach the phone. Start read-only; no CalDAV/CardDAV server of our own.
 
 ### Retro ringtones (owner, 2026-12-07)
 Owner suggests the retro ringtones linked from https://www.reddit.com/r/dumbphones/s/ojGieHzVKc (not readable by tooling; owner to paste the links). Check each sound's licence before shipping any: well-known makers' tones are usually copyrighted. Fall back to making our own in the same style, or let the user add their own files.
