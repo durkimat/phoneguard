@@ -4,9 +4,6 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 
 ## Agreed, not started
 
-### Phone Guard card for Home Assistant (added 2026-12-08)
-A card shipped with the integration that lists every Phone Guard phone (map, mode, battery; Find, Ring, Message), so new phones appear by themselves. Also pending: release companion 0.21.1 (Home Assistant shows the pairing-time app version).
-
 ### Sync, backup and a simple browser: how they fit together (assessed 2026-12-09, nothing built)
 Owner wants: a browser showing one page at a time with minimal chrome (3-5 tabs, history, reopen), D-pad driven, bookmarks synced; and a way to sync or back up
 bookmarks, contacts, calendars, email, WhatsApp and SMS, using the companion where it makes sense. Research notes: docs/research-sync-and-browser.md.
