@@ -852,3 +852,20 @@ async def test_message_old_companion_asks_for_update(
             {"entity_id": entity_id(hass, "notify", "phone-a", "message"), "message": "hi"},
             blocking=True,
         )
+
+
+async def test_card_is_served_and_loaded_once(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, enable_custom_integrations
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    hass.config.components.update({"http", "frontend"})
+    hass.http = MagicMock()
+    hass.http.async_register_static_paths = AsyncMock()
+    with patch("homeassistant.components.frontend.add_extra_js_url") as add_js:
+        await setup_entry(hass, aioclient_mock)
+        await setup_entry(hass, aioclient_mock)
+    assert hass.http.async_register_static_paths.await_count == 1
+    config = hass.http.async_register_static_paths.await_args.args[0][0]
+    assert config.url_path.endswith("/phoneguard-card.js")
+    add_js.assert_called_once()

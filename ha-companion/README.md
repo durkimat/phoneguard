@@ -12,9 +12,15 @@ A custom integration that connects Home Assistant to your Phone Guard companion.
 - binary sensors for **Charging** (with a `plug` attribute), **System update available** and **App update available**;
 - sensors for **Connection** (Wi-Fi, mobile data or none), **Next alarm**, **Ringer**, **Screen time today** (minutes), **Security patch** and, as a diagnostic, **App version**.
 
+- a **Phone Guard card** for dashboards (see below).
+
 Any of these the companion does not report (for example, from an older companion) show as unknown.
 
 Phones added to the companion appear without restarting Home Assistant. Phones that are removed become unavailable. The integration polls the companion once a minute (every 15 seconds while a phone is being tracked) and backs off if it is rate limited. The device tracker's `position_taken` attribute gives the time the current position was taken.
+
+## The Phone Guard card
+
+The integration includes a dashboard card that lists every Phone Guard phone with **Find**, **Track now** and **Message** buttons, plus where the phone is and its battery. Phones are found automatically, so a phone added later appears without editing the card. After installing or updating, reload the browser once, then add a card of type **Phone Guard** (or, in the YAML editor, `type: custom:phoneguard-card`; an optional `title:` changes the heading). The buttons need a key with write access.
 
 ## Create an access key
 
