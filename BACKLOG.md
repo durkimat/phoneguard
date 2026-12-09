@@ -7,8 +7,14 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 ### Phone Guard card for Home Assistant (added 2026-12-08)
 A card shipped with the integration that lists every Phone Guard phone (map, mode, battery; Find, Ring, Message), so new phones appear by themselves. Also pending: release companion 0.21.1 (Home Assistant shows the pairing-time app version).
 
-### Research: syncing contacts, calendar and tasks; a simple web browser (added 2026-12-08)
-(1) DAVx5 or similar for contacts, calendar and tasks, against what we have. (2) A simple browser (for example EinkBrowser) to open a single page, possibly greyscale; keypad without touch if possible.
+### Sync, backup and a simple browser: how they fit together (assessed 2026-12-09, nothing built)
+Owner wants: a browser showing one page at a time with minimal chrome (3-5 tabs, history, reopen), D-pad driven, bookmarks synced; and a way to sync or back up
+bookmarks, contacts, calendars, email, WhatsApp and SMS, using the companion where it makes sense. Research notes: docs/research-sync-and-browser.md.
+Proposed order: (1) own WebView viewer after a D-pad test on the phone; (2) bookmarks in the companion, exported as a bookmarks file for a main browser (a Floccus-compatible
+WebDAV later); (3) parent-managed contacts and events in the companion, sent to the phone; (4) encrypted backup of the text data (SMS, call log, contacts, settings, WhatsApp
+text) to the companion with a restore path, key held by the parent; (5) DAVx5 stays an optional route for real accounts, mainly Open phones. Not planned: the companion as
+a CalDAV/CardDAV server; photos or media on the free plan; email through the companion. To verify before (4): Cloudflare free-plan storage and row limits, and whether
+object storage (R2) needs a card (the project promises none).
 
 ### Retro ringtones (owner, 2026-12-07)
 Owner suggests the retro ringtones linked from https://www.reddit.com/r/dumbphones/s/ojGieHzVKc (not readable by tooling; owner to paste the links). Check each sound's licence before shipping any: well-known makers' tones are usually copyrighted. Fall back to making our own in the same style, or let the user add their own files.
