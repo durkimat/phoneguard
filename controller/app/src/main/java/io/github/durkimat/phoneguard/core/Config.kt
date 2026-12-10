@@ -37,6 +37,8 @@ data class ModeDef(
     val location: String = "off",
     /** Minutes between position reports; 0 means live (continuous). */
     val locEvery: Int = 30,
+    /** The sync schedule (cycle, calendar, email, WhatsApp), see [SyncPlan]. */
+    val sync: SyncPlan.Times = SyncPlan.Times(),
     /** Notifications: "show" lists them on the Nokia screens, "off" clears them as they arrive. */
     val notes: String = "show",
     /** Minutes an app may sit unused before it is closed in the background (0 = never). Music that is playing is never closed. */
@@ -176,6 +178,7 @@ data class Config(
                     voiceCmds = m.optBoolean("voiceCmds", true),
                     location = m.optString("location", "off"),
                     locEvery = m.optInt("locEvery", 30),
+                    sync = SyncPlan.Times(m.optInt("syncEvery", 0), m.optInt("calEvery", SyncPlan.UNSET), m.optInt("mailEvery", SyncPlan.UNSET), m.optInt("waEvery", SyncPlan.UNSET), m.optBoolean("locManual", false)),
                     notes = m.optString("notes", "show"),
                     idleMin = m.optInt("idleMin", 10),
                     screenOffMin = m.optInt("screenOffMin", 5),

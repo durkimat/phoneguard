@@ -45,20 +45,21 @@ const names = { day: "Day", school: "School/work", night: "Night" };
   const all = MODE_ROWS.map((r) => r[1]), grouped = MODE_GROUPS.flatMap((g) => g.keys);
   assert.equal(new Set(grouped).size, grouped.length, "no key twice");
   assert.deepEqual([...grouped].sort(), [...all].sort()); ok("every mode setting is in exactly one group");
-  assert.deepEqual(MODE_GROUPS.map((g) => g.title), ["Screen and sound", "Calls and messages", "Apps", "Battery and radios", "Location"]); ok("the five groups, in order");
+  assert.deepEqual(MODE_GROUPS.map((g) => g.title), ["Screen and sound", "Calls and messages", "Apps", "Battery and radios", "Location", "Sync"]); ok("the six groups, in order");
 }
 // option labels and group summaries (the view's values)
 {
-  assert.equal(optionText("sound", "silent"), "Silent"); assert.equal(optionText("loc_every", 0), "Live"); assert.equal(optionText("sound", "x"), "x"); ok("option labels");
+  assert.equal(optionText("sound", "silent"), "Silent"); assert.equal(optionText("sound", "x"), "x"); ok("option labels");
   const mode = { gray: true, sound: "silent", launcher: "nokia", touch: false, shade: true, allow: ["a", "b", "c", "d", "e"], kiosk: true, camera: false, inbound: false, wa: "30", notes: "off", radios_sleep: true, radios_after_sec: 60, screen_off_min: 5, location: "gps", loc_every: 15 };
   assert.equal(groupSummary("screen", mode), "Grey screen · Silent sound · Nokia screens · no touch"); ok("screen summary");
-  assert.equal(groupSummary("calls", mode), "Incoming calls hang up · WhatsApp every 30 min · notifications cleared"); ok("calls summary");
+  assert.equal(groupSummary("calls", mode), "Incoming calls hang up · notifications cleared"); ok("calls summary");
   assert.equal(groupSummary("apps", mode), "5 apps allowed · locked to allowed apps · no camera"); ok("apps summary counts the apps");
   assert.equal(groupSummary("apps", { allow: ["a"], camera: true }), "1 app allowed · not locked to apps"); ok("apps summary, singular");
   assert.equal(groupSummary("battery", mode), "Radios sleep when locked · radios off after 1 min · apps closed 5 min after the screen goes off"); ok("battery summary");
-  assert.equal(groupSummary("location", mode), "GPS (best available) · every 15 min"); ok("location summary");
+  assert.equal(groupSummary("location", mode), "GPS (best available)"); ok("location summary");
   assert.equal(groupSummary("location", { location: "off", loc_every: 30 }), "Location off"); ok("location off");
-  assert.equal(groupSummary("location", { location: "network", loc_every: 0 }), "Low accuracy (no GPS) · live"); ok("live location");
+  assert.equal(groupSummary("location", { location: "network", loc_every: 0 }), "Low accuracy (no GPS)"); ok("location accuracy");
+  assert.equal(groupSummary("sync", { sync_every: 15, sync_cal: 4, sync_mail: 4, sync_wa: 1 }), "Every 15 min · calendar and email every hour"); ok("sync summary");
   assert.equal(groupSummary("screen", {}), "Colour screen · Normal sound · Normal home screen"); ok("missing values take the defaults");
 }
 // tamper protection summary

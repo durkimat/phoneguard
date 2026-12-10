@@ -64,6 +64,8 @@ object LocationReporter {
         val at = System.currentTimeMillis() + inMs
         sp(c).edit().putLong("due", at).apply()
         val am = c.getSystemService(AlarmManager::class.java)
+        // regular reports are started by the one sync timer (SyncClock); only a soon "first report" has a timer of its own
+        if (inMs >= 60_000L) { am.cancel(alarm(c)); return }
         // exact: in deep sleep Android holds an inexact wake-up back to its rare maintenance windows (seen: 37 minutes late for a 2 minute report)
         try { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(c)) }
         catch (_: SecurityException) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, alarm(c)) }

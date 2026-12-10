@@ -15,6 +15,7 @@ import { PROVIDERS, UNSUPPORTED, providerFor } from "/providers.js";
 import { followControls } from "/follow-controls.js";
 import { appRows, appGroups, storePackages, toggleList, overnightSettings, overnightHandles, overnightWith, pendingOf } from "/apps-model.js";
 import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea, phoneStatus } from "/phone-model.js";
+import { CYCLES, JOBS, syncSettings, syncMinutes, withSync, jobTime } from "/sync-model.js";
 import { MODE_GROUPS, modeRow, modeOn, groupSummary, weekRuns, weekRowText, modeColours, tamperSummary, copyDay } from "/rules-model.js";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -80,7 +81,7 @@ export async function phoneScreen(ctx, did, area = "") {
   const mapLink = (f) => h("a", { href: `https://www.openstreetmap.org/?mlat=${f[1]}&mlon=${f[2]}#map=16/${f[1]}/${f[2]}`, target: "_blank", rel: "noopener noreferrer", on: { click: (e) => e.stopPropagation() } }, "Open the map");
   const late = v.location_alert ?? null;
   const locNow = v.modes[v.mode_now]?.location, wantsLocation = locNow === "gps" || locNow === "network";
-  const locEvery = v.modes[v.mode_now]?.loc_every ?? 30;
+  const locEvery = Math.max(syncMinutes(v.modes[v.mode_now]).loc, syncMinutes(v.modes[v.mode_now]).every);
   const here = describe({ fix, tries: v.device.tries, lastSeen: v.device.last_seen, expected: wantsLocation, every: locEvery });
   const tiles = h("div", { class: "tiles" },
     tileEl("Mode now", mname(v.mode_now), v.override ? "forced, ignoring the timetable" : v.boost ? `boost for ${left(v.boost.until)} more` : "following the timetable", v.override ? "bad" : v.boost ? "ok" : "", "mode"),
@@ -189,7 +190,17 @@ export async function phoneScreen(ctx, did, area = "") {
   };
 
   // one mode's settings in one group: each control saves at once, sending the mode's whole settings with only that key changed (as the table did)
+  // the Sync section: the mode's one cycle, and which turn each job takes
+  const syncPage = (m) => {
+    const mode = v.modes[m], stS = status(), now = syncSettings(mode);
+    const save = (key, val) => { const modes = structuredClone(v.modes); modes[m] = withSync(modes[m], key, val); patchChild({ modes }, stS, "Saved."); };
+    const pick = (key, label, options, note) => h("label", { class: "fld" }, h("span", {}, label), select(options, now[key], (x) => save(key, Number(x)), { "aria-label": `${label} in ${mnames[m]}`, disabled: key === "sync_loc" && (mode.location ?? "off") === "off" ? true : null }), note ? h("small", { class: "mut" }, note) : null);
+    return [pageHead(`${mnames[m]}: Sync`, "rules"), h("div", { class: "card" }, pick("sync_every", "Sync every", CYCLES), h("p", {}, "Settings and rules: every sync"),
+      JOBS.map((j) => pick(j.key, j.label, j.options, j.key === "sync_loc" && (mode.location ?? "off") === "off" ? "Location is off in this mode" : jobTime(mode, j.key) || null))), stS.el];
+  };
+
   const modeGroupPage = (m, g) => {
+    if (g === "sync") return syncPage(m);
     const grp = MODE_GROUPS.find((x) => x.id === g), mode = v.modes[m], stG = status();
     const setMode = (key, val) => { const modes = structuredClone(v.modes); modes[m][key] = val; patchChild({ modes }, stG, "Saved."); };
     const controls = grp.keys.map((key) => { const [label, , kind] = modeRow(key);

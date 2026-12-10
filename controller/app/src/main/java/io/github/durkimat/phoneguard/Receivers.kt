@@ -37,6 +37,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (i.getStringExtra("kind") == "sync") Link.runAsync(c, "poll", goAsync())
         else if (i.getStringExtra("kind") == "wsync") io.github.durkimat.phoneguard.companion.WorkerLink.runAsync(c, "poll", goAsync())
         else if (i.getStringExtra("kind") == "loc") LocationReporter.onAlarm(c, goAsync())
+        else if (i.getStringExtra("kind") == "tick") SyncClock.onAlarm(c, goAsync())
         else if (i.getStringExtra("kind") == "follow") Tracker.ended(c)
         else if (i.getStringExtra("kind") == "sweep") {
             // only if the screen is still off when the timer fires

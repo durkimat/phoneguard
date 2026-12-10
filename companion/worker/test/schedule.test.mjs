@@ -19,3 +19,14 @@ n++; console.log("  ok  Where to? leaves the Location setting as the parent chos
 const a = buildConfig(cases[0].child, cases[0].now), b = buildConfig(cases[0].child, cases[0].now), o = buildConfig({ ...cases[0].child, override: "night" }, cases[0].now);
 assert.equal(a.version, b.version); assert.notEqual(a.version, o.version); assert.ok(Number.isSafeInteger(a.version) && a.version < 2 ** 48); n++; console.log("  ok  version is stable, changes with the config, fits 48 bits");
 console.log(bad ? `\n${bad} FAILED` : `\n${n} checks passed`); process.exit(bad ? 1 : 0);
+
+// the sync schedule reaches the phone as minutes, and only once a parent has set it
+{
+  const { buildConfig } = await import("../src/hub/schedule.js");
+  const child = (extra) => ({ tz: "Europe/London", week: {}, base: "day", modes: { day: { name: "Day", location: "gps", loc_every: 30, wa: "30", ...extra } } });
+  const plain = buildConfig(child({}), Date.now()).modes.day;
+  assert.equal("syncEvery" in plain, false);
+  const set = buildConfig(child({ sync_every: 30, sync_loc: 0, sync_cal: 4, sync_mail: -1, sync_wa: 4 }), Date.now()).modes.day;
+  assert.deepEqual([set.syncEvery, set.calEvery, set.mailEvery, set.waEvery, set.wa, set.locEvery, set.locManual], [30, 120, -1, 120, "60", 1440, true]);
+  console.log("ok the sync schedule is sent in minutes");
+}

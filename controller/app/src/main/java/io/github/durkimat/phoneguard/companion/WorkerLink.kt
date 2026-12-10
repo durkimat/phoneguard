@@ -139,8 +139,10 @@ object WorkerLink {
             if (e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException) io.github.durkimat.phoneguard.net.RadioManager.ensureReachable(c, "companion sync")
             return "failed: ${e.message}"
         }
-        try { io.github.durkimat.phoneguard.calendar.Subscriptions.refresh(c) } catch (e: Exception) { Log.log(c, "calendar refresh crashed: ${e.javaClass.simpleName}") }
-        schedulePoll(c, POLL_MS)
+        try { io.github.durkimat.phoneguard.calendar.Subscriptions.refresh(c, onlyNew = true) } catch (e: Exception) { Log.log(c, "calendar refresh crashed: ${e.javaClass.simpleName}") }
+        // SyncClock does the regular check-ins; this one only fires if that has stopped
+        val eff = io.github.durkimat.phoneguard.core.Engine.effective(Store.config(c), Store.boost(c), Clock.now())
+        schedulePoll(c, maxOf(2 * POLL_MS, 2 * 60_000L * io.github.durkimat.phoneguard.core.SyncPlan.cycle(eff.sync, eff.location, eff.locEvery)))
         Log.log(c, "companion sync($reason) $result")
         return result
     }

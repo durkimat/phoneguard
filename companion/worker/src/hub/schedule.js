@@ -17,8 +17,18 @@ export const DEFAULT_KEEP_RUNNING = ["com.android.deskclock", "com.dumbermini.da
 export const LOOK_THEMES = ["green", "grey", "amber", "orange", "mac", "macdark", "calm"];
 export const LOOK_FONTS = ["mono", "sans", "vt323", "pixelify", "inst", "inter", "silk", "dot", "j15", "j10", "tiny", "micro", "hand", "doto", "bit", "ps2p", "bench", "jac", "sixty"];
 export const LOOK_MENUS = ["list", "grid", "text"];
+import { syncMinutes } from "../page/sync-model.js";
+
 export const LOOK_OPTS = { windows: ["stripes", "platinum", "flat"], colour: ["mono", "red", "colour"], wall: ["dither", "plain", "blue", "green"], shadow: ["on", "off"], bars: ["red", "same", "grad", "none"] };
 export const LOOK_KEYS = { theme: "theme", font: "font", menu_style: "menuStyle", accent: "accent", windows: "windows", colour: "colour", wall: "wall", shadow: "shadow", bars: "bars", font_display: "fontDisplay", font_text: "fontText", font_label: "fontLabel" };
+
+// The sync schedule is sent only once a parent has set it (an unchanged phone keeps its config; the app derives the same from the older fields).
+// The phone is given minutes; "wa" and "locEvery" are overridden for apps that do not know the schedule.
+function syncFields(m) {
+  if (m.sync_every === undefined) return {};
+  const t = syncMinutes(m);
+  return { syncEvery: t.every, calEvery: t.cal, mailEvery: t.mail, waEvery: t.wa, wa: t.wa < 0 ? "off" : t.wa === 0 ? "open" : t.wa <= 30 ? "30" : "60", locEvery: t.loc, ...(t.locManual ? { locManual: true } : {}) };
+}
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const sortedUnique = (a) => [...new Set(a)].sort();
@@ -116,6 +126,7 @@ export function buildConfig(child, nowMs, options = null) {
       location: LOC_MODES.includes(m.location) ? m.location : "off", locEvery: Math.max(0, intOr(m.loc_every, 30)),
       notes: NOTE_MODES.includes(m.notes) ? m.notes : "show",
       idleMin: Math.max(0, Math.min(intOr(m.idle_min, 10), 1440)), screenOffMin: Math.max(0, Math.min(intOr(m.screen_off_min, 5), 1440)),
+      ...syncFields(m),
     };
   }
   const cfg = {

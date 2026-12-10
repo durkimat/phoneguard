@@ -10,7 +10,7 @@ export const absentMs = (everyMin) => Math.max(warnAfterMs(everyMin) * 3, 180 * 
 /** The position setting of the mode in force, or null when it asks for none. Live reporting is every 0 minutes. */
 export function expected(cfg, modeNow) {
   const m = cfg?.modes?.[modeNow];
-  return m && (m.location === "gps" || m.location === "network") ? { mode: modeNow, accuracy: m.location, every: Math.max(0, Number(m.locEvery) || 0) } : null;
+  return m && (m.location === "gps" || m.location === "network") ? { mode: modeNow, accuracy: m.location, every: Math.max(0, Number(m.locEvery) || 0, Number(m.syncEvery) || 0) } : null; // positions arrive with a sync
 }
 
 /**

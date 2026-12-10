@@ -1,5 +1,6 @@
 // Parent actions and sync merging for one guarded phone: a port of ha/custom_components/phoneguard/hub.py.
 // Pure functions over two plain objects: `child` (what the parent sets) and `rt` (what the phone reported and short-lived state such as a boost).
+import { CYCLES, JOBS, SYNC_KEYS } from "../page/sync-model.js";
 import * as S from "./schedule.js";
 import * as PW from "./power.js";
 import * as RD from "./radios.js";
@@ -139,6 +140,8 @@ export function validateChild(ch, nowMs, options = null) {
     if (!S.NOTE_MODES.includes(m.notes ?? "show")) fail(`mode '${mid}' has an unknown notifications setting '${m.notes}'`);
     if (!S.LOC_MODES.includes(m.location ?? "off")) fail(`mode '${mid}' has an unknown location setting '${m.location}'`);
     if (!intIn(m.loc_every ?? 30, 0, 1440)) fail(`mode '${mid}' needs location minutes between 0 (live) and 1440`);
+    if ("sync_every" in m && !CYCLES.some(([c]) => c === m.sync_every)) fail(`mode '${mid}' has an unknown sync time`);
+    for (const j of JOBS) if (j.key in m && !j.options.some(([v]) => v === m[j.key])) fail(`mode '${mid}' has an unknown sync setting for ${j.label}`);
     if (!intIn(m.screen_off_min ?? 5, 0, 1440)) fail(`mode '${mid}' needs screen-off minutes between 0 (never) and 1440`);
     if (!intIn(m.idle_min ?? 10, 0, 1440)) fail(`mode '${mid}' needs idle minutes between 0 (never) and 1440`);
     if (!S.SOUNDS.includes(m.sound ?? "normal")) fail(`mode '${mid}' has an unknown sound setting '${m.sound}'`);
@@ -170,7 +173,7 @@ export function copySettings(src, dst, parts, nowMs, options) {
     else if (part === "whatsapp") patch.whatsapp = clone(S.whatsappWithDefaults(src));
     else if (part === "mode_options") {
       const modes = clone(dst.modes);
-      for (const [mid, m0] of Object.entries(src.modes)) if (mid in modes) { const m = S.modeWithDefaults(mid, m0); modes[mid].gray = m.gray ?? false; modes[mid].auto_new = Boolean(m.auto_new); for (const k of S.LOCKDOWN_KEYS) modes[mid][k] = m[k]; }
+      for (const [mid, m0] of Object.entries(src.modes)) if (mid in modes) { const m = S.modeWithDefaults(mid, m0); modes[mid].gray = m.gray ?? false; modes[mid].auto_new = Boolean(m.auto_new); for (const k of S.LOCKDOWN_KEYS) modes[mid][k] = m[k]; for (const k of SYNC_KEYS) { if (k in m) modes[mid][k] = m[k]; else delete modes[mid][k]; } }
       patch.modes = modes;
     } else fail(`unknown part '${part}'`);
     done.push(part);

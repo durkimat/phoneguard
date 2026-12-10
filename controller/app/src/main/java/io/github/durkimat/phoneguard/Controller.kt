@@ -79,6 +79,7 @@ object Controller {
         val locationOn = eff.location != "off" || Engine.whereTo(cfg, now) || Tracker.active(app)
         LocationLock.set(app, off = !locationOn); if (locationOn) LocationLock.require(app); lap("loclock")
         LocationReporter.apply(app, eff.location, eff.locEvery); lap("locrep")
+        SyncClock.apply(app, eff)
         Tracker.reconcile(app); lap("track") // "Track now" carries on after a restart, and ends on time
         // notifications: on or off for this mode, and the apps HA hides; run the current ones through the rules again when that changed
         val hide = cfg?.notesHide ?: emptySet()
@@ -140,6 +141,7 @@ object Controller {
             }
             SoundEnforcer.apply(app, eff.sound)
             io.github.durkimat.phoneguard.whatsapp.WhatsApp.apply(app, Store.config(app), eff)
+            SyncClock.apply(app, eff) // an Open phone checks its calendars and email on the same timer
         } catch (e: Throwable) { Log.log(app, "open options: ${e.javaClass.simpleName}") }
         try { NoPopups.baseline(app) } catch (e: Exception) { Log.log(app, "open no-popups: ${e.javaClass.simpleName}") }
         try { io.github.durkimat.phoneguard.net.RadioManager.evaluate(app, "config") } catch (e: Exception) { Log.log(app, "open radio: ${e.javaClass.simpleName}") }

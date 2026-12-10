@@ -13,7 +13,7 @@ data class Lockdown(val launcher: String, val touch: Boolean, val shade: Boolean
 }
 
 /** Everything the enforcer needs for one moment. Equal values mean no visible change. */
-data class Effective(val modeId: String, val allowed: Allowed, val gray: Boolean, val lockdown: Lockdown = Lockdown.OPEN, val sound: String = "normal", val inbound: Boolean = true, val wa: String = "open", val waApp: String = "auto", val camera: Boolean = true, val location: String = "off", val locEvery: Int = 30, val notes: String = "show", val idleMin: Int = 10, val radio: String = "any", val radiosSleep: Boolean = true, val dataWidget: Boolean = true, val nowStrip: Boolean = true)
+data class Effective(val modeId: String, val allowed: Allowed, val gray: Boolean, val lockdown: Lockdown = Lockdown.OPEN, val sound: String = "normal", val inbound: Boolean = true, val wa: String = "open", val waApp: String = "auto", val camera: Boolean = true, val location: String = "off", val locEvery: Int = 30, val notes: String = "show", val idleMin: Int = 10, val radio: String = "any", val radiosSleep: Boolean = true, val dataWidget: Boolean = true, val nowStrip: Boolean = true, val sync: SyncPlan.Times = SyncPlan.Times())
 
 object Engine {
     const val EMERGENCY = "emergency"
@@ -69,6 +69,7 @@ object Engine {
         var camera = s.camera
         var location = s.location
         var locEvery = s.locEvery
+        var sync = s.sync
         var notes = s.notes
         var radio = s.radio
         var radiosSleep = s.radiosSleep
@@ -77,7 +78,7 @@ object Engine {
         if (boost != null && boost.mode == SETUP && now < boost.until) {
             // setup window: only WhatsApp and the store (Messages and calls are ours and the phone's), touch on, calls allowed, radios awake, the real WhatsApp shown;
             // what the mode said about sound, camera, position and notes stays
-            return Effective(SETUP, Allowed(false, SETUP_APPS), false, Lockdown("nokia", true, false, false), sound, true, wa, "full", camera, location, locEvery, notes, s.idleMin, radio, false, dataWidget, nowStrip)
+            return Effective(SETUP, Allowed(false, SETUP_APPS), false, Lockdown("nokia", true, false, false), sound, true, wa, "full", camera, location, locEvery, notes, s.idleMin, radio, false, dataWidget, nowStrip, sync)
         }
         if (boost != null && now < boost.until) {
             val b = modeDef(cfg, boost.mode)
@@ -87,6 +88,7 @@ object Engine {
             sound = louder(sound, b.sound)
             inbound = inbound || b.inbound
             wa = moreOften(wa, b.wa)
+            sync = SyncPlan.merge(sync, b.sync)
             waApp = moreFull(waApp, b.waApp)
             camera = camera || b.camera
             if (b.notes == "show") notes = "show"
@@ -104,7 +106,7 @@ object Engine {
         }
         // SIM method: the official app is the account's primary and stays out of sight (our screens read it through the linked-device link); only an explicit "full" shows it
         if (cfg?.whatsapp?.setup == "sim" && waApp == "auto") waApp = "simple"
-        return Effective(id, Allowed(all, if (all) emptySet() else pkgs), gray, ld, sound, inbound, wa, waApp, camera, location, locEvery, notes, s.idleMin, radio, radiosSleep, dataWidget, nowStrip)
+        return Effective(id, Allowed(all, if (all) emptySet() else pkgs), gray, ld, sound, inbound, wa, waApp, camera, location, locEvery, notes, s.idleMin, radio, radiosSleep, dataWidget, nowStrip, sync)
     }
 
     /** The more open of two radio settings (a boost never takes radio away). */

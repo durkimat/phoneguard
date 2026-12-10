@@ -210,7 +210,7 @@ class LauncherActivity : Activity() {
         // debug builds only, for the emulator: `am start -S -n ... --es pg_where_demo 1` shows a made-up journey on the map; `--es pg_where_dot "51.7525,-0.3340,90"` puts the dot (lat,lon,heading)
         if (io.github.durkimat.phoneguard.BuildConfig.DEBUG) debugExtras(intent)
         // mail is looked at when the launcher comes to the front, at most every 15 minutes, and never in a mode that hides it (School)
-        if (LauncherData.musicShown(this) && io.github.durkimat.phoneguard.mail.Mail.account(this) != null) mailSync(false)
+        if (LauncherData.musicShown(this) && io.github.durkimat.phoneguard.mail.Mail.account(this) != null) mailSync(false, mailEveryMin())
         // debug builds only: `am start -S -n ... --es pg_mail_demo 1` sets up the made-up mailbox so the mail screens can be tried without an account
         if (io.github.durkimat.phoneguard.BuildConfig.DEBUG && intent?.getStringExtra("pg_mail_demo") != null) {
             intent.removeExtra("pg_mail_demo")
@@ -1273,10 +1273,13 @@ class LauncherActivity : Activity() {
         model.mailConfig = m.account(this); model.mailInbox = m.inbox(this); model.mailSent = m.sent(this)
     }
     /** Shows the kept mail at once, then checks the server if it has been a while (or [force]) and nothing else is checking. */
-    private fun mailSync(force: Boolean) {
+    /** How often this mode checks email by itself, in minutes (0 or less: only when asked). */
+    private fun mailEveryMin(): Int = io.github.durkimat.phoneguard.core.SyncPlan.mail(io.github.durkimat.phoneguard.core.Engine.effective(io.github.durkimat.phoneguard.Store.config(this), io.github.durkimat.phoneguard.Store.boost(this), io.github.durkimat.phoneguard.Clock.now()).sync)
+
+    private fun mailSync(force: Boolean, everyMin: Int = 15) {
         mailPush()
         val m = io.github.durkimat.phoneguard.mail.Mail
-        if (m.account(this) == null || mailBusy || (!force && !m.stale(this))) { refresh(); return }
+        if (m.account(this) == null || mailBusy || (!force && (everyMin <= 0 || !m.stale(this, everyMin * 60_000L)))) { refresh(); return }
         mailBusy = true; model.mailStatus = "Checking..."; refresh()
         Thread {
             val e = m.sync(this)
@@ -1585,6 +1588,7 @@ class LauncherActivity : Activity() {
 
     private fun checkNow() {
         checkingNow = true
+        io.github.durkimat.phoneguard.SyncClock.runAll(this) // calendar, email and WhatsApp too
         val done = { _: String -> ui.post { checkingNow = false; ui.removeCallbacks(aboutTick); ui.post(aboutTick) }; Unit }
         if (io.github.durkimat.phoneguard.companion.WorkerLink.isPaired(this)) io.github.durkimat.phoneguard.companion.WorkerLink.checkNow(this, done)
         else io.github.durkimat.phoneguard.Link.checkNow(this, done)

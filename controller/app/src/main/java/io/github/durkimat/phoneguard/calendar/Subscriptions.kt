@@ -66,13 +66,14 @@ object Subscriptions {
 
     /** Fetches each feed that is due (or all, with [force]). Needs a network; call it where the phone's radio is already awake. */
     @Synchronized
-    fun refresh(c: Context, force: Boolean = false) {
+    fun refresh(c: Context, force: Boolean = false, onlyNew: Boolean = false) {
         val s = store(c); val now = System.currentTimeMillis()
         val subs = s.subs()
-        if (subs.none { force || it.fetched == 0L || now - it.fetched >= EVERY_MS || now < it.fetched }) return
+        fun wanted(x: Sub) = force || x.fetched == 0L || (!onlyNew && (now - x.fetched >= EVERY_MS || now < x.fetched))
+        if (subs.none { wanted(it) }) return
         val out = ArrayList<Sub>()
         for (sub in subs) {
-            if (!(force || sub.fetched == 0L || now - sub.fetched >= EVERY_MS || now < sub.fetched)) { out += sub; continue }
+            if (!wanted(sub)) { out += sub; continue }
             val url = Vault.open(sub.sealedUrl)
             if (url == null) { out += sub.copy(error = "Link unreadable"); continue }
             out += try {
