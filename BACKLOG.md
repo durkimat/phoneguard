@@ -4,6 +4,9 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 
 ## Agreed, not started
 
+### Add-on tools, ideas from the Light Phone (owner, 2026-12-10, under discussion)
+Light Phone III has a library of about 40 reviewed community tools, built with its own Kotlin SDK (open source required, permission allowlist, no feeds, ads or tracking; Light builds and signs). Options for us: (1) a curated list of reviewed apps installed from the parent page; (2) "mini tools" with no code on the phone: a description of lists, text and forms from the companion or a web address, drawn by the phone's keypad screens; (3) a full SDK (too much to run). Suggested: 2, with 1 for real apps. Nothing built.
+
 ### Sync, backup and a simple browser: how they fit together (assessed 2026-12-09, nothing built)
 Owner wants: a browser showing one page at a time with minimal chrome (3-5 tabs, history, reopen), D-pad driven, bookmarks synced; and a way to sync or back up
 bookmarks, contacts, calendars, email, WhatsApp and SMS, using the companion where it makes sense. Research notes: docs/research-sync-and-browser.md.
