@@ -4,6 +4,11 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 
 ## Agreed, not started
 
+### One sync schedule for everything that uses data (owner, 2026-12-10, design under discussion)
+Today there are separate timers: companion check-in (15 min), calendar feeds (about hourly, with the check-in), email (when the home screen opens, 15 min), WhatsApp (per-mode minutes, own alarm), location (per-mode minutes, own alarm).
+Proposal: each mode sets one base cycle; each service follows every Nth cycle or only on demand; one radio wake runs everything due; a Sync button runs it now; calls, ring, Track now and sending a message stay immediate.
+Calendars (owner: Google, child sees and edits their own, sees others): proposed route is DAVx5 on the phone (Google sign-in, two-way, Android calendar store), triggered by the sync schedule. Trial needed first.
+
 ### Add-on tools, ideas from the Light Phone (owner, 2026-12-10, under discussion)
 Light Phone III has a library of about 40 reviewed community tools, built with its own Kotlin SDK (open source required, permission allowlist, no feeds, ads or tracking; Light builds and signs). Options for us: (1) a curated list of reviewed apps installed from the parent page; (2) "mini tools" with no code on the phone: a description of lists, text and forms from the companion or a web address, drawn by the phone's keypad screens; (3) a full SDK (too much to run). Suggested: 2, with 1 for real apps. Nothing built.
 
