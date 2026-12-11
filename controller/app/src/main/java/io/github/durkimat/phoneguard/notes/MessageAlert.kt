@@ -32,7 +32,7 @@ object MessageAlert {
                 if (SoundLevels.buzzes(c, SoundLevels.MSG)) try { c.getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(200, VibrationEffect.DEFAULT_AMPLITUDE)) } catch (_: Exception) { }
                 Log.log(c, "message: during a call, one short buzz only"); return
             }
-            ScreenWake.wake(c) // lights the screen for about fifteen seconds unless someone touches the phone
+            // the screen is not lit for a text: it wakes only for the power key, a call or an alarm (ScreenWake stays for a per-mode switch later)
             ToneStore.notify(c, slot) // the tone and the buzz, by the ringer choice and the Messages level
             Log.log(c, "message: alert ($slot, choice $eff)")
         } catch (e: Exception) { Log.log(c, "message: alert failed ${e.javaClass.simpleName}") }

@@ -246,8 +246,50 @@ object ErrorDialogs {
  * the detector in NoteService/F2Service logs whatever still appears, so leaks are found by looking at the log, not by the owner.)
  */
 object NoPopups {
-    fun baseline(c: Context) { HeadsUp.set(c, off = true); ErrorDialogs.set(c, hidden = true) }
-    fun release(c: Context) { HeadsUp.set(c, false); ErrorDialogs.set(c, false) }
+    fun baseline(c: Context) { HeadsUp.set(c, off = true); ErrorDialogs.set(c, hidden = true); MotionWake.set(c, off = true) }
+    fun release(c: Context) { HeadsUp.set(c, false); ErrorDialogs.set(c, false); MotionWake.set(c, false) }
+}
+
+/**
+ * The screen wakes only for the power key, a call and an alarm, like an old Nokia: not when the phone is lifted, tapped or moved. Every
+ * Android and LineageOS setting that wakes it that way is switched off (and the original put back on release). A setting that is not
+ * there is written as 0 as well, because the phone's built-in default for it can be "on". Lineage's own table is only ever inserted into
+ * (see [HardKeys]).
+ */
+object MotionWake {
+    private val secure = listOf("wake_gesture_enabled", "doze_pulse_on_pick_up", "doze_pulse_on_double_tap", "doze_wake_screen_gesture", "doze_wake_display_gesture",
+        "doze_quick_pickup_gesture", "doze_tap_screen_gesture", "doze_always_on", "double_tap_to_wake", "proximity_on_wake")
+    private val lineage = listOf("doze_pulse_on_pick_up", "double_tap_to_wake", "proximity_on_wake", "tap_to_wake")
+    private val lineageUri = android.net.Uri.parse("content://lineagesettings/secure")
+    private fun prefs(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("motionwake", Context.MODE_PRIVATE)
+
+    private fun lineageRead(c: Context, name: String): Int? = try {
+        c.contentResolver.query(lineageUri, arrayOf("value"), "name=?", arrayOf(name), null)?.use { if (it.moveToFirst()) it.getString(0)?.toIntOrNull() else null }
+    } catch (_: Exception) { null }
+
+    fun set(c: Context, off: Boolean) {
+        val r = c.contentResolver; val p = prefs(c)
+        for (key in secure) try {
+            val now = Settings.Secure.getInt(r, key, -1)
+            if (off) {
+                if (!p.contains("s_$key")) p.edit().putInt("s_$key", now).apply()
+                if (now != 0) Settings.Secure.putInt(r, key, 0)
+            } else if (p.contains("s_$key")) {
+                if (p.getInt("s_$key", -1) >= 0) Settings.Secure.putInt(r, key, p.getInt("s_$key", 0))
+                p.edit().remove("s_$key").apply()
+            }
+        } catch (_: Exception) { }   // a setting this build does not have is skipped
+        for (key in lineage) try {
+            val now = lineageRead(c, key) ?: -1
+            if (off) {
+                if (!p.contains("l_$key")) p.edit().putInt("l_$key", now).apply()
+                if (now != 0) c.contentResolver.insert(lineageUri, android.content.ContentValues().apply { put("name", key); put("value", "0") })
+            } else if (p.contains("l_$key")) {
+                if (p.getInt("l_$key", -1) >= 0) c.contentResolver.insert(lineageUri, android.content.ContentValues().apply { put("name", key); put("value", p.getInt("l_$key", 0).toString()) })
+                p.edit().remove("l_$key").apply()
+            }
+        } catch (_: Exception) { }
+    }
 }
 
 /** A keypad phone has no sideways mode: keep the screen upright while the Nokia screens are in use, and put the setting back after. */

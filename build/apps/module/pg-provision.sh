@@ -37,6 +37,8 @@ finish() {
   timeout 20 cmd settings put global heads_up_notifications_enabled 0
   # No ambient display: its dream woke the screen five seconds after every sleep timeout (also set by an overlay; this holds after a settings reset).
   timeout 20 cmd settings put secure doze_enabled 0
+  # No waking the screen by lifting, tapping or moving the phone: only the power key, a call or an alarm (Phone Guard keeps these off too: MotionWake in Lockdown.kt).
+  for k in wake_gesture_enabled doze_pulse_on_pick_up doze_pulse_on_double_tap doze_wake_screen_gesture doze_wake_display_gesture doze_quick_pickup_gesture doze_tap_screen_gesture doze_always_on; do timeout 20 cmd settings put secure $k 0; done
   timeout 20 cmd settings put global hide_error_dialogs 1
   timeout 20 cmd settings put secure theme_customization_overlay_packages '{"android.theme.customization.color_source":"preset","android.theme.customization.system_palette":"3DDC84","android.theme.customization.accent_color":"3DDC84","_applied_timestamp":1}'
   timeout 20 cmd activity start-activity --user 0 -a android.intent.action.MAIN -c android.intent.category.HOME
