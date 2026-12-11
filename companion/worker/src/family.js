@@ -6,6 +6,8 @@ import * as H from "./hub/hub.js";
 import * as LW from "./hub/location-watch.js";
 import * as BD from "./hub/badge.js";
 import * as FW from "./hub/follow.js";
+import * as WK from "./hub/wake.js";
+import * as CS from "./hub/cosmic.js";
 import * as PW from "./hub/power.js";
 import * as LT from "./hub/location-tries.js";
 import { cleanSystemUpdate, reportedSystem } from "./hub/system-update.js";
@@ -233,12 +235,37 @@ export class Family extends DurableObject {
     };
   }
 
+  // ---- waking a phone by text (docs/wake-by-text.md) ----------------------------------------------------------------------------
+
+  /** The parent's Cosmic SMS account: {user, pass, sender}. Never sent back to a page. */
+  smsAccount() { const r = this.sql.exec("SELECT v FROM meta WHERE k='sms'").toArray()[0]; return r ? JSON.parse(r.v) : null; }
+  smsView() { const a = this.smsAccount(); return a ? { set: true, user: a.user, sender: a.sender } : { set: false }; }
+  /** Texts a phone awake when something waits for it and its next check-in is more than two minutes off. force: send now whatever the rule says (the parent's test). */
+  async maybeWake(did, force = false) {
+    const h = this.load(did), w = h?.ch.wake; if (!w?.on || !w.key) return { sent: false, why: "off" };
+    const now = Date.now(), cfg = this.refreshConfig(did, h, now).cfg, md = cfg.modes[S.resolveMode(cfg, H.activeBoost(h.rt, now), now)] ?? {};
+    const d = force ? { send: true } : h.rt.state?.wake !== true ? { send: false, why: "the phone cannot be woken by text yet" }
+      : WK.decide({ on: w.on, number: w.number, now, lastSeen: h.rt.last_seen, cycleMin: Number(md.syncEvery) || 15, grid: Number.isFinite(md.syncEvery), sent: w.sent ?? [] });
+    if (!d.send) return { sent: false, why: d.why };
+    const account = this.smsAccount();
+    const record = (change) => { const g = this.load(did); if (g?.ch.wake) { Object.assign(g.ch.wake, change); this.save(did, g); } };
+    if (!account) { record({ last: { at: now, ok: false, detail: "no text service is set up" } }); return { sent: false, why: "no text service is set up" }; }
+    const ctr = (w.ctr ?? 0) + 1, r = await CS.send(account, w.number, await WK.messageFor(w.key, ctr));
+    const g = this.load(did); const cur = g?.ch.wake ?? w;
+    record({ ctr: Math.max(ctr, cur.ctr ?? 0), sent: [...(cur.sent ?? []).filter((t) => now - t < 3_600_000), now], last: { at: now, ok: r.ok, detail: r.detail } });
+    return { sent: r.ok, why: r.ok ? "" : r.detail };
+  }
+
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/ha/")) return this.haApi(req, url);
     const parentChange = req.method === "POST" && (url.pathname === "/options" || url.pathname.startsWith("/devices/"));
     const res = await this.handle(req);
-    if (parentChange && res.ok) this.bumpRev();   // any of them: simpler than listing which ones reach the phone, and never misses one
+    if (parentChange && res.ok) {
+      this.bumpRev();   // any of them: simpler than listing which ones reach the phone, and never misses one
+      const w = /^\/devices\/([a-z0-9]+)\/(ring|message|follow)$/.exec(url.pathname);
+      if (w) await this.maybeWake(w[1]).catch(() => {});   // something now waits for the phone: text it awake if its next check-in is far off
+    }
     return res;
   }
 
@@ -390,8 +417,18 @@ export class Family extends DurableObject {
       return json({ ok: true });
     }
 
+    // parent: the text service account (Cosmic SMS). The password is kept, never returned.
+    if (path === "/sms" && m === "GET") return json(this.smsView());
+    if (path === "/sms" && m === "POST") {
+      if (body.clear) { this.sql.exec("DELETE FROM meta WHERE k='sms'"); return json(this.smsView()); }
+      const old = this.smsAccount() ?? {}, user = String(body.user ?? old.user ?? "").trim().slice(0, 80), pass = String(body.pass || old.pass || "").slice(0, 120), sender = String(body.sender ?? old.sender ?? "PhoneGuard").trim().slice(0, 11) || "PhoneGuard";
+      if (!user || !pass) return json({ error: "the username and the API password are both needed" }, 400);
+      if (!/^[A-Za-z0-9]{1,11}$/.test(sender)) return json({ error: "the sender name is letters and digits, up to 11" }, 400);
+      this.sql.exec("INSERT OR REPLACE INTO meta VALUES ('sms', ?)", JSON.stringify({ user, pass, sender })); return json(this.smsView());
+    }
+
     // parent: family options (the Spotify app's public Client ID, switches)
-    if (path === "/options" && m === "GET") return json({ ...this.options(), latest: this.latest(), companion: { version: COMPANION_VERSION, schema: SCHEMA, protocol: PROTOCOL } });
+    if (path === "/options" && m === "GET") return json({ ...this.options(), sms: this.smsView(), latest: this.latest(), companion: { version: COMPANION_VERSION, schema: SCHEMA, protocol: PROTOCOL } });
     if (path === "/options" && m === "POST") {
       const o = this.options();
       for (const [k, val] of Object.entries(body)) {
@@ -458,7 +495,7 @@ export class Family extends DurableObject {
         const span = this.sql.exec("SELECT MIN(t) a, MAX(t) b, COUNT(*) n FROM fixes WHERE did=?", did).toArray()[0];
         return json({ points, thinned: step > 1, retention_days: this.historyDays(), stored: span.n, first: span.a, last: span.b });
       }
-      if (sub === "view" && m === "GET") { const following = this.follow(did); FW.overlay(h.rt, following); const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, quota: this.quota(did, now), active_at: this.activeAt?.get(did) ?? null, badge: this.badge(did), follow: FW.forParent(following, now) }); }
+      if (sub === "view" && m === "GET") { const following = this.follow(did); FW.overlay(h.rt, following); const v = H.view(h.ch, h.rt, opts, this.latest(), now); this.save(did, h); return json({ ...v, wake_account: this.smsView().set, quota: this.quota(did, now), active_at: this.activeAt?.get(did) ?? null, badge: this.badge(did), follow: FW.forParent(following, now) }); }
       if (m !== "POST") return json({ error: "not found" }, 404);
       const done = (extra = {}) => {
         this.save(did, h); const r = this.refreshConfig(did, h, now);
@@ -471,6 +508,8 @@ export class Family extends DurableObject {
           const next = sub === "follow" ? FW.ask(had, body.minutes, now, "f" + randomCode(10).toLowerCase()) : sub === "follow/extend" ? FW.extend(had, body.minutes, now) : FW.stop(had, now);
           this.setFollow(did, next); return done({ follow: FW.forParent(next, now) });
         }
+        if (sub === "wake") { H.setWake(h.ch, body); return done(); }
+        if (sub === "wake/send") { this.save(did, h); const r = await this.maybeWake(did, true); return json({ ok: r.sent, ...r }); }
         if (sub === "badge") { this.setBadge(did, body); return json({ ok: true, badge: this.badge(did) }); }
         if (sub === "child") { H.updateChild(h.ch, body.patch ?? {}, now, opts); return done(); }
         if (sub === "override") { H.setOverride(h.ch, body.mode, now, opts); return done(); }

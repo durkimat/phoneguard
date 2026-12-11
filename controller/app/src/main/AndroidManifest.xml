@@ -53,6 +53,7 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
@@ -252,6 +253,10 @@
         <receiver android:name=".SyncReceiver" android:directBootAware="true" android:exported="true"
             android:permission="android.permission.DUMP" />
 
+        <!-- a text that wakes the phone (WakeText.kt): only whole "pg-wake" texts that verify against this phone's key do anything -->
+        <receiver android:name=".WakeReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999"><action android:name="android.provider.Telephony.SMS_RECEIVED" /></intent-filter>
+        </receiver>
         <receiver android:name=".NudgeReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="io.github.durkimat.phoneguard.SYNC" />

@@ -426,6 +426,7 @@ object WorkerLink {
         try { io.github.durkimat.phoneguard.net.DataUsage.state(c)?.let { st.put("data", it) } } catch (_: Exception) { }
         try { st.put("store", io.github.durkimat.phoneguard.StoreApp.state(c)) } catch (_: Exception) { }
         st.put("storeInstall", io.github.durkimat.phoneguard.StoreInstall.SUPPORTED)
+        st.put("wake", io.github.durkimat.phoneguard.WakeText.ready(c))
         try { st.put("imageApps", io.github.durkimat.phoneguard.ImageAppState.state(c)) } catch (_: Exception) { }
         st.put("spotifyInstalled", io.github.durkimat.phoneguard.music.MusicController.spotifyInstalled(c))
         return p

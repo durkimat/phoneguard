@@ -278,9 +278,9 @@ object LauncherData {
     } catch (_: Exception) { 0 }
 
     private fun newMessages(c: Context): Int = try {
-        c.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf("address", "date"), "read=0", null, null)?.use { cur ->
+        c.contentResolver.query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf("address", "date", "body"), "read=0", null, null)?.use { cur ->
             var n = 0
-            while (cur.moveToNext()) if (cur.getLong(1) > seenSms(c, cur.getString(0).orEmpty())) n++
+            while (cur.moveToNext()) if (cur.getLong(1) > seenSms(c, cur.getString(0).orEmpty()) && !io.github.durkimat.phoneguard.WakeText.isWake(c, cur.getString(2).orEmpty())) n++
             n
         } ?: 0
     } catch (_: Exception) { 0 }
@@ -381,6 +381,7 @@ object LauncherData {
                 while (n++ < SMS_ROWS && cur.moveToNext()) {
                     val addr = cur.getString(0) ?: continue
                     val type = cur.getInt(3)
+                    if (type == 1 && io.github.durkimat.phoneguard.WakeText.isWake(c, cur.getString(1).orEmpty())) continue   // a text that woke the phone is not a message for the child
                     raws.add(Raw(addr, Msg(cur.getString(1).orEmpty(), cur.getLong(2), type != 1), type == 1 && cur.getInt(4) == 0 && cur.getLong(2) > seenSms(c, addr)))
                 }
             }

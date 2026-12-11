@@ -27,6 +27,7 @@ class NoteService : NotificationListenerService() {
             if (n.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT) != 0) return
             hushMessagingChannels(sbn.packageName)
             val ex = n.extras
+            if (listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT).any { k -> ex.getCharSequence(k)?.toString()?.let { io.github.durkimat.phoneguard.WakeText.isWake(this, it.trim()) } == true }) { cancelNotification(sbn.key); return }   // a wake text: no sound, nothing to see
             val sig = (ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()) + "|" + (ex.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()) + "|" + n.`when`
             if (textSeen[sbn.key] == sig) return
             textSeen[sbn.key] = sig

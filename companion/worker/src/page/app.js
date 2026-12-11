@@ -201,6 +201,20 @@ function devicesPage(phones, fam) {
   return out;
 }
 
+// The text service (Cosmic SMS) that wakes a phone by text. The password is kept by the companion and never shown again.
+function smsCard(fam) {
+  const st = status(), sms = fam.sms ?? { set: false }, user = h("input", { value: sms.user ?? "", placeholder: "Account username", autocomplete: "off", "aria-label": "Cosmic SMS username" }),
+    pass = h("input", { type: "password", placeholder: sms.set ? "API password set (type a new one to replace it)" : "API password", autocomplete: "off", "aria-label": "Cosmic SMS API password" }),
+    sender = h("input", { value: sms.sender ?? "PhoneGuard", maxlength: "11", autocomplete: "off", "aria-label": "Sender name" });
+  const call = (body, ok) => { st("mut", "Saving..."); return api("/sms", "POST", body).then(() => { st("ok", ok); render(); }, (e) => st("bad", e.message)); };
+  return h("div", { class: "card" },
+    h("p", { class: "mut" }, "Lets a phone be woken by a text when something is waiting for it and it will not check in for a while (Track now, Ring, Message). Sign up at cosmicsms.com, add a little credit, and copy the username and API password from its Settings. A text costs a few pence."),
+    h("p", { class: sms.set ? "ok" : "mut" }, sms.set ? `Set up for ${sms.user}.` : "Not set up yet."),
+    field("Username", user), field("API password", pass), field("Sender name", sender, "Shown as who the text is from: letters and digits, up to 11."),
+    h("div", { class: "row" }, h("button", { class: "pri", on: { click: () => call({ user: user.value, pass: pass.value, sender: sender.value }, "Saved.") } }, "Save"),
+      sms.set ? h("button", { on: { click: () => confirm("Remove the text service? Phones will no longer be woken by text.") && call({ clear: true }, "Removed.") } }, "Remove") : null), st.el);
+}
+
 // The Settings section: the switches that apply to every phone, the sign-in, and the companion's version.
 function settingsPage(fam) {
   const st = status(), save = (patch, ok = "Saved.") => api("/options", "POST", patch).then(() => st("ok", ok), (e) => st("bad", e.message));
@@ -216,6 +230,8 @@ function settingsPage(fam) {
       sw("Put Spotify on phones once connected", "The Spotify app is put on the phone by itself once Spotify is signed in.", fam.spotify_app_auto !== false, (c) => ({ spotify_app_auto: c })),
       h("label", { class: "fld" }, h("span", {}, "Keep location history", h("small", {}, "Positions are kept in your own companion for this many days, then deleted.")), hist),
       st.el),
+    h("h2", {}, "Text messages"),
+    smsCard(fam),
     h("h2", {}, "Home Assistant"),
     homeAssistantCard(),
     h("h2", {}, "About"),

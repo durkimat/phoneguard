@@ -540,8 +540,19 @@ export async function phoneScreen(ctx, did, area = "") {
 
   // ---- Services: one card per service; its forms are on its own page (services/<name>) --------------------------------------------
   const stations = (v.radio_stations ?? []).length, placed = v.location, calendars = v.calendars?.length ?? 0;
+  const stWake = status(), wk = v.wake ?? {}, wNum = h("input", { value: wk.number ? "+" + wk.number : "", placeholder: "The phone's own number, e.g. 07700 900701", autocomplete: "off", "aria-label": "The phone's own number" });
+  const wakeLast = wk.last ? `Last text ${ago(wk.last.at)}: ${wk.last.ok ? "sent" : "not sent (" + wk.last.detail + ")"}.` : "";
+  const wakeSec = sec("Wake by text", h("p", { class: "mut" }, "When you ask for Track now, a ring or a message and this phone will not check in for more than two minutes, the companion texts it. The text turns data on and makes the phone check in at once. The child never sees it. It needs the text service in Settings."),
+    h("p", { class: v.device.state?.wake === true ? "ok" : "mut" }, v.device.state?.wake === true ? "The phone can be woken by text." : "The phone needs the newest Phone Guard before it can be woken by text."),
+    !v.wake_account ? h("p", { class: "bad" }, "The text service is not set up yet: add it in Settings.") : null,
+    field("The phone's number", wNum, "The SIM number of this phone."),
+    h("label", { class: "fld chk" }, check(!!wk.on, (c) => act("/wake", { on: c, number: wNum.value }, stWake, c ? "On." : "Off.").then(redraw, () => {})), h("span", {}, "Wake this phone by text")),
+    wakeLast ? h("p", { class: wk.last.ok ? "ok" : "mut" }, wakeLast) : null,
+    h("div", { class: "row" }, h("button", { on: { click: () => act("/wake", { number: wNum.value }, stWake, "Number saved.").then(redraw, () => {}) } }, "Save the number"),
+      h("button", { on: { click: async () => { try { const r = await act("/wake/send", {}, stWake, "Sent."); if (!r.ok) stWake("bad", r.why || "Not sent."); redraw(); } catch { /* shown */ } } } }, "Send a test text")), stWake.el);
   const servicePages = {
     whatsapp: { title: "WhatsApp", on: !!st0.wa?.linked, state: st0.wa?.linked ? "Linked to WhatsApp" : "Not linked yet", body: () => [whatsapp] },
+    wake: { title: "Wake by text", on: !!v.wake?.on, state: v.wake?.on ? `On for +${v.wake.number}` : "Off", body: () => [wakeSec] },
     email: { title: "Email", on: !!v.email, state: v.email ? `Account ${v.email.address}` : "No email account yet", body: () => [emailSec] },
     calendars: { title: "Calendars", on: calendars > 0, state: calendars ? `${calendars} shown on the phone` : "None yet", body: () => [calSec] },
     music: { title: "Music", on: sp.connected || stations > 0, state: `${sp.connected ? "Spotify connected" : "Spotify not connected"} · ${stations ? `${stations} radio ${stations === 1 ? "station" : "stations"}` : "built-in UK radio list"}`, body: () => [spotify, radioSec] },

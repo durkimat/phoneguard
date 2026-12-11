@@ -1,5 +1,7 @@
 // Parent actions and sync merging for one guarded phone: a port of ha/custom_components/phoneguard/hub.py.
 // Pure functions over two plain objects: `child` (what the parent sets) and `rt` (what the phone reported and short-lived state such as a boost).
+import { normalizeNumber } from "./cosmic.js";
+import { newKey as newWakeKey } from "./wake.js";
 import { CYCLES, JOBS, SYNC_KEYS } from "../page/sync-model.js";
 import * as S from "./schedule.js";
 import * as PW from "./power.js";
@@ -355,6 +357,17 @@ export function removeCalendar(ch, id, nowMs, options) {
   updateChild(ch, { calendars: ch.calendars.filter((c) => c.id !== id) }, nowMs, options); setSecret(ch, "calendar." + id, null);
 }
 
+// ---- waking by text (hub/wake.js) ----------------------------------------------------------------------------
+
+export function setWake(ch, { on, number } = {}) {
+  const w = { ...(ch.wake ?? {}) };
+  if (number !== undefined) { const n = number === "" || number == null ? "" : normalizeNumber(number); if (number && !n) fail("that does not look like a phone number"); w.number = n; }
+  if (on !== undefined) w.on = Boolean(on);
+  if (w.on && !w.number) fail("add the phone's number first");
+  if (w.on && !w.key) { w.key = newWakeKey(); w.ctr = 0; }
+  ch.wake = w;
+}
+
 // ---- boost ------------------------------------------------------------------------------------------------------
 
 export function activeBoost(rt, nowMs) { const b = rt.boost; if (b && b.until > nowMs) return b; rt.boost = null; return null; }
@@ -455,6 +468,7 @@ export function view(ch, rt, options, latest, nowMs) {
     lock: { sent: ch.lock ?? null, phone: rt.state?.lock ?? null },
     store: { name: STORE_APPS["com.aurora.store"].name, version: STORE_APPS["com.aurora.store"].version, installed: rt.apps.some((a) => a.pkg === "com.aurora.store"), waiting: (ch.commands ?? []).some((c) => c.kind === "install" && c.pkg === "com.aurora.store"), auto: options?.app_store_auto !== false },
     spotify: spotifyView(ch, rt, options),
+    wake: { on: Boolean(ch.wake?.on), number: ch.wake?.number ?? "", last: ch.wake?.last ?? null, phone_can: rt.state?.wake === true },
     email: ch.email ?? null, email_password_set: Boolean(ch.secrets?.["email.password"]), calendars: (ch.calendars ?? []).map((c) => ({ ...c, url_set: Boolean(ch.secrets?.["calendar." + c.id]) })),
   };
 }

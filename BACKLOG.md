@@ -7,7 +7,7 @@ Things agreed or parked, newest first within each group. Not a promise of order.
 ### One sync schedule (built 2026-12-10, not released; docs/sync-schedule.md)
 Left: release, try on the J36 (battery, ticks while asleep), a Sync button on the calendar screen. Then Google calendars: DAVx5 on the phone, run by this schedule; trial first (can a child's supervised account sign in?).
 
-### Wake the phone without data (owner, 2026-12-10, researched, not built)
+### Wake the phone without data (owner, 2026-12-10, BUILT 2026-12-11, not released; see docs/wake-by-text.md)
 Without mobile data only calls and SMS reach the phone. Proposed: a text with a one-time code that only asks for a sync (instructions still come from the companion, so a forged text can do no more than that). Sent from the parent's own phone by an sms: link on the parent page (free; the companion cannot send SMS without a paid gateway).
 Receiving: RECEIVE_SMS in the app. A normal text also shows in the stock messaging app (only the default SMS app can keep it out); Phone Guard can hide it in its own list and clear the notification. A "data SMS" is invisible but an ordinary messaging app cannot send one. A missed call cannot be told from a real call.
 Owner (2026-12-10): it must be automatic behind actions such as Track now. No free SMS service from Cloudflare. Option: a free Android SMS gateway app on a parent's (or spare) phone that the companion calls (sms-gate.app: open source; textbee: free tier about 300 a month, vendor figures). The companion would hold a key able to send texts from that phone. Send only when the phone has not picked a request up; rate limit; awaiting owner's choice of sending phone.
