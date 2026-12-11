@@ -1,3 +1,6 @@
+### Screen wakes only for power key, call, alarm (owner, 2026-12-11): DONE in 0.11.0, owner confirmed the lift-to-wake stopped
+MotionWake in Lockdown.kt switches off the gesture and tap wake settings; texts no longer light the screen (ScreenWake kept for a possible per-mode switch, not built).
+
 # Phone Guard backlog
 
 Things agreed or parked, newest first within each group. Not a promise of order. See `SPEC.md` for the design.
