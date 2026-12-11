@@ -7,6 +7,7 @@ import * as LW from "./hub/location-watch.js";
 import * as BD from "./hub/badge.js";
 import * as FW from "./hub/follow.js";
 import * as WK from "./hub/wake.js";
+import * as UL from "./hub/unlock.js";
 import * as CS from "./hub/cosmic.js";
 import * as PW from "./hub/power.js";
 import * as LT from "./hub/location-tries.js";
@@ -508,6 +509,8 @@ export class Family extends DurableObject {
           const next = sub === "follow" ? FW.ask(had, body.minutes, now, "f" + randomCode(10).toLowerCase()) : sub === "follow/extend" ? FW.extend(had, body.minutes, now) : FW.stop(had, now);
           this.setFollow(did, next); return done({ follow: FW.forParent(next, now) });
         }
+        if (sub === "unlock") { H.setUnlock(h.ch, body); return done(); }
+        if (sub === "unlock/code") { const r = await UL.make(h.ch, String(body.mode), Number(body.minutes), now); return json({ ok: true, ...r }); }
         if (sub === "wake") { H.setWake(h.ch, body); return done(); }
         if (sub === "wake/send") { this.save(did, h); const r = await this.maybeWake(did, true); return json({ ok: r.sent, ...r }); }
         if (sub === "badge") { this.setBadge(did, body); return json({ ok: true, badge: this.badge(did) }); }

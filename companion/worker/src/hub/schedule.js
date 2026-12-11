@@ -154,6 +154,7 @@ export function buildConfig(child, nowMs, options = null) {
   if (child.email) cfg.email = { address: child.email.address, user: child.email.user, imap: child.email.imap, smtp: child.email.smtp, secret: "email.password" };
   if (child.calendars?.length) cfg.calendars = child.calendars.map((c) => ({ id: c.id, name: c.name, secret: "calendar." + c.id }));
   if (child.wake?.on && child.wake.key) cfg.wake = { key: child.wake.key };   // the phone checks incoming texts against it (hub/wake.js)
+  if (child.unlock?.on && child.unlock.key) cfg.unlock = { key: child.unlock.key, modes: child.unlock.modes };   // the phone checks codes typed as *#NNNNNN against it (hub/unlock.js)
   if (child.lock?.rev) cfg.lock = { rev: child.lock.rev, op: child.lock.op, secret: "lock.pin" };
   const cmds = (child.commands ?? []).filter((c) => c && typeof c === "object");
   // "ring" and "message" carry only their own fields; every other command keeps its shape exactly as before

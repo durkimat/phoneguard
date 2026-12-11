@@ -550,8 +550,20 @@ export async function phoneScreen(ctx, did, area = "") {
     wakeLast ? h("p", { class: wk.last.ok ? "ok" : "mut" }, wakeLast) : null,
     h("div", { class: "row" }, h("button", { on: { click: () => act("/wake", { number: wNum.value }, stWake, "Number saved.").then(redraw, () => {}) } }, "Save the number"),
       h("button", { on: { click: async () => { try { const r = await act("/wake/send", {}, stWake, "Sent."); if (!r.ok) stWake("bad", r.why || "Not sent."); redraw(); } catch { /* shown */ } } } }, "Send a test text")), stWake.el);
+  const stUn = status(), un = v.unlock ?? {}, modeList = Object.entries(v.modes ?? {}).map(([id, m]) => [id, m.name ?? id]);
+  const unModes = new Set(un.modes ?? []), unChecks = modeList.map(([id, name]) => [id, check(unModes.has(id), () => {}), name]);
+  const codeMode = select(modeList.filter(([id]) => unModes.has(id)), (un.modes ?? [])[0] ?? "", () => {}), codeLen = select([[30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [240, "4 hours"]], 60, () => {}), codeOut = h("div", {});
+  const unlockSec = sec("Unlock code", h("p", { class: "mut" }, "A code you make here and the child types on the phone (*#, then the six digits, then the green key) to move it to a mode for a while. It works with no data. A code works once, for about ten minutes, only for the mode and length you chose."),
+    h("p", { class: un.phone_can ? "ok" : "mut" }, un.phone_can ? "The phone accepts codes." : "The phone needs the newest Phone Guard before it accepts codes."),
+    h("div", { class: "fld" }, h("span", {}, "Modes a code may unlock", h("small", {}, "Choose only modes you are happy for the child to reach.")), ...unChecks.map(([, c, name]) => h("label", { class: "chk" }, c, h("span", {}, name)))),
+    h("label", { class: "fld chk" }, check(!!un.on, (c) => act("/unlock", { on: c, modes: unChecks.filter(([, b]) => b.checked).map(([id]) => id) }, stUn, c ? "On." : "Off.").then(redraw, () => {})), h("span", {}, "Allow unlock codes for this phone")),
+    h("div", { class: "row" }, h("button", { on: { click: () => act("/unlock", { modes: unChecks.filter(([, b]) => b.checked).map(([id]) => id) }, stUn, "Saved.").then(redraw, () => {}) } }, "Save the modes")),
+    un.on ? [field("Mode", codeMode), field("For", codeLen),
+      h("div", { class: "row" }, h("button", { class: "pri", on: { click: async () => { try { const r = await act("/unlock/code", { mode: codeMode.value, minutes: Number(codeLen.value) }, stUn, "Made."); codeOut.replaceChildren(h("p", {}, h("strong", { style: "font-size:2rem;letter-spacing:.2em" }, "*#" + r.code), h("small", { class: "mut" }, " until " + new Date(r.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " (ten minutes at most; once)"))); } catch { /* shown */ } } } }, "Make a code")), codeOut] : null,
+    un.used?.length ? h("p", { class: "mut" }, "Used on the phone: " + un.used.slice(-3).map((u) => `${ago(u[0])} (${u[1]}, ${u[2]} min)`).join("; ") + (un.fails ? `. ${un.fails} wrong tries.` : "")) : un.fails ? h("p", { class: "mut" }, `${un.fails} wrong tries on the phone.`) : null, stUn.el);
   const servicePages = {
     whatsapp: { title: "WhatsApp", on: !!st0.wa?.linked, state: st0.wa?.linked ? "Linked to WhatsApp" : "Not linked yet", body: () => [whatsapp] },
+    unlock: { title: "Unlock code", on: !!v.unlock?.on, state: v.unlock?.on ? "On" : "Off", body: () => [unlockSec] },
     wake: { title: "Wake by text", on: !!v.wake?.on, state: v.wake?.on ? `On for +${v.wake.number}` : "Off", body: () => [wakeSec] },
     email: { title: "Email", on: !!v.email, state: v.email ? `Account ${v.email.address}` : "No email account yet", body: () => [emailSec] },
     calendars: { title: "Calendars", on: calendars > 0, state: calendars ? `${calendars} shown on the phone` : "None yet", body: () => [calSec] },

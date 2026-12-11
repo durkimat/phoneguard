@@ -550,6 +550,7 @@ class LauncherModel(
     fun startDial(number: String) { dialNumber = number.filter { it.isDigit() || it in "*#+" }.take(24); goTo(Screen.DIAL) }
     var dialNumber = ""
         private set
+    fun clearDial() { dialNumber = "" }
     /** The contact whose number matches what has been dialled, shown under it like a Nokia. */
     val dialName: String? get() {
         if (dialNumber.length < 5) return null

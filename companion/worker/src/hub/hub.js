@@ -2,6 +2,7 @@
 // Pure functions over two plain objects: `child` (what the parent sets) and `rt` (what the phone reported and short-lived state such as a boost).
 import { normalizeNumber } from "./cosmic.js";
 import { newKey as newWakeKey } from "./wake.js";
+import * as UL from "./unlock.js";
 import { CYCLES, JOBS, SYNC_KEYS } from "../page/sync-model.js";
 import * as S from "./schedule.js";
 import * as PW from "./power.js";
@@ -368,6 +369,8 @@ export function setWake(ch, { on, number } = {}) {
   ch.wake = w;
 }
 
+export const setUnlock = (ch, change) => UL.setUnlock(ch, change, newWakeKey);
+
 // ---- boost ------------------------------------------------------------------------------------------------------
 
 export function activeBoost(rt, nowMs) { const b = rt.boost; if (b && b.until > nowMs) return b; rt.boost = null; return null; }
@@ -468,6 +471,7 @@ export function view(ch, rt, options, latest, nowMs) {
     lock: { sent: ch.lock ?? null, phone: rt.state?.lock ?? null },
     store: { name: STORE_APPS["com.aurora.store"].name, version: STORE_APPS["com.aurora.store"].version, installed: rt.apps.some((a) => a.pkg === "com.aurora.store"), waiting: (ch.commands ?? []).some((c) => c.kind === "install" && c.pkg === "com.aurora.store"), auto: options?.app_store_auto !== false },
     spotify: spotifyView(ch, rt, options),
+    unlock: { on: Boolean(ch.unlock?.on), modes: ch.unlock?.modes ?? [], used: rt.state?.unlock?.used ?? [], fails: rt.state?.unlock?.fails ?? 0, phone_can: rt.state?.unlock?.can === true },
     wake: { on: Boolean(ch.wake?.on), number: ch.wake?.number ?? "", last: ch.wake?.last ?? null, phone_can: rt.state?.wake === true },
     email: ch.email ?? null, email_password_set: Boolean(ch.secrets?.["email.password"]), calendars: (ch.calendars ?? []).map((c) => ({ ...c, url_set: Boolean(ch.secrets?.["calendar." + c.id]) })),
   };

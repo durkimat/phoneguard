@@ -133,6 +133,9 @@ data class Config(
     val spotifyClientId: String = "",
     /** The key that makes this phone's wake texts (hex); empty when the parent has not switched waking by text on. */
     val wakeKey: String = "",
+    /** The key and the modes for unlock codes typed on the phone (hex key); empty when the parent has not switched codes on. */
+    val unlockKey: String = "",
+    val unlockModes: List<String> = emptyList(),
     /** The Spotify refresh token HA holds for this phone after a sign-in done in HA; empty when signed out there. */
     val spotifyRefresh: String = "",
     /** Apps the parent says must keep running in the background: never closed by the idle saver. */
@@ -229,6 +232,8 @@ data class Config(
                 notesHide = strings(o.optJSONArray("notesHide")),
                 spotifyClientId = o.optString("spotifyClientId", ""),
                 wakeKey = o.optJSONObject("wake")?.optString("key", "").orEmpty(),
+                unlockKey = o.optJSONObject("unlock")?.optString("key", "").orEmpty(),
+                unlockModes = strings(o.optJSONObject("unlock")?.optJSONArray("modes")).toList(),
                 spotifyRefresh = o.optString("spotifyRefresh", ""),
                 idleDryRun = o.optBoolean("idleDryRun", false),
                 appCommands = (o.optJSONArray("appCommands") ?: JSONArray()).let { a ->

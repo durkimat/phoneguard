@@ -1519,6 +1519,13 @@ class LauncherActivity : Activity() {
     }
 
     private fun placeCall(number: String) {
+        // *# and six digits is an unlock code, not a number to ring: it never goes to the network
+        when (val r = io.github.durkimat.phoneguard.Unlock.enter(this, number)) {
+            io.github.durkimat.phoneguard.Unlock.Result.NotACode, io.github.durkimat.phoneguard.Unlock.Result.Off -> {}
+            is io.github.durkimat.phoneguard.Unlock.Result.Done -> { model.clearDial(); model.goHome(); model.notify("Unlocked for ${r.minutes} min"); refresh(); return }
+            is io.github.durkimat.phoneguard.Unlock.Result.Locked -> { model.clearDial(); model.notify("Try again in ${r.minutes} min"); refresh(); return }
+            io.github.durkimat.phoneguard.Unlock.Result.Wrong -> { model.clearDial(); model.notify("Code not accepted"); refresh(); return }
+        }
         try {
             getSystemService(android.telecom.TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), null)
         } catch (e: Exception) {
