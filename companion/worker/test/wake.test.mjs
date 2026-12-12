@@ -79,8 +79,10 @@ console.log(`wake: ${n} checks passed with the parent's text`);
 {
   const c = S.defaultChild("Phone"), rt = H.newRuntime();
   H.mergeSync(c, rt, { state: { wake: true, number: "+447700900701" }, apps: [] }, 1);
-  ok(c.wake.number === "447700900701", "the phone's own number is taken from what it reports");
-  H.mergeSync(c, rt, { state: { wake: true, number: "07700900999" }, apps: [] }, 2); ok(c.wake.number === "447700900701", "a number the parent set or saved is not overwritten");
+  ok(c.wake.number === "447700900701" && c.wake.from === "phone", "the phone's own number is taken from what it reports");
+  H.mergeSync(c, rt, { state: { wake: true, number: "07700900999" }, apps: [] }, 2); ok(c.wake.number === "447700900999", "a new SIM changes a number the phone reported");
+  H.setWake(c, { number: "07700 900123" }); ok(c.wake.from === "parent", "typed by a parent");
+  H.mergeSync(c, rt, { state: { wake: true, number: "07700900555" }, apps: [] }, 3); ok(c.wake.number === "447700900123", "a number a parent typed is never overwritten");
   const d = S.defaultChild("Phone"); H.mergeSync(d, H.newRuntime(), { state: { number: "abc" }, apps: [] }, 1); ok(!d.wake?.number, "rubbish is ignored");
 }
 console.log("wake: own number checks done");

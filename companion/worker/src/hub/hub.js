@@ -363,7 +363,7 @@ export function removeCalendar(ch, id, nowMs, options) {
 
 export function setWake(ch, { on, number } = {}) {
   const w = { ...(ch.wake ?? {}) };
-  if (number !== undefined) { const n = number === "" || number == null ? "" : normalizeNumber(number); if (number && !n) fail("that does not look like a phone number"); w.number = n; }
+  if (number !== undefined) { const n = number === "" || number == null ? "" : normalizeNumber(number); if (number && !n) fail("that does not look like a phone number"); w.number = n; w.from = n ? "parent" : undefined; if (!n) delete w.from; }
   if (on !== undefined) w.on = Boolean(on);
   if (w.on && !w.number) fail("add the phone's number first");
   if (w.on && !w.key) { w.key = newWakeKey(); w.ctr = 0; }
@@ -431,7 +431,7 @@ export function mergeSync(ch, rt, payload, nowMs) {
   mergeFix(rt, payload.loc);
   rt.locTries = LT.merge(rt.locTries, payload.locTry);
   if (payload.labels && typeof payload.labels === "object") for (const [k, v] of Object.entries(payload.labels)) if (typeof v === "string") (rt.labels ??= {})[k] = v.slice(0, 80);
-  if (!ch.wake?.number && typeof rt.state?.number === "string") { const n = normalizeNumber(rt.state.number); if (n) ch.wake = { ...(ch.wake ?? {}), number: n }; }   // the phone told us its own number: no need to ask
+  if (ch.wake?.from !== "parent" && typeof rt.state?.number === "string") { const n = normalizeNumber(rt.state.number); if (n && n !== ch.wake?.number) ch.wake = { ...(ch.wake ?? {}), number: n, from: "phone" }; }   // the phone told us its own number (a new SIM changes it): no need to ask, unless a parent typed one
   if (rt.state?.wake === true && !ch.wake?.key) ch.wake = { ...(ch.wake ?? {}), key: newWakeKey(), ctr: 0 };   // every phone that can be woken by text gets its key now, so a text is possible the first time it is wanted
   if (ch.known == null && rt.apps.length) ch.known = rt.apps.map((a) => a.pkg).sort();
   if (rt.apps.length) applyAppPolicy(ch, new Set(rt.apps.map((a) => a.pkg)));
@@ -485,7 +485,7 @@ export function view(ch, rt, options, latest, nowMs) {
     store: { name: STORE_APPS["com.aurora.store"].name, version: STORE_APPS["com.aurora.store"].version, installed: rt.apps.some((a) => a.pkg === "com.aurora.store"), waiting: (ch.commands ?? []).some((c) => c.kind === "install" && c.pkg === "com.aurora.store"), auto: options?.app_store_auto !== false },
     spotify: spotifyView(ch, rt, options),
     unlock: { on: Boolean(ch.unlock?.on), modes: ch.unlock?.modes ?? [], used: rt.state?.unlock?.used ?? [], fails: rt.state?.unlock?.fails ?? 0, phone_can: rt.state?.unlock?.can === true },
-    wake: { on: Boolean(ch.wake?.on), number: ch.wake?.number ?? "", last: ch.wake?.last ?? null, phone_can: rt.state?.wake === true },
+    wake: { on: Boolean(ch.wake?.on), number: ch.wake?.number ?? "", from: ch.wake?.from ?? "", last: ch.wake?.last ?? null, phone_can: rt.state?.wake === true },
     email: ch.email ?? null, email_password_set: Boolean(ch.secrets?.["email.password"]), calendars: (ch.calendars ?? []).map((c) => ({ ...c, url_set: Boolean(ch.secrets?.["calendar." + c.id]) })),
   };
 }

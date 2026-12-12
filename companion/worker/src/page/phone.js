@@ -546,10 +546,11 @@ export async function phoneScreen(ctx, did, area = "") {
   const wakeSec = sec("Wake by text", h("p", { class: "mut" }, "When you ask for Track now, a ring or a message and this phone will not check in for more than two minutes, the companion can text it. The text turns data on and makes the phone check in at once. The child never sees it. With a text service set up in Settings, and this switched on, the companion sends it by itself. Without one, it asks you, and your own phone sends it: you only press send."),
     h("p", { class: v.device.state?.wake === true ? "ok" : "mut" }, v.device.state?.wake === true ? "The phone can be woken by text." : "The phone needs the newest Phone Guard before it can be woken by text."),
     !v.wake_account ? h("p", { class: "bad" }, "The text service is not set up yet: add it in Settings.") : null,
-    field("The phone's number", wNum, "The SIM number of this phone."),
-    h("label", { class: "fld chk" }, check(!!wk.on, (c) => act("/wake", { on: c, number: wNum.value }, stWake, c ? "On." : "Off.").then(redraw, () => {})), h("span", {}, "Send it automatically from the companion", h("small", {}, "Needs the text service in Settings."))),
+    field("The phone's number", wNum, wk.from === "phone" ? "Found from the phone's SIM. Type another to replace it." : wk.from === "parent" ? "As you typed it." : "The phone has not reported its number (many SIMs do not): type the SIM number in the phone. Needed before this can be switched on."),
+    h("div", { class: "row" }, h("button", { on: { click: () => act("/wake", { number: wNum.value }, stWake, wNum.value.trim() ? "Number saved." : "Number removed.").then(redraw, () => {}) } }, "Save the number")),
+    h("label", { class: "fld chk" }, check(!!wk.on, (c) => { if (c && !wNum.value.trim()) { stWake("bad", "Add the phone's number first, then switch this on."); return redraw(); } act("/wake", { on: c, number: wNum.value }, stWake, c ? "On." : "Off.").then(redraw, () => {}); }), h("span", {}, "Send it automatically from the companion", h("small", {}, "Needs the text service in Settings."))),
     wakeLast ? h("p", { class: wk.last.ok ? "ok" : "mut" }, wakeLast) : null,
-    h("div", { class: "row" }, h("button", { on: { click: () => act("/wake", { number: wNum.value }, stWake, "Number saved.").then(redraw, () => {}) } }, "Save the number"),
+    h("div", { class: "row" },
       h("button", { on: { click: () => textAwake({ api, did, name: v.name }).catch((e) => stAsk("bad", e.message)) } }, "Wake by text from my phone"),
       h("button", { on: { click: async () => { try { const r = await act("/wake/send", {}, stWake, "Sent."); if (!r.ok) stWake("bad", r.why || "Not sent."); redraw(); } catch { /* shown */ } } } }, "Send a test text")), stWake.el);
   const stUn = status(), un = v.unlock ?? {}, modeList = Object.entries(v.modes ?? {}).map(([id, m]) => [id, m.name ?? id]);
