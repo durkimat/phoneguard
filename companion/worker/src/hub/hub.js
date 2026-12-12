@@ -3,6 +3,7 @@
 import { normalizeNumber } from "./cosmic.js";
 import { newKey as newWakeKey } from "./wake.js";
 import * as UL from "./unlock.js";
+import { messageFor as messageForWake } from "./wake.js";
 import { CYCLES, JOBS, SYNC_KEYS } from "../page/sync-model.js";
 import * as S from "./schedule.js";
 import * as PW from "./power.js";
@@ -370,6 +371,16 @@ export function setWake(ch, { on, number } = {}) {
 }
 
 export const setUnlock = (ch, change) => UL.setUnlock(ch, change, newWakeKey);
+
+/** The next wake text for the parent to send from their own phone. A code asked for and not yet used is given again for five minutes, so pressing the button twice does not use up the phone's allowance of codes. */
+export async function wakeCodeForParent(ch, nowMs) {
+  const w = ch.wake;
+  if (!w?.on || !w.key || !w.number) fail("switch Wake by text on for this phone first");
+  const reuse = w.pending && nowMs - w.pending.at < 300_000 && w.pending.ctr === (w.ctr ?? 0);   // nothing was sent since: the same code again
+  const ctr = reuse ? w.pending.ctr : (w.ctr ?? 0) + 1;
+  if (!reuse) { w.pending = { ctr, at: nowMs }; w.ctr = ctr; }
+  return { number: w.number, text: await messageForWake(w.key, ctr) };
+}
 
 // ---- boost ------------------------------------------------------------------------------------------------------
 

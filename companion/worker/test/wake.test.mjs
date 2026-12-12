@@ -60,3 +60,15 @@ ok(cfg.wake?.key === key, "the phone's config carries the key");
 H.setWake(ch, { on: false });
 ok(!("wake" in S.buildConfig(ch, Date.UTC(2026, 11, 11, 10), {})), "off: no key in the config");
 console.log(`wake: ${n} checks passed in total`);
+
+// the parent's own phone sends the text
+{
+  const c = S.defaultChild("Phone"); await assert.rejects(H.wakeCodeForParent(c, 0), /switch Wake by text on/); n++;
+  H.setWake(c, { number: "07700 900701", on: true });
+  const a = await H.wakeCodeForParent(c, 1000), b = await H.wakeCodeForParent(c, 2000), d = await H.wakeCodeForParent(c, 400_000);
+  ok(a.number === "447700900701" && /^pg-wake \d{8}$/.test(a.text), "number and text");
+  ok(a.text === b.text, "pressed twice: the same code");
+  ok(d.text !== a.text && c.wake.ctr === 2, "after five minutes a new one");
+  ok((await W.match(c.wake.key, 0, d.text)) === 2 && (await W.match(c.wake.key, 0, a.text)) === 1, "both check out on the phone's side");
+}
+console.log(`wake: ${n} checks passed with the parent's text`);

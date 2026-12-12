@@ -112,7 +112,8 @@ export async function phoneScreen(ctx, did, area = "") {
       // ring the phone, or send it a message: asked now, delivered at its next check-in; the jobs list shows what became of it
       h("div", { class: "row" },
         h("button", { on: { click: () => { if (confirm(`Make ${v.name}'s phone ring loudly for a minute, even if it is on silent?`)) ask("/ring", {}, RING_ASKED); } } }, "Ring phone"),
-        h("button", { on: { click: () => { messageOpen = !messageOpen; redraw(); } } }, messageOpen ? "Close message" : "Send message")),
+        h("button", { on: { click: () => { messageOpen = !messageOpen; redraw(); } } }, messageOpen ? "Close message" : "Send message"),
+        v.wake?.on && v.wake.number ? h("button", { on: { click: textAwake } }, "Wake by text") : null),
       messageOpen ? messageForm() : null,
       askNote && askNote.did === did ? h("p", { class: "ok", role: "status" }, askNote.text) : null, stAsk.el);
   };
@@ -540,6 +541,10 @@ export async function phoneScreen(ctx, did, area = "") {
 
   // ---- Services: one card per service; its forms are on its own page (services/<name>) --------------------------------------------
   const stations = (v.radio_stations ?? []).length, placed = v.location, calendars = v.calendars?.length ?? 0;
+  // opens the parent's own texting app with the wake text typed in; pressing send is the parent's part
+  const textAwake = async () => {
+    try { const r = await act("/wake/code", {}, stAsk, "Opening your texts: press send."); const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); location.href = `sms:+${r.number}${ios ? "&" : "?"}body=${encodeURIComponent(r.text)}`; } catch { /* shown */ }
+  };
   const stWake = status(), wk = v.wake ?? {}, wNum = h("input", { value: wk.number ? "+" + wk.number : "", placeholder: "The phone's own number, e.g. 07700 900701", autocomplete: "off", "aria-label": "The phone's own number" });
   const wakeLast = wk.last ? `Last text ${ago(wk.last.at)}: ${wk.last.ok ? "sent" : "not sent (" + wk.last.detail + ")"}.` : "";
   const wakeSec = sec("Wake by text", h("p", { class: "mut" }, "When you ask for Track now, a ring or a message and this phone will not check in for more than two minutes, the companion texts it. The text turns data on and makes the phone check in at once. The child never sees it. It needs the text service in Settings."),
@@ -549,6 +554,7 @@ export async function phoneScreen(ctx, did, area = "") {
     h("label", { class: "fld chk" }, check(!!wk.on, (c) => act("/wake", { on: c, number: wNum.value }, stWake, c ? "On." : "Off.").then(redraw, () => {})), h("span", {}, "Wake this phone by text")),
     wakeLast ? h("p", { class: wk.last.ok ? "ok" : "mut" }, wakeLast) : null,
     h("div", { class: "row" }, h("button", { on: { click: () => act("/wake", { number: wNum.value }, stWake, "Number saved.").then(redraw, () => {}) } }, "Save the number"),
+      h("button", { on: { click: textAwake } }, "Wake by text from my phone"),
       h("button", { on: { click: async () => { try { const r = await act("/wake/send", {}, stWake, "Sent."); if (!r.ok) stWake("bad", r.why || "Not sent."); redraw(); } catch { /* shown */ } } } }, "Send a test text")), stWake.el);
   const stUn = status(), un = v.unlock ?? {}, modeList = Object.entries(v.modes ?? {}).map(([id, m]) => [id, m.name ?? id]);
   const unModes = new Set(un.modes ?? []), unChecks = modeList.map(([id, name]) => [id, check(unModes.has(id), () => {}), name]);

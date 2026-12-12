@@ -512,6 +512,7 @@ export class Family extends DurableObject {
         if (sub === "unlock") { H.setUnlock(h.ch, body); return done(); }
         if (sub === "unlock/code") { const r = await UL.make(h.ch, String(body.mode), Number(body.minutes), now); return json({ ok: true, ...r }); }
         if (sub === "wake") { H.setWake(h.ch, body); return done(); }
+        if (sub === "wake/code") { const r = await H.wakeCodeForParent(h.ch, now); this.save(did, h); return json({ ok: true, ...r }); }
         if (sub === "wake/send") { this.save(did, h); const r = await this.maybeWake(did, true); return json({ ok: r.sent, ...r }); }
         if (sub === "badge") { this.setBadge(did, body); return json({ ok: true, badge: this.badge(did) }); }
         if (sub === "child") { H.updateChild(h.ch, body.patch ?? {}, now, opts); return done(); }

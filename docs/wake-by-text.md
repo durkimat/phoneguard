@@ -26,6 +26,12 @@ shared test values). The phone accepts a counter once, up to 20 ahead of the las
   Anything else, including a similar-looking text, shows as a normal text. The messaging app's notification for it is cancelled without a sound.
 - The phone's own Messages app still stores the text: only the default texting app can delete it.
 
+## From the parent's own phone
+
+"Wake by text" on the phone's page asks the companion for the next code (`/devices/<did>/wake/code`) and opens the parent's texting app with
+the number and `pg-wake NNNNNNNN` typed in (an `sms:` link); the parent presses send. Pressing it again within 5 minutes gives the same code, so the
+phone's allowance of 20 codes ahead is not used up. It needs no text service account and is the fallback when Cosmic is out of credit.
+
 ## The service
 
 Cosmic SMS (`hub/cosmic.js`): each family signs up for its own account, adds a little credit and enters the username and API password in
