@@ -431,6 +431,7 @@ export function mergeSync(ch, rt, payload, nowMs) {
   mergeFix(rt, payload.loc);
   rt.locTries = LT.merge(rt.locTries, payload.locTry);
   if (payload.labels && typeof payload.labels === "object") for (const [k, v] of Object.entries(payload.labels)) if (typeof v === "string") (rt.labels ??= {})[k] = v.slice(0, 80);
+  if (!ch.wake?.number && typeof rt.state?.number === "string") { const n = normalizeNumber(rt.state.number); if (n) ch.wake = { ...(ch.wake ?? {}), number: n }; }   // the phone told us its own number: no need to ask
   if (rt.state?.wake === true && !ch.wake?.key) ch.wake = { ...(ch.wake ?? {}), key: newWakeKey(), ctr: 0 };   // every phone that can be woken by text gets its key now, so a text is possible the first time it is wanted
   if (ch.known == null && rt.apps.length) ch.known = rt.apps.map((a) => a.pkg).sort();
   if (rt.apps.length) applyAppPolicy(ch, new Set(rt.apps.map((a) => a.pkg)));
