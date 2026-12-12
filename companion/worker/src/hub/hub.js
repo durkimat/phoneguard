@@ -375,7 +375,7 @@ export const setUnlock = (ch, change) => UL.setUnlock(ch, change, newWakeKey);
 /** The next wake text for the parent to send from their own phone. A code asked for and not yet used is given again for five minutes, so pressing the button twice does not use up the phone's allowance of codes. */
 export async function wakeCodeForParent(ch, nowMs) {
   const w = ch.wake;
-  if (!w?.on || !w.key || !w.number) fail("switch Wake by text on for this phone first");
+  if (!w?.key || !w.number) fail("add the phone's number first");
   const reuse = w.pending && nowMs - w.pending.at < 300_000 && w.pending.ctr === (w.ctr ?? 0);   // nothing was sent since: the same code again
   const ctr = reuse ? w.pending.ctr : (w.ctr ?? 0) + 1;
   if (!reuse) { w.pending = { ctr, at: nowMs }; w.ctr = ctr; }
@@ -431,6 +431,7 @@ export function mergeSync(ch, rt, payload, nowMs) {
   mergeFix(rt, payload.loc);
   rt.locTries = LT.merge(rt.locTries, payload.locTry);
   if (payload.labels && typeof payload.labels === "object") for (const [k, v] of Object.entries(payload.labels)) if (typeof v === "string") (rt.labels ??= {})[k] = v.slice(0, 80);
+  if (rt.state?.wake === true && !ch.wake?.key) ch.wake = { ...(ch.wake ?? {}), key: newWakeKey(), ctr: 0 };   // every phone that can be woken by text gets its key now, so a text is possible the first time it is wanted
   if (ch.known == null && rt.apps.length) ch.known = rt.apps.map((a) => a.pkg).sort();
   if (rt.apps.length) applyAppPolicy(ch, new Set(rt.apps.map((a) => a.pkg)));
 }

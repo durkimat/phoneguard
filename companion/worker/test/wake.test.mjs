@@ -58,13 +58,17 @@ ok(ch.wake.key === key, "switching off and on keeps the key");
 const cfg = S.buildConfig(ch, Date.UTC(2026, 11, 11, 10), {});
 ok(cfg.wake?.key === key, "the phone's config carries the key");
 H.setWake(ch, { on: false });
-ok(!("wake" in S.buildConfig(ch, Date.UTC(2026, 11, 11, 10), {})), "off: no key in the config");
+ok(S.buildConfig(ch, Date.UTC(2026, 11, 11, 10), {}).wake?.key === key, "off for automatic texts: the phone still holds its key, for texts from a parent's phone");
+{ const fresh = S.defaultChild("Phone"), rt = H.newRuntime(); H.mergeSync(fresh, rt, { state: { wake: true }, apps: [] }, 1);
+  ok(/^[0-9a-f]{64}$/.test(fresh.wake?.key), "a phone that can be woken gets its key at its first check-in");
+  const k = fresh.wake.key; H.mergeSync(fresh, rt, { state: { wake: true }, apps: [] }, 2); ok(fresh.wake.key === k, "and keeps it");
+  const old = S.defaultChild("Phone"); H.mergeSync(old, H.newRuntime(), { state: {}, apps: [] }, 1); ok(!old.wake, "an older app gets none"); }
 console.log(`wake: ${n} checks passed in total`);
 
 // the parent's own phone sends the text
 {
-  const c = S.defaultChild("Phone"); await assert.rejects(H.wakeCodeForParent(c, 0), /switch Wake by text on/); n++;
-  H.setWake(c, { number: "07700 900701", on: true });
+  const c = S.defaultChild("Phone"); await assert.rejects(H.wakeCodeForParent(c, 0), /number first/); n++;
+  H.setWake(c, { number: "07700 900701", on: true }); H.setWake(c, { on: false });
   const a = await H.wakeCodeForParent(c, 1000), b = await H.wakeCodeForParent(c, 2000), d = await H.wakeCodeForParent(c, 400_000);
   ok(a.number === "447700900701" && /^pg-wake \d{8}$/.test(a.text), "number and text");
   ok(a.text === b.text, "pressed twice: the same code");

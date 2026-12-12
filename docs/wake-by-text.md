@@ -28,6 +28,11 @@ shared test values). The phone accepts a counter once, up to 20 ahead of the las
 
 ## From the parent's own phone
 
+Every phone that can be woken by text gets its key at its first check-in (so a text is possible the first time it is wanted). After Track now,
+a Ring or a Message, if the phone will not check in for more than two minutes and the companion cannot send the text itself (no text service,
+the switch is off, or the send failed), the page asks "Wake by text for quick tracking?". Yes opens the parent's texting app with the message
+ready (asking for the phone's number the first time). The parent presses send.
+
 "Wake by text" on the phone's page asks the companion for the next code (`/devices/<did>/wake/code`) and opens the parent's texting app with
 the number and `pg-wake NNNNNNNN` typed in (an `sms:` link); the parent presses send. Pressing it again within 5 minutes gives the same code, so the
 phone's allowance of 20 codes ahead is not used up. It needs no text service account and is the fallback when Cosmic is out of credit.

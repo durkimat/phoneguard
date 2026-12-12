@@ -12,7 +12,7 @@ import { LOOK } from "/look-options.js";
 import { makePkce, authorizeUrl, redirectUri } from "/spotify.js";
 import { seal } from "/seal.js";
 import { PROVIDERS, UNSUPPORTED, providerFor } from "/providers.js";
-import { followControls } from "/follow-controls.js";
+import { followControls, textAwake, offerWake } from "/follow-controls.js";
 import { appRows, appGroups, storePackages, toggleList, overnightSettings, overnightHandles, overnightWith, pendingOf } from "/apps-model.js";
 import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea, phoneStatus } from "/phone-model.js";
 import { CYCLES, JOBS, syncSettings, syncMinutes, withSync, jobTime } from "/sync-model.js";
@@ -113,13 +113,13 @@ export async function phoneScreen(ctx, did, area = "") {
       h("div", { class: "row" },
         h("button", { on: { click: () => { if (confirm(`Make ${v.name}'s phone ring loudly for a minute, even if it is on silent?`)) ask("/ring", {}, RING_ASKED); } } }, "Ring phone"),
         h("button", { on: { click: () => { messageOpen = !messageOpen; redraw(); } } }, messageOpen ? "Close message" : "Send message"),
-        v.wake?.on && v.wake.number ? h("button", { on: { click: textAwake } }, "Wake by text") : null),
+        v.wake?.number ? h("button", { on: { click: () => textAwake({ api, did, name: v.name }).catch((e) => stAsk("bad", e.message)) } }, "Wake by text") : null),
       messageOpen ? messageForm() : null,
       askNote && askNote.did === did ? h("p", { class: "ok", role: "status" }, askNote.text) : null, stAsk.el);
   };
   const stAsk = status();
   // sends a ring or message; on success the home screen redraws with the "Asked" line, on a problem the reason shows here
-  const ask = (subp, body, okText) => act(`${subp}`, body, stAsk, okText).then(() => { askNote = { did, text: okText }; messageOpen = false; redraw(); }, () => {});
+  const ask = (subp, body, okText) => act(`${subp}`, body, stAsk, okText).then(async (r) => { askNote = { did, text: okText }; messageOpen = false; redraw(); await offerWake({ api, did, name: v.name, wake: r?.wake, what: "a quick answer" }).catch((e) => stAsk("bad", e.message)); }, () => {});
   const messageForm = () => {
     const text = h("input", { type: "text", maxlength: "200", placeholder: "Up to 200 characters", "aria-label": `Message for ${v.name}`, autocomplete: "off" });
     const send = (e) => { e.preventDefault(); const t = text.value.trim(); if (!t) return stAsk("bad", "Write a message first."); ask("/message", { text: t }, MESSAGE_ASKED); };
@@ -541,20 +541,16 @@ export async function phoneScreen(ctx, did, area = "") {
 
   // ---- Services: one card per service; its forms are on its own page (services/<name>) --------------------------------------------
   const stations = (v.radio_stations ?? []).length, placed = v.location, calendars = v.calendars?.length ?? 0;
-  // opens the parent's own texting app with the wake text typed in; pressing send is the parent's part
-  const textAwake = async () => {
-    try { const r = await act("/wake/code", {}, stAsk, "Opening your texts: press send."); const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); location.href = `sms:+${r.number}${ios ? "&" : "?"}body=${encodeURIComponent(r.text)}`; } catch { /* shown */ }
-  };
   const stWake = status(), wk = v.wake ?? {}, wNum = h("input", { value: wk.number ? "+" + wk.number : "", placeholder: "The phone's own number, e.g. 07700 900701", autocomplete: "off", "aria-label": "The phone's own number" });
   const wakeLast = wk.last ? `Last text ${ago(wk.last.at)}: ${wk.last.ok ? "sent" : "not sent (" + wk.last.detail + ")"}.` : "";
-  const wakeSec = sec("Wake by text", h("p", { class: "mut" }, "When you ask for Track now, a ring or a message and this phone will not check in for more than two minutes, the companion texts it. The text turns data on and makes the phone check in at once. The child never sees it. It needs the text service in Settings."),
+  const wakeSec = sec("Wake by text", h("p", { class: "mut" }, "When you ask for Track now, a ring or a message and this phone will not check in for more than two minutes, the companion can text it. The text turns data on and makes the phone check in at once. The child never sees it. With a text service set up in Settings, and this switched on, the companion sends it by itself. Without one, it asks you, and your own phone sends it: you only press send."),
     h("p", { class: v.device.state?.wake === true ? "ok" : "mut" }, v.device.state?.wake === true ? "The phone can be woken by text." : "The phone needs the newest Phone Guard before it can be woken by text."),
     !v.wake_account ? h("p", { class: "bad" }, "The text service is not set up yet: add it in Settings.") : null,
     field("The phone's number", wNum, "The SIM number of this phone."),
-    h("label", { class: "fld chk" }, check(!!wk.on, (c) => act("/wake", { on: c, number: wNum.value }, stWake, c ? "On." : "Off.").then(redraw, () => {})), h("span", {}, "Wake this phone by text")),
+    h("label", { class: "fld chk" }, check(!!wk.on, (c) => act("/wake", { on: c, number: wNum.value }, stWake, c ? "On." : "Off.").then(redraw, () => {})), h("span", {}, "Send it automatically from the companion", h("small", {}, "Needs the text service in Settings."))),
     wakeLast ? h("p", { class: wk.last.ok ? "ok" : "mut" }, wakeLast) : null,
     h("div", { class: "row" }, h("button", { on: { click: () => act("/wake", { number: wNum.value }, stWake, "Number saved.").then(redraw, () => {}) } }, "Save the number"),
-      h("button", { on: { click: textAwake } }, "Wake by text from my phone"),
+      h("button", { on: { click: () => textAwake({ api, did, name: v.name }).catch((e) => stAsk("bad", e.message)) } }, "Wake by text from my phone"),
       h("button", { on: { click: async () => { try { const r = await act("/wake/send", {}, stWake, "Sent."); if (!r.ok) stWake("bad", r.why || "Not sent."); redraw(); } catch { /* shown */ } } } }, "Send a test text")), stWake.el);
   const stUn = status(), un = v.unlock ?? {}, modeList = Object.entries(v.modes ?? {}).map(([id, m]) => [id, m.name ?? id]);
   const unModes = new Set(un.modes ?? []), unChecks = modeList.map(([id, name]) => [id, check(unModes.has(id), () => {}), name]);

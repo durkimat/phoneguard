@@ -243,18 +243,24 @@ export class Family extends DurableObject {
   smsView() { const a = this.smsAccount(); return a ? { set: true, user: a.user, sender: a.sender } : { set: false }; }
   /** Texts a phone awake when something waits for it and its next check-in is more than two minutes off. force: send now whatever the rule says (the parent's test). */
   async maybeWake(did, force = false) {
-    const h = this.load(did), w = h?.ch.wake; if (!w?.on || !w.key) return { sent: false, why: "off" };
-    const now = Date.now(), cfg = this.refreshConfig(did, h, now).cfg, md = cfg.modes[S.resolveMode(cfg, H.activeBoost(h.rt, now), now)] ?? {};
-    const d = force ? { send: true } : h.rt.state?.wake !== true ? { send: false, why: "the phone cannot be woken by text yet" }
-      : WK.decide({ on: w.on, number: w.number, now, lastSeen: h.rt.last_seen, cycleMin: Number(md.syncEvery) || 15, grid: Number.isFinite(md.syncEvery), sent: w.sent ?? [] });
-    if (!d.send) return { sent: false, why: d.why };
-    const account = this.smsAccount();
+    const h = this.load(did); if (!h) return { sent: false, why: "unknown phone" };
+    const w = h.ch.wake ?? {}, now = Date.now(), cfg = this.refreshConfig(did, h, now).cfg, md = cfg.modes[S.resolveMode(cfg, H.activeBoost(h.rt, now), now)] ?? {};
+    const base = { now, lastSeen: h.rt.last_seen, cycleMin: Number(md.syncEvery) || 15, grid: Number.isFinite(md.syncEvery), sent: w.sent ?? [] };
+    const minutes = Math.max(1, Math.round((WK.nextCheckIn(base) - now) / 60_000)), account = this.smsAccount();
+    const auto = Boolean(w.on && w.number && w.key && account);
+    if (force) { if (!w.key || !w.number) return { sent: false, why: "add the phone's number first" }; if (!account) return { sent: false, why: "no text service is set up" }; }
+    else {
+      // The phone must hold its key (it gets one at its first check-in) and say it can be woken by text; then: is waking worth it now?
+      if (!w.key || h.rt.state?.wake !== true) return { sent: false, why: "the phone cannot be woken by text yet" };
+      const worth = WK.decide({ ...base, on: true, number: "x", sent: auto ? base.sent : [] });
+      if (!worth.send) return { sent: false, why: worth.why };
+      if (!auto) return { sent: false, offer: true, minutes, why: account ? "off for this phone" : "no text service is set up" };   // the parent's own phone can send it
+    }
     const record = (change) => { const g = this.load(did); if (g?.ch.wake) { Object.assign(g.ch.wake, change); this.save(did, g); } };
-    if (!account) { record({ last: { at: now, ok: false, detail: "no text service is set up" } }); return { sent: false, why: "no text service is set up" }; }
     const ctr = (w.ctr ?? 0) + 1, r = await CS.send(account, w.number, await WK.messageFor(w.key, ctr));
     const g = this.load(did); const cur = g?.ch.wake ?? w;
     record({ ctr: Math.max(ctr, cur.ctr ?? 0), sent: [...(cur.sent ?? []).filter((t) => now - t < 3_600_000), now], last: { at: now, ok: r.ok, detail: r.detail } });
-    return { sent: r.ok, why: r.ok ? "" : r.detail };
+    return r.ok ? { sent: true, why: "" } : { sent: false, offer: !force, minutes, why: r.detail };
   }
 
   async fetch(req) {
@@ -265,7 +271,10 @@ export class Family extends DurableObject {
     if (parentChange && res.ok) {
       this.bumpRev();   // any of them: simpler than listing which ones reach the phone, and never misses one
       const w = /^\/devices\/([a-z0-9]+)\/(ring|message|follow)$/.exec(url.pathname);
-      if (w) await this.maybeWake(w[1]).catch(() => {});   // something now waits for the phone: text it awake if its next check-in is far off
+      if (w) {   // something now waits for the phone: text it awake if its next check-in is far off; if that cannot be done here, say so, and the page offers the parent's own phone
+        const wake = await this.maybeWake(w[1]).catch(() => null);
+        if (wake) return json({ ...(await res.json().catch(() => ({}))), wake }, res.status);
+      }
     }
     return res;
   }
