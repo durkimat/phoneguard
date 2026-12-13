@@ -30,8 +30,10 @@ enum class Provider { RADIO, SPOTIFY, LOCAL }
 /** The Music menu's name for the songs copied to the phone. */
 const val MY_MUSIC = "My music"
 private const val COPY_MUSIC = "Copy music (USB)"
+private const val HOME_LIBRARY = "Home library"
+private const val STOP_COPYING = "Stop copying"
 
-enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, KEYHELP, ABOUT, OPTIONS, LOCAL, LOCALNAMES, LOCALTRACKS, LOCALMENU }
+enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, KEYHELP, ABOUT, OPTIONS, LOCAL, LOCALNAMES, LOCALTRACKS, LOCALMENU, HOMELIB }
 
 /** [id] is the phone's contact id (0 in tests or unsaved); [fixed]: set by the parent, not to be changed; [emergency]: offered on the lock screen. */
 data class Contact(val name: String, val numbers: List<String>, val id: Long = 0, val fixed: Boolean = false, val emergency: Boolean = false)
@@ -310,6 +312,11 @@ sealed class Action {
     data class LocalPlay(val songs: List<io.github.durkimat.phoneguard.core.Track>, val index: Int, val from: String, val shuffle: Boolean) : Action()
     data class LocalDelete(val track: io.github.durkimat.phoneguard.core.Track) : Action()
     object UsbTransfer : Action()
+    /** Music on a server at home: look for servers, read one of its folders, copy to the phone, stop copying. */
+    object HomeServers : Action()
+    data class HomeFolder(val server: io.github.durkimat.phoneguard.core.DlnaServer, val id: String) : Action()
+    data class HomeCopy(val server: io.github.durkimat.phoneguard.core.DlnaServer, val item: io.github.durkimat.phoneguard.core.DlnaItem) : Action()
+    object HomeStopCopy : Action()
     object LocalShuffle : Action()
     object LocalRepeat : Action()
     object PowerOff : Action()
@@ -763,6 +770,7 @@ class LauncherModel(
         Screen.LOCALNAMES -> localKind.name.lowercase().replaceFirstChar { it.uppercase() }
         Screen.LOCALTRACKS -> localGroup.ifEmpty { "All songs" }
         Screen.LOCALMENU -> "Music options"
+        Screen.HOMELIB -> homePath.lastOrNull()?.title ?: homeServer?.name ?: HOME_LIBRARY
         Screen.RADIO -> "Presets"
         Screen.RADIOMENU -> "Radio menu"
         Screen.SPOTIFYMENU -> "Spotify menu"
@@ -842,6 +850,7 @@ class LauncherModel(
         Screen.LOCAL, Screen.LOCALNAMES -> "Options" to "Back"
         Screen.LOCALTRACKS -> (if (localSongs.isEmpty()) "" else "Delete") to "Back"
         Screen.LOCALMENU -> "Select" to "Back"
+        Screen.HOMELIB -> (if (homeServer == null) (if (homeBusy) "" else "Look again") else if (homeItems.orEmpty().isEmpty()) "" else "Copy") to "Back"
         Screen.KEYHELP -> "" to "Back"
         Screen.MUSICMENU, Screen.SEARCHRES, Screen.DEVICES, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.WHEREPLACES -> "Select" to "Back"
         Screen.WHEREDETAIL -> "Go" to "Back"
@@ -914,6 +923,7 @@ class LauncherModel(
         Screen.LOCALNAMES -> library.names(localKind).ifEmpty { listOf(if (localKind == io.github.durkimat.phoneguard.core.MusicLibrary.Kind.PLAYLISTS) "No folders in Music" else "No songs") }
         Screen.LOCALTRACKS -> localSongs.map { it.title }.ifEmpty { listOf("No songs") }
         Screen.LOCALMENU -> localMenuRows
+        Screen.HOMELIB -> homeRows
         Screen.RUNNING -> if (running.isEmpty()) listOf("Nothing running") else running.map { it.label + " (" + it.state + ")" }
         Screen.WIFI -> listOf("Wi-Fi: " + (if (wifiOn) "On" else "Off")) + (if (!wifiOn) emptyList() else if (wifiNets.isEmpty()) listOf("Searching...") else wifiNets.map { wifiLabel(it) })
         Screen.WIFINET -> wifiNetRows
@@ -1082,7 +1092,7 @@ class LauncherModel(
     }
 
     /** The lists whose numbered entries are chosen by pressing that number, like a Nokia menu. */
-    private val numbered = setOf(Screen.EXTRAS, Screen.PHONEMENU, Screen.POWERMENU, Screen.CLOCK, Screen.ALARMS, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.TYPING, Screen.INBOX, Screen.WHATSAPP, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.CHAT, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.CALLMENU, Screen.APPS, Screen.GAMES, Screen.MUSICMENU, Screen.LOCAL, Screen.LOCALNAMES, Screen.LOCALMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.RUNNING, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.POWERMENU, Screen.EXTRAS, Screen.PHONEMENU, Screen.SPMARKS, Screen.OPTIONS)
+    private val numbered = setOf(Screen.EXTRAS, Screen.PHONEMENU, Screen.POWERMENU, Screen.CLOCK, Screen.ALARMS, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.TYPING, Screen.INBOX, Screen.WHATSAPP, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.CHAT, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.CALLMENU, Screen.APPS, Screen.GAMES, Screen.MUSICMENU, Screen.LOCAL, Screen.LOCALNAMES, Screen.LOCALMENU, Screen.HOMELIB, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.RUNNING, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.POWERMENU, Screen.EXTRAS, Screen.PHONEMENU, Screen.SPMARKS, Screen.OPTIONS)
 
     private fun dispatch(key: Key, digit: Int, nowMs: Long): Action {
         // peek cards, in the main menu and the menus behind it: the arrows move from card to card, stopping at each end
@@ -1121,6 +1131,7 @@ class LauncherModel(
         Screen.LOCALNAMES -> localNamesKey(key)
         Screen.LOCALTRACKS -> localTracksKey(key)
         Screen.LOCALMENU -> localMenuKey(key)
+        Screen.HOMELIB -> homeKey(key)
         Screen.RUNNING -> runningKey(key)
         Screen.WIFI -> wifiKey(key)
         Screen.WIFINET -> wifiNetKey(key)
@@ -2250,7 +2261,7 @@ class LauncherModel(
     /** Screens that are a plain list of rows, where a tap on a row chooses it. */
     private val rowScreens = setOf(Screen.CLOCK, Screen.ALARMS, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.MENU, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.INBOX, Screen.CHAT,
         Screen.APPS, Screen.GAMES, Screen.NOTES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.TYPING, Screen.MESSAGES, Screen.WHATSAPP, Screen.CALLMENU, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.OPTIONS,
-        Screen.LOCAL, Screen.LOCALNAMES, Screen.LOCALTRACKS, Screen.LOCALMENU)
+        Screen.LOCAL, Screen.LOCALNAMES, Screen.LOCALTRACKS, Screen.LOCALMENU, Screen.HOMELIB)
 
     private val connectionScreens = setOf(Screen.CONNECTIONS, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV)
     /** The status-line symbols open the connection screens from anywhere: on top of where you are, or sideways when you are already in them. */
@@ -2788,7 +2799,7 @@ class LauncherModel(
     private val localSongs: List<io.github.durkimat.phoneguard.core.Track> get() = if (localGroup.isEmpty()) library.allSongs else library.songs(localKind, localGroup)
 
     private val localRows: List<String> get() =
-        (if (library.tracks.isEmpty()) emptyList() else listOf("Artists", "Albums", "Playlists", "All songs", "Shuffle all")) + COPY_MUSIC
+        (if (library.tracks.isEmpty()) emptyList() else listOf("Artists", "Albums", "Playlists", "All songs", "Shuffle all")) + (if (homeOn) listOf(HOME_LIBRARY) else emptyList()) + COPY_MUSIC
 
     private val localMenuRows: List<String> get() = listOf(COPY_MUSIC, "Change source", "Keys help") + (if ((provStatus[Provider.LOCAL] ?: 0) != 0) listOf("Stop music") else emptyList())
 
@@ -2813,6 +2824,7 @@ class LauncherModel(
             "All songs" -> { localGroup = ""; goTo(Screen.LOCALTRACKS); Action.Redraw }
             "Shuffle all" -> playLocal(library.allSongs, library.allSongs.indices.random(), "", true)
             COPY_MUSIC -> copyMusic()
+            HOME_LIBRARY -> openHome()
             else -> Action.None
         }
         Key.SOFT_LEFT -> { goTo(Screen.LOCALMENU); Action.Redraw }
@@ -2866,6 +2878,93 @@ class LauncherModel(
     fun libraryRead(read: io.github.durkimat.phoneguard.core.MusicLibrary, free: Long) {
         library = read; libraryFree = free; libraryLoaded = true
         if (screen == Screen.LOCAL || screen == Screen.LOCALNAMES || screen == Screen.LOCALTRACKS) selected = selected.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+    }
+
+    // ---- music on a server at home (the activity does the talking; see HomeLibrary)
+
+    /** Whether the mode in force offers it. */
+    var homeOn = true
+    var homeServers: List<io.github.durkimat.phoneguard.core.DlnaServer> = emptyList()
+        private set
+    private var homeServer: io.github.durkimat.phoneguard.core.DlnaServer? = null
+    /** What is in the folder shown; null while it is being read, or when the server did not answer. */
+    private var homeItems: List<io.github.durkimat.phoneguard.core.DlnaItem>? = null
+    private var homeBusy = false
+    private class HomeAt(val id: String, val title: String, val row: Int, val items: List<io.github.durkimat.phoneguard.core.DlnaItem>)
+    private val homePath = ArrayList<HomeAt>()
+    /** How copying is going, or how it ended. */
+    var homeProgress = ""
+        private set
+    private var homeCopying = false
+
+    private val homeRows: List<String> get() {
+        val list = if (homeServer == null) homeServers.map { it.name }.ifEmpty { listOf(if (homeBusy) "Looking..." else "No servers found") }
+        else homeItems?.map { if (it.folder) it.title + " >" else it.title }?.ifEmpty { listOf("Nothing to play here") } ?: listOf(if (homeBusy) "Loading..." else "No answer")
+        return list + (if (homeCopying) listOf(STOP_COPYING) else emptyList())
+    }
+
+    fun homeHint(): String = homeProgress
+
+    private fun openHome(): Action {
+        homeServer = null; homeItems = null; homePath.clear(); homeBusy = true
+        if (!homeCopying) homeProgress = ""
+        goTo(Screen.HOMELIB); return Action.HomeServers
+    }
+
+    fun homeFound(found: List<io.github.durkimat.phoneguard.core.DlnaServer>) {
+        homeServers = found
+        if (homeServer == null) { homeBusy = false; if (screen == Screen.HOMELIB) selected = selected.coerceIn(0, (rows.size - 1).coerceAtLeast(0)) }
+    }
+
+    /** A folder has been read; an answer for one no longer on the screen is dropped. */
+    fun homeRead(server: io.github.durkimat.phoneguard.core.DlnaServer, id: String, items: List<io.github.durkimat.phoneguard.core.DlnaItem>?) {
+        if (server != homeServer || id != (homePath.lastOrNull()?.id ?: "0")) return
+        homeItems = items; homeBusy = false
+        if (screen == Screen.HOMELIB) selected = selected.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+    }
+
+    fun homeCopied(progress: String, running: Boolean) {
+        homeProgress = progress; homeCopying = running
+        if (screen == Screen.HOMELIB) selected = selected.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+    }
+
+    private fun homeBack(): Action {
+        if (homeServer == null) { leave(); return Action.Redraw }
+        val at = homePath.removeLastOrNull()
+        if (at == null) { selected = homeServers.indexOf(homeServer).coerceAtLeast(0); homeServer = null; homeItems = null; homeBusy = false }
+        else { homeItems = at.items; selected = at.row; homeBusy = false }
+        return Action.Redraw
+    }
+
+    private fun homeKey(key: Key): Action = move(key, homeRows.size) ?: run {
+        val server = homeServer
+        val items = homeItems.orEmpty()
+        val item = items.getOrNull(selected)
+        val stop = homeCopying && selected == homeRows.size - 1
+        when (key) {
+            Key.OK -> when {
+                stop -> Action.HomeStopCopy
+                server == null -> homeServers.getOrNull(selected)?.let { homeServer = it; homeItems = null; homeBusy = true; homePath.clear(); selected = 0; Action.HomeFolder(it, "0") } ?: Action.None
+                item == null -> Action.None
+                item.folder -> { homePath.add(HomeAt(item.id, item.title, selected, items)); homeItems = null; homeBusy = true; selected = 0; Action.HomeFolder(server, item.id) }
+                else -> {
+                    val songs = items.filter { !it.folder }
+                    val queue = songs.map { io.github.durkimat.phoneguard.core.Track(-1L - (it.url.hashCode().toLong() and 0x7fffffffL), it.title, it.artist.ifEmpty { io.github.durkimat.phoneguard.core.MusicLibrary.UNKNOWN_ARTIST }, it.album, durationMs = it.durationMs, url = it.url) }
+                    playLocal(queue, songs.indexOf(item), "From " + server.name, false)
+                }
+            }
+            Key.SOFT_LEFT -> when {
+                server == null -> if (homeBusy) Action.None else openHome()
+                item == null -> Action.None
+                homeCopying -> { notify("Already copying"); Action.Redraw }
+                else -> ask("Copy to phone?", item.title, "No", "Copy") { Action.HomeCopy(server, item) }
+            }
+            Key.POUND -> jump(if (server == null) homeServers.map { it.name } else items.map { it.title }, 1)
+            Key.STAR -> jump(if (server == null) homeServers.map { it.name } else items.map { it.title }, -1)
+            Key.SOFT_RIGHT -> homeBack()
+            Key.END -> { goHome(); Action.Redraw }
+            else -> Action.None
+        }
     }
 
     /** "Change source": the Music menu. Back returns the way it came (or drops back to it when it is already on the way here). */

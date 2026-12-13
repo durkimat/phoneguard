@@ -57,6 +57,9 @@ object LocalMusic {
         MusicLibrary(out)
     } catch (e: Exception) { Log.log(c, "music: cannot read the library ${e.javaClass.simpleName}"); MusicLibrary() }
 
+    /** A queued song is coming from a server at home. */
+    val streaming: Boolean get() = track?.url?.isNotEmpty() == true
+
     fun freeBytes(): Long = try { StatFs(Environment.getExternalStorageDirectory().path).availableBytes } catch (_: Exception) { -1L }
 
     /** Play [queue] from [start]. Other music is paused or let go first: only one thing plays. */

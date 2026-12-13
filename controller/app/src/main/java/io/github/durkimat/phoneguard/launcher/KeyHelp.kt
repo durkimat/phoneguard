@@ -19,6 +19,7 @@ object KeyHelp {
                 "*: analyser bars", "3: shuffle", "1: repeat", "0: sleep timer", "#: change source")
             Screen.LOCALNAMES -> listOf("OK: its songs", "#: next letter", "*: letter before")
             Screen.LOCALTRACKS -> listOf("OK: play", "Left key: delete", "#: next letter", "*: letter before")
+            Screen.HOMELIB -> listOf("OK: open or play", "Left key: copy", "#: next letter", "*: letter before")
             Screen.DIAL -> listOf("OK: choose", "Green key: call", "*: * then +", "#: #")
             Screen.PLAYLISTS -> listOf("OK: play", "#: download, or remove", "*: pin or unpin")
             Screen.RADIORES -> listOf("OK: play", "*: favourite")

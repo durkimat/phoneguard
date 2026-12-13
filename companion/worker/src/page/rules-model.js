@@ -8,7 +8,7 @@ import { syncSummary } from "./sync-model.js";
 export const MODE_ROWS = [
   ["Grey screen", "gray", "bool"], ["Home screen", "launcher", [["default", "Normal"], ["nokia", "Nokia screens"]]], ["Touchscreen works", "touch", "bool"], ["Pull-down shade works", "shade", "bool"],
   ["Sound", "sound", [["normal", "Normal"], ["vibrate", "Vibrate"], ["silent", "Silent"]]], 
-  ["WhatsApp app", "wa_app", [["auto", "Auto"], ["simple", "Our screens"], ["full", "Real app"]]], ["Internet radio", "radio", [["any", "Any station"], ["presets", "My list only"], ["off", "Off"]]], ["My music (songs on the phone)", "my_music", "bool"],
+  ["WhatsApp app", "wa_app", [["auto", "Auto"], ["simple", "Our screens"], ["full", "Real app"]]], ["Internet radio", "radio", [["any", "Any station"], ["presets", "My list only"], ["off", "Off"]]], ["My music (songs on the phone)", "my_music", "bool"], ["Home music library (servers on your Wi-Fi, within My music)", "home_music", "bool"],
   ["Radios sleep when locked", "radios_sleep", "bool"], ["Radios go off after the phone is locked", "radios_after_sec", [[30, "30 sec"], [60, "1 min"], [120, "2 min"], [300, "5 min"], [600, "10 min"]]], ["Mobile data left on the home screen", "data_widget", "bool"], ["Incoming calls allowed", "inbound", "bool"], ["Camera offered", "camera", "bool"], ["Plain wallpaper, whatever was chosen (calm cards)", "plain_wall", "bool"], ["Voice typing (microphone in text boxes)", "voice_typing", "bool"], ["Voice commands", "voice_cmds", "bool"], ["Navigate (maps and journeys; keeps the phone's location on, without changing what is reported to you)", "where_to", "bool"], ["Alarms and timer allowed (they stay silent when off)", "alarms", "bool"],
   ["Location", "location", [["off", "Off"], ["network", "Low accuracy (no GPS)"], ["gps", "GPS (best available)"]]],
   ["Notifications", "notes", [["show", "Listed"], ["off", "Cleared"]]], ["Locked to allowed apps", "kiosk", "bool"],
@@ -18,7 +18,7 @@ export const MODE_ROWS = [
 
 /** The five groups the mode's settings are shown in. Every key in MODE_ROWS is in exactly one group (checked by the tests). */
 export const MODE_GROUPS = [
-  { id: "screen", title: "Screen and sound", keys: ["gray", "launcher", "touch", "shade", "sound", "plain_wall", "radio", "my_music", "alarms"] },
+  { id: "screen", title: "Screen and sound", keys: ["gray", "launcher", "touch", "shade", "sound", "plain_wall", "radio", "my_music", "home_music", "alarms"] },
   { id: "calls", title: "Calls and messages", keys: ["inbound", "notes", "wa_app"] },
   { id: "apps", title: "Apps", keys: ["auto_new", "kiosk", "camera", "voice_typing", "voice_cmds"] },
   { id: "battery", title: "Battery and radios", keys: ["radios_sleep", "radios_after_sec", "data_widget", "screen_off_min", "idle_min"] },

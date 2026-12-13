@@ -57,7 +57,8 @@ class LocalMusicService : Service() {
         p.volume = 1f
         p.shuffleModeEnabled = s.shuffle
         p.repeatMode = mode(s.repeat)
-        p.setMediaItems(s.queue.map { MediaItem.Builder().setMediaId(it.id.toString()).setUri(LocalMusic.uri(it.id)).build() }, s.index, 0L)
+        p.setMediaItems(s.queue.map { MediaItem.Builder().setMediaId(it.id.toString()).setUri(if (it.url.isEmpty()) LocalMusic.uri(it.id) else android.net.Uri.parse(it.url)).build() }, s.index, 0L)
+        p.setWakeMode(if (s.queue.any { it.url.isNotEmpty() }) C.WAKE_MODE_NETWORK else C.WAKE_MODE_LOCAL) // a stream needs Wi-Fi kept up too
         p.prepare()
         p.playWhenReady = true
         Spectrum.radioPcm = true
@@ -77,7 +78,6 @@ class LocalMusicService : Service() {
         val p = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
-            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         p.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) { sync(p) }

@@ -27,6 +27,7 @@ class DebugReceiver : BroadcastReceiver() {
 
     private fun run(c: Context, cmd: String, a: String, b: String): String = when (cmd) {
         "camrot" -> { io.github.durkimat.phoneguard.camera.CameraActivity.debugHeld = a.toIntOrNull(); io.github.durkimat.phoneguard.camera.CameraActivity.refresh?.invoke(); "held=$a" }
+        "dlna" -> { io.github.durkimat.phoneguard.music.HomeLibrary.extraTargets = listOf(a).filter { it.isNotEmpty() }; "also searching $a" }
         "torch" -> { io.github.durkimat.phoneguard.keys.Torch.toggle(c); "torch on=${io.github.durkimat.phoneguard.keys.Torch.on}" }
         "radio-wifi" -> { val on = a == "on"; val t0 = System.currentTimeMillis(); val r = io.github.durkimat.phoneguard.net.WifiControl.setEnabled(c, on)
             var ms = -1L; for (n in 1..40) { Thread.sleep(250); if (io.github.durkimat.phoneguard.net.WifiControl.enabled(c) == on) { ms = System.currentTimeMillis() - t0; break } }

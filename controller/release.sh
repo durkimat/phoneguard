@@ -36,7 +36,7 @@ echo "== checks"
 M=$("$BT/aapt2" dump xmltree --file AndroidManifest.xml "$OUT" 2>/dev/null || "$BT/aapt" dump xmltree "$OUT" AndroidManifest.xml)
 echo "$M" | grep -qi "testOnly" && { echo "FAIL: release is testOnly"; exit 1; } || echo "ok: not testOnly"
 echo "$M" | grep -qi "DebugReceiver" && { echo "FAIL: debug receiver is in the release"; exit 1; } || echo "ok: no debug receiver"
-echo "$M" | grep -qi "usesCleartextTraffic" && echo "NOTE: cleartext setting present" || echo "ok: no cleartext setting"
+echo "$M" | grep -qi "usesCleartextTraffic" && echo "ok: cleartext allowed (home media servers only speak http)" || echo "NOTE: cleartext setting missing, home library will not work"
 LIST=$(unzip -l "$OUT") # read once: under pipefail "unzip | grep -q" fails exactly when it finds a match
 grep -q "LabLockdown" <<<"$LIST" && { echo "FAIL: lab code present"; exit 1; } || echo "ok: no lab code"
 grep -q "assets/stickers-lib/index.json" <<<"$LIST" && echo "ok: stickers included" || { echo "FAIL: stickers not in the APK"; exit 1; }

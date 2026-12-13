@@ -1007,6 +1007,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             if (m.rows.isEmpty()) text(c, if (m.screen == Screen.WHATSAPP) "No chats yet" else if (m.screen == Screen.PLAYLISTS || m.screen == Screen.DEVICES || m.screen == Screen.SEARCHRES) m.spStatus.ifEmpty { "Empty" } else if (m.screen == Screen.WHEREPLACES || m.screen == Screen.WHEREJOURNEYS) m.whereStatus.ifEmpty { "Empty" } else if (m.screen == Screen.DATAAPPS) m.dataAppsStatus.ifEmpty { "Empty" } else if (m.screen == Screen.NOTES && !io.github.durkimat.phoneguard.notes.NoteService.connected) "Notifications are not connected" else "Empty", 240f, 300f, 30f, u, align = Paint.Align.CENTER)
             if (m.screen == Screen.PLAYLISTS && m.rows.isNotEmpty()) text(c, m.playlistHint(), 240f, 560f, 24f, u, align = Paint.Align.CENTER)
             if (m.screen == Screen.LOCAL) text(c, m.localHint(), 240f, 560f, 24f, u, align = Paint.Align.CENTER)
+            if (m.screen == Screen.HOMELIB) text(c, m.homeHint(), 240f, 560f, 24f, u, align = Paint.Align.CENTER)
             if (m.screen == Screen.WHATSAPP && m.waNote.isNotEmpty()) text(c, m.waNote, 240f, 556f, 26f, u, align = Paint.Align.CENTER)
             softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }

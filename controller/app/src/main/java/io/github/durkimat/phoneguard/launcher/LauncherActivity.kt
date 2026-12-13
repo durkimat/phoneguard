@@ -413,6 +413,13 @@ class LauncherActivity : Activity() {
             shuffle = s.shuffle, repeat = s.repeat, from = s.from, source = "local")
     }
 
+    /** Copying from a home server has moved on. */
+    private val homeCopyChanged: () -> Unit = {
+        model.homeCopied(io.github.durkimat.phoneguard.music.HomeLibrary.progress, io.github.durkimat.phoneguard.music.HomeLibrary.copying)
+        if (!io.github.durkimat.phoneguard.music.HomeLibrary.copying) { model.notify(io.github.durkimat.phoneguard.music.HomeLibrary.progress); loadLibrary() }
+        redraw()
+    }
+
     private fun loadLibrary() {
         Thread {
             val read = io.github.durkimat.phoneguard.music.LocalMusic.library(this); val free = io.github.durkimat.phoneguard.music.LocalMusic.freeBytes()
@@ -785,7 +792,7 @@ class LauncherActivity : Activity() {
         var info: HomeInfo? = null; var weather: WeatherData? = null; var androidSettings = false; var notes: List<io.github.durkimat.phoneguard.notes.NoteItem> = emptyList()
         var spConfigured = false; var spSignedIn = false; var sleepLabel: String? = null; var spectrum = false
         var waSetupAvail = false; var waSetupActive = false; var waOfficial = false; var waSim = false; var waSimNumber = ""; var waLinked = false; var waEnabled = false; var waCode: String? = null
-        var radioNames: List<String> = emptyList(); var radioMode = "any"; var localOn = true
+        var radioNames: List<String> = emptyList(); var radioMode = "any"; var localOn = true; var homeOn = true
         var playingProvider: Provider? = null; var provStatus: Map<Provider, Int> = emptyMap()
         var contacts: List<Contact>? = null; var calls: List<CallEntry>? = null; var convos: List<Convo>? = null
         var waStatus: String? = null; var waUnread = 0; var waConvos: List<Convo>? = null
@@ -829,7 +836,7 @@ class LauncherActivity : Activity() {
                     r.waSimNumber = io.github.durkimat.phoneguard.whatsapp.SetupRunner.simNumber(this)
                     r.radioNames = io.github.durkimat.phoneguard.music.Radio.stations(this).map { it.name }
                     providerStates().let { (playing, status) -> r.playingProvider = playing; r.provStatus = status }
-                    io.github.durkimat.phoneguard.core.Engine.effective(Store.config(this), Store.boost(this), io.github.durkimat.phoneguard.Clock.now()).let { r.radioMode = it.radio; r.localOn = it.localMusic != "off" }
+                    io.github.durkimat.phoneguard.core.Engine.effective(Store.config(this), Store.boost(this), io.github.durkimat.phoneguard.Clock.now()).let { r.radioMode = it.radio; r.localOn = it.localMusic != "off"; r.homeOn = it.homeMusic != "off" }
                     r.info = LauncherData.info(this).copy(nowPlaying = homeNowPlaying())
                     WeatherStore.refreshIfDue(this) { ui.post { invalidate(D.INFO) } }
                 }
@@ -870,7 +877,7 @@ class LauncherActivity : Activity() {
             model.sleepLabel = r.sleepLabel ?: ""; model.spectrum = r.spectrum
             model.waLinked = r.waLinked; model.waEnabled = r.waEnabled
             model.waSetupAvail = r.waSetupAvail; model.waSetupActive = r.waSetupActive; model.waOfficial = r.waOfficial; model.waSim = r.waSim; model.waSimNumber = r.waSimNumber
-            model.radioNames = r.radioNames; model.radioMode = r.radioMode; model.localOn = r.localOn
+            model.radioNames = r.radioNames; model.radioMode = r.radioMode; model.localOn = r.localOn; model.homeOn = r.homeOn
             model.playingProvider = r.playingProvider; model.provStatus = r.provStatus
             model.waCode = if (model.screen == Screen.WAPAIR && r.waLinked) null else r.waCode
             model.badges = it.badges; model.musicOn = it.musicOn; model.setNowPages(listOfNotNull("music".takeIf { _ -> it.nowPlaying != null }, "event".takeIf { _ -> it.nextEvents.isNotEmpty() })); model.dataView = it.dataView; model.plainWall = it.plainWall; model.wifiShown = it.wifi >= 0; model.btShown = it.bt >= 0; model.dataShown = it.data >= 0
@@ -1182,6 +1189,10 @@ class LauncherActivity : Activity() {
             is Action.LocalPlay -> { model.provider = Provider.LOCAL; io.github.durkimat.phoneguard.music.LocalMusic.play(this, a.songs, a.index, a.from, a.shuffle); model.music = localInfo() ?: model.music; invalidate(D.SCREEN); refresh() }
             is Action.LocalDelete -> deleteSong(a.track.id)
             Action.UsbTransfer -> usbTransfer()
+            Action.HomeServers -> { model.homeCopied(io.github.durkimat.phoneguard.music.HomeLibrary.progress.takeIf { io.github.durkimat.phoneguard.music.HomeLibrary.copying }.orEmpty(), io.github.durkimat.phoneguard.music.HomeLibrary.copying); redraw(); Thread { val found = io.github.durkimat.phoneguard.music.HomeLibrary.servers(this); ui.post { model.homeFound(found); redraw() } }.start() }
+            is Action.HomeFolder -> { redraw(); Thread { val items = io.github.durkimat.phoneguard.music.HomeLibrary.folder(this, a.server, a.id); ui.post { model.homeRead(a.server, a.id, items); redraw() } }.start() }
+            is Action.HomeCopy -> { io.github.durkimat.phoneguard.music.HomeLibrary.copy(this, a.server, a.item, homeCopyChanged); homeCopyChanged(); redraw() }
+            Action.HomeStopCopy -> io.github.durkimat.phoneguard.music.HomeLibrary.stopCopy()
             Action.LocalShuffle -> io.github.durkimat.phoneguard.music.LocalMusic.toggleShuffle()
             Action.LocalRepeat -> io.github.durkimat.phoneguard.music.LocalMusic.cycleRepeat()
             is Action.MusicStop -> {

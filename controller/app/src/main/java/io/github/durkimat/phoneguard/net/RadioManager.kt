@@ -146,6 +146,7 @@ object RadioManager {
             charging -> "charging"
             call -> "a call"
             music -> "music or sound playing"
+            io.github.durkimat.phoneguard.music.HomeLibrary.copying -> "copying music"
             holds.isNotEmpty() -> holds.keys.sorted().joinToString(", ")
             SystemClock.elapsedRealtime() - bootAt < 60_000L -> "just started"
             else -> null

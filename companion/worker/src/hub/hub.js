@@ -141,6 +141,7 @@ export function validateChild(ch, nowMs, options = null) {
     if ("radios_sleep" in m && typeof m.radios_sleep !== "boolean") fail(`mode '${mid}': radios_sleep must be true or false`);
     if (!intIn(m.radios_after_sec ?? 60, 30, 3600)) fail(`mode '${mid}' needs a radio delay between 30 seconds and an hour`);
     if ("my_music" in m && typeof m.my_music !== "boolean") fail(`mode '${mid}': my_music must be true or false`);
+    if ("home_music" in m && typeof m.home_music !== "boolean") fail(`mode '${mid}': home_music must be true or false`);
     if ("data_widget" in m && typeof m.data_widget !== "boolean") fail(`mode '${mid}': data_widget must be true or false`);
     for (const k of ["voice_typing", "voice_cmds", "where_to", "alarms", "plain_wall"]) if (k in m && typeof m[k] !== "boolean") fail(`mode '${mid}': ${k} must be true or false`);
     if (!S.RADIO_MODES.includes(m.radio ?? "any")) fail(`mode '${mid}' has an unknown radio setting '${m.radio}'`);
@@ -180,7 +181,7 @@ export function copySettings(src, dst, parts, nowMs, options) {
     else if (part === "whatsapp") patch.whatsapp = clone(S.whatsappWithDefaults(src));
     else if (part === "mode_options") {
       const modes = clone(dst.modes);
-      for (const [mid, m0] of Object.entries(src.modes)) if (mid in modes) { const m = S.modeWithDefaults(mid, m0); modes[mid].gray = m.gray ?? false; modes[mid].auto_new = Boolean(m.auto_new); for (const k of S.LOCKDOWN_KEYS) modes[mid][k] = m[k]; for (const k of [...SYNC_KEYS, "my_music"]) { if (k in m) modes[mid][k] = m[k]; else delete modes[mid][k]; } }
+      for (const [mid, m0] of Object.entries(src.modes)) if (mid in modes) { const m = S.modeWithDefaults(mid, m0); modes[mid].gray = m.gray ?? false; modes[mid].auto_new = Boolean(m.auto_new); for (const k of S.LOCKDOWN_KEYS) modes[mid][k] = m[k]; for (const k of [...SYNC_KEYS, "my_music", "home_music"]) { if (k in m) modes[mid][k] = m[k]; else delete modes[mid][k]; } }
       patch.modes = modes;
     } else fail(`unknown part '${part}'`);
     done.push(part);

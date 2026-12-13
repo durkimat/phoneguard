@@ -123,6 +123,10 @@ const fresh = () => ({ ch: S.defaultChild("Her"), rt: newRuntime() });
   assert.ok(!("localMusic" in S.buildConfig(ch, T0).modes.day)); H.updateChild(ch, { modes: { ...ch.modes, school: { ...ch.modes.school, my_music: false } } }, T0);
   const cfg = S.buildConfig(ch, T0); assert.equal(cfg.modes.school.localMusic, "off"); assert.ok(!("localMusic" in cfg.modes.day));
   throwsMsg(() => H.updateChild(ch, { modes: { ...ch.modes, day: { ...ch.modes.day, my_music: "no" } } }, T0), /my_music must be true or false/); ok("the phone's own songs can be switched off per mode; only 'off' is sent to the phone"); }
+{ const { ch } = fresh();
+  assert.ok(!("homeMusic" in S.buildConfig(ch, T0).modes.day)); H.updateChild(ch, { modes: { ...ch.modes, school: { ...ch.modes.school, home_music: false } } }, T0);
+  const cfg = S.buildConfig(ch, T0); assert.equal(cfg.modes.school.homeMusic, "off"); assert.ok(!("homeMusic" in cfg.modes.day));
+  throwsMsg(() => H.updateChild(ch, { modes: { ...ch.modes, day: { ...ch.modes.day, home_music: 1 } } }, T0), /home_music must be true or false/); ok("the home music library can be switched off per mode"); }
 { const ch = S.defaultChild("P", "Europe/London");
   assert.ok(!("plainWall" in S.buildConfig(ch, T0).modes.school));
   H.updateChild(ch, { modes: { ...ch.modes, school: { ...ch.modes.school, plain_wall: true } }, look: { theme: "calm" } }, T0);

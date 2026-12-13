@@ -1,7 +1,9 @@
 package io.github.durkimat.phoneguard.core
 
 /** One song file on the phone. [folders] are the folders below Music it sits in (empty: straight in Music). */
-data class Track(val id: Long, val title: String, val artist: String, val album: String, val folders: List<String> = emptyList(), val file: String = "", val number: Int = 0, val durationMs: Long = 0, val size: Long = 0)
+data class Track(val id: Long, val title: String, val artist: String, val album: String, val folders: List<String> = emptyList(), val file: String = "", val number: Int = 0, val durationMs: Long = 0, val size: Long = 0,
+    /** A song still on a server at home: where to stream it from. Empty for a file on the phone. */
+    val url: String = "")
 
 /**
  * The songs copied to the phone, grouped the ways the keypad screens offer them. Pure, so it is unit tested: the reading of the

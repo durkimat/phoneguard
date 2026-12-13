@@ -6,8 +6,13 @@ Not in it: picture messages, photos, videos, music, ringtone files, WhatsApp. Ow
 "My music" in the Music menu: songs copied into the Music folder over USB (parent or child alike), by artist, album, folder, all or shuffled; delete a song (Android asks first); songs and free space shown; a per-mode switch in the companion. See docs/music.md.
 To check on the J36: that the USB row appears under Connected devices with a cable in and File transfer works from a computer; that it is heard; quieting for a real call.
 Not built: .m3u playlist files (folders are the playlists); cover pictures; the Home Assistant card has no "My music" switch.
-Later: playing from the home network (UPnP/DLNA), owner 2026-12-13.
 File management beyond music and photos: not built.
+
+### Home library over DLNA (owner, 2026-12-13): BUILT, not released, only tried against a stand-in server
+My music > Home library: finds media servers on the home Wi-Fi, streams, or copies songs, albums and playlists to the phone. Child sees the whole server (owner: limiting it is admin overhead). Per-mode switch. See docs/music.md.
+Explicit marking: dropped by the owner as impractical (Apple's search returned no explicit results when tried; Deezer's terms need approval and forbid keeping the data).
+To check: a real server (Plex with DLNA switched on, or Jellyfin with the DLNA plugin; Music Assistant appears not to serve DLNA) and finding it from the J36. The owner has not yet chosen a server.
+Not built: "play to" the phone from another device; searching a server.
 
 ### Parked: communication supervision (owner, 2026-12-13)
 Parents reading or overseeing messages and calls. Not built; the owner is not sure about it. Backups deliberately do not allow reading.
