@@ -1,6 +1,6 @@
 ### Basic gaps (owner, 2026-12-13): BUILT for 0.13.0 + companion 0.26.0, not released, not tried on the J36
-Contacts add/edit/delete, save a number from calls and texts, jump by letter (# and *); parent contacts from the companion (fixed, emergency, vCard import); emergency list on the lock screen; picture and group messages shown (a reply in a group is a text to whoever wrote last); delete a text, a chat, call log entries and photos; brightness in Settings > Look.
-To check on the J36: picture messages actually download (likely needs mobile data on); calling from the emergency list; the permission for call log deletion arrives with the app update.
+Contacts add/edit/delete, save a number from calls and texts, jump by letter (# and *); parent contacts from the companion (fixed, emergency, vCard import); emergency list on the lock screen; picture and group messages shown (a reply in a group is a text to whoever wrote last); delete a text, a chat, call log entries and photos; brightness in Settings > Look (adaptive on/off, or five levels).
+To check on the J36: adaptive brightness follows the light (the stock firmware declares an STK3321 light sensor; not seen working under our image); picture messages actually download (likely needs mobile data on); calling from the emergency list; the permission for call log deletion arrives with the app update.
 Until the next image (WRITE_SMS app-op in pg-provision.sh), a deleted text is only hidden in Phone Guard; it stays in the phone's own store.
 Left as they are: one call at a time (deliberate); no hold-1 for voicemail.
 

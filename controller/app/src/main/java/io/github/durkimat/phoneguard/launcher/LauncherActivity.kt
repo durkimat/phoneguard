@@ -690,6 +690,9 @@ class LauncherActivity : Activity() {
         model.onVibrate = { kind, on -> io.github.durkimat.phoneguard.alarm.SoundLevels.setVibrates(this, if (kind == 0) io.github.durkimat.phoneguard.alarm.SoundLevels.RING else io.github.durkimat.phoneguard.alarm.SoundLevels.MSG, on); refresh() }
         model.onDo = { a -> perform(a) }
         model.onVolume = { which, v -> setVolume(which, v) }
+        model.hasLightSensor = Brightness.hasSensor(this)
+        model.adaptive = { Brightness.adaptive(this) }
+        model.onAdaptive = { Brightness.setAdaptive(this, it); refresh() }
         model.brightness = { Brightness.read(this) }
         model.onBrightness = { Brightness.set(this, it); refresh() }
         model.onPreview = { io.github.durkimat.phoneguard.alarm.ToneStore.preview(it) }

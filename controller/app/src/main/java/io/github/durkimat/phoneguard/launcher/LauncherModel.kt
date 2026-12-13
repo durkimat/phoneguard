@@ -2805,11 +2805,22 @@ class LauncherModel(
         onStep = { d, _ -> val v = soundInfo().vols[i]; onVolume(i, (v.pos + Integer.signum(d)).coerceIn(0, v.steps)) })
 
     /** One volume on a screen of its own (Media volume, Call volume). */
-    /** The screen's brightness in [BRIGHTNESS_STEPS] steps: read from the phone and written to it at once, as the volumes are. */
+    /**
+     * The screen's brightness: left to the light sensor ([adaptive], offered only where there is one) or set in
+     * [BRIGHTNESS_STEPS] steps. Read from the phone and written to it at once, as the volumes are.
+     */
+    var hasLightSensor = false
+    var adaptive: () -> Boolean = { false }
+    var onAdaptive: (Boolean) -> Unit = {}
     var brightness: () -> Int = { BRIGHTNESS_STEPS }
     var onBrightness: (Int) -> Unit = {}
     private fun brightnessForm(): Form = Form("Brightness", "Done", {
-        listOf(FormRow("Level", { "${brightness()} of $BRIGHTNESS_STEPS" }, onStep = { d, _ -> onBrightness((brightness() + d).coerceIn(1, BRIGHTNESS_STEPS)) }))
+        val auto = hasLightSensor && adaptive()
+        listOfNotNull(
+            if (hasLightSensor) FormRow("Adaptive", { if (adaptive()) "On" else "Off" }, onStep = { _, _ -> onAdaptive(!adaptive()) }, okStep = true) else null,
+            // a level set by hand means nothing while the sensor is in charge
+            if (auto) null else FormRow("Level", { "${brightness()} of $BRIGHTNESS_STEPS" }, onStep = { d, _ -> onBrightness((brightness() + d).coerceIn(1, BRIGHTNESS_STEPS)) }),
+        )
     }) { leave(); Action.Redraw }
 
     private fun singleVolumeForm(title: String, i: Int): Form = Form(title, "Done", { listOf(volumeRow("Volume", i)) }) { leave(); Action.Redraw }
