@@ -16,6 +16,8 @@ object MusicStop {
 
     fun radio(c: Context) { Radio.release(c); SleepTimer.cancel(); Log.log(c, "music: stop radio") }
 
+    fun local(c: Context) { LocalMusic.release(c); SleepTimer.cancel(); Log.log(c, "music: stop my music") }
+
     /** The app's music on this phone: stop it and end the app. Blocks briefly; call off the main thread. */
     fun app(c: Context, reason: String) {
         val pkg = MusicController.stop(c) ?: return
@@ -38,6 +40,7 @@ object MusicStop {
     fun all(c: Context, reason: String) {
         val app = c.applicationContext
         radio(app)
+        local(app)
         Thread { app(app, reason); spotifyElsewhere(app); SleepTimer.cancel() }.start()
     }
 }
@@ -50,6 +53,7 @@ object MusicWatch {
     const val PAUSED_LIMIT_MS = 2 * 60 * 60 * 1000L
     private var radioSince = 0L
     private var appSince = 0L
+    private var localSince = 0L
 
     /** True when something paused since [since] (0 = not paused) has been paused longer than the limit at [now]. */
     fun expired(since: Long, now: Long, limit: Long = PAUSED_LIMIT_MS) = since > 0 && now - since >= limit
@@ -57,6 +61,7 @@ object MusicWatch {
     @Synchronized fun tick(c: Context, now: Long = System.currentTimeMillis()) {
         try {
             if (Radio.active && !Radio.playing) { if (radioSince == 0L) radioSince = now else if (expired(radioSince, now)) { MusicStop.radio(c); radioSince = 0L } } else radioSince = 0L
+            if (LocalMusic.active && !LocalMusic.playing) { if (localSince == 0L) localSince = now else if (expired(localSince, now)) { MusicStop.local(c); localSince = 0L } } else localSince = 0L
             val info = MusicController.info(c)
             if (info.active && !info.playing) {
                 if (appSince == 0L) appSince = now

@@ -288,10 +288,10 @@ class HomeBadgeTest {
     @Test fun theMusicMenuListsProvidersThenTheCommonSettings() {
         val m = musicModel()
         m.openMusicFromHome(); assertEquals(Screen.MUSICMENU, m.screen)
-        assertEquals(listOf("Internet Radio", "Spotify", "Sleep timer: off", "Bar shows: progress"), m.rows)
-        m.provStatus = mapOf(Provider.RADIO to 2, Provider.SPOTIFY to 1); assertEquals(listOf(2, 1, 0, 0), m.rowMarks) // a symbol per provider: playing, paused
-        m.radioMode = "off"; assertEquals(listOf("Spotify", "Sleep timer: off", "Bar shows: progress"), m.rows) // radio off in this mode: no Radio row
-        assertEquals(Action.SleepStep, m.onKey(Key.DIGIT, 2)); assertEquals(Action.SpectrumToggle, m.onKey(Key.DIGIT, 3))
+        assertEquals(listOf("Internet Radio", "Spotify", "My music", "Sleep timer: off", "Bar shows: progress"), m.rows)
+        m.provStatus = mapOf(Provider.RADIO to 2, Provider.SPOTIFY to 1); assertEquals(listOf(2, 1, 0, 0, 0), m.rowMarks) // a symbol per provider: playing, paused
+        m.radioMode = "off"; assertEquals(listOf("Spotify", "My music", "Sleep timer: off", "Bar shows: progress"), m.rows) // radio off in this mode: no Radio row
+        assertEquals(Action.SleepStep, m.onKey(Key.DIGIT, 3)); assertEquals(Action.SpectrumToggle, m.onKey(Key.DIGIT, 4))
     }
 
     @Test fun aProviderScreenIsTheProvidersAppAndItsMenuHoldsItsFunctions() {

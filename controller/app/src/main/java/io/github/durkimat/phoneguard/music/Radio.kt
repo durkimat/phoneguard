@@ -109,6 +109,7 @@ object Radio {
             try { if (Spotify.signedIn(app)) Spotify.pause(app) } catch (_: Exception) { }
             try { if (MusicController.info(app).playing) MusicController.playPause(app) } catch (_: Exception) { }
         }.start()
+        LocalMusic.pause(app)
         send(app, RadioService.PLAY, name, url)
     }
 

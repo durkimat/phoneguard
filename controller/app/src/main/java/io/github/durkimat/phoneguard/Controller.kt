@@ -65,6 +65,7 @@ object Controller {
             val sp = app.createDeviceProtectedStorageContext().getSharedPreferences("music", Context.MODE_PRIVATE)
             val allowed = !eff.lockdown.kiosk
             if (sp.getBoolean("allowed", true) && !allowed) io.github.durkimat.phoneguard.music.MusicStop.all(app, "mode")
+            else if (eff.localMusic == "off" && io.github.durkimat.phoneguard.music.LocalMusic.active) io.github.durkimat.phoneguard.music.MusicStop.local(app)
             if (sp.getBoolean("allowed", true) != allowed) sp.edit().putBoolean("allowed", allowed).apply()
         } catch (_: Exception) { }
         val res = Enforcer.applyApps(app, cfg, eff.allowed, hideStockHome = false) // not hidden: Android binds its recents and gesture service inside the stock launcher at every start, and hiding it made that crash at boot

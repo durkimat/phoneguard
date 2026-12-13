@@ -25,6 +25,7 @@ import io.github.durkimat.phoneguard.whatsapp.WhatsApp
  */
 class LauncherActivity : Activity() {
     companion object {
+        private const val DELETE_SONG = 41
         /** There is a new notice about an update: show it now if the launcher is in front (otherwise when it next is). */
         fun showAnnouncement() { current?.let { l -> l.runOnUiThread { l.showAnnouncementNow() } } }
 
@@ -122,6 +123,7 @@ class LauncherActivity : Activity() {
         applyLook()
         WhatsApp.onChange(waChanged)
         io.github.durkimat.phoneguard.music.Radio.onChange(radioChanged)
+        io.github.durkimat.phoneguard.music.LocalMusic.onChange(radioChanged)
         try {
             contentResolver.registerContentObserver(android.provider.Telephony.Sms.CONTENT_URI, true, sms)
             contentResolver.registerContentObserver(android.provider.Telephony.MmsSms.CONTENT_URI, true, sms)
@@ -188,6 +190,7 @@ class LauncherActivity : Activity() {
     override fun onResume() {
         super.onResume()
         inFront = true; current = this
+        if (model.screen == Screen.LOCAL || model.screen == Screen.LOCALNAMES || model.screen == Screen.LOCALTRACKS) loadLibrary() // songs may have been copied while we were away
         ui.removeCallbacks(homeTick); ui.post(homeTick)
         if (model.lockSet && !model.lockParentReady) lockPush() // back from confirming the PIN: the token may be active now
         try { getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(netWatch) } catch (_: Exception) { }
@@ -379,6 +382,7 @@ class LauncherActivity : Activity() {
 
     private fun nowPlaying(p: Provider): io.github.durkimat.phoneguard.music.MusicInfo {
         if (p == Provider.RADIO) return radioInfo() ?: io.github.durkimat.phoneguard.music.MusicInfo.NONE.copy(volumePct = io.github.durkimat.phoneguard.music.MusicController.volumePct(this), source = "radio")
+        if (p == Provider.LOCAL) return localInfo() ?: io.github.durkimat.phoneguard.music.MusicInfo.NONE.copy(volumePct = io.github.durkimat.phoneguard.music.MusicController.volumePct(this), source = "local")
         var m = spotifyOrLocal()
         seekHold?.let { (to, at) ->
             val now = System.currentTimeMillis()
@@ -401,6 +405,44 @@ class LauncherActivity : Activity() {
         }
     } catch (_: Exception) { null }
 
+    /** The song from the phone's own files as Now playing shows it, or null when none is chosen. */
+    private fun localInfo(): io.github.durkimat.phoneguard.music.MusicInfo? {
+        val t = io.github.durkimat.phoneguard.music.LocalMusic.track ?: return null
+        val s = io.github.durkimat.phoneguard.music.LocalMusic.state
+        return io.github.durkimat.phoneguard.music.MusicInfo(true, MY_MUSIC, t.title, t.artist, t.album, s.playing, io.github.durkimat.phoneguard.music.LocalMusic.position(), s.durationMs, io.github.durkimat.phoneguard.music.MusicController.volumePct(this),
+            shuffle = s.shuffle, repeat = s.repeat, from = s.from, source = "local")
+    }
+
+    private fun loadLibrary() {
+        Thread {
+            val read = io.github.durkimat.phoneguard.music.LocalMusic.library(this); val free = io.github.durkimat.phoneguard.music.LocalMusic.freeBytes()
+            ui.post { model.libraryRead(read, free); redraw() }
+        }.start()
+    }
+
+    private var deletingSong = 0L
+    /** Android shows its own "allow delete?" for a file copied in from a computer, which is the confirmation. */
+    private fun deleteSong(id: Long) {
+        deletingSong = id
+        try { startIntentSenderForResult(android.provider.MediaStore.createDeleteRequest(contentResolver, listOf(io.github.durkimat.phoneguard.music.LocalMusic.uri(id))).intentSender, DELETE_SONG, null, 0, 0, 0) }
+        catch (e: Exception) { Log.log(this, "music: ${e.javaClass.simpleName} deleting"); model.notify("Cannot delete"); redraw() }
+    }
+
+    @Deprecated("the platform's own result call: this activity is not a ComponentActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode != DELETE_SONG) { super.onActivityResult(requestCode, resultCode, data); return }
+        if (resultCode != RESULT_OK) return
+        io.github.durkimat.phoneguard.music.LocalMusic.removed(this, deletingSong)
+        model.notify("Deleted"); redraw(); loadLibrary()
+    }
+
+    private fun usbTransfer() {
+        if (getSystemService(android.os.UserManager::class.java).hasUserRestriction(android.os.UserManager.DISALLOW_USB_FILE_TRANSFER)) { model.notify("Blocked by a parent"); redraw(); return }
+        // Android's USB screen itself is closed to apps; its "Connected devices" page is open and has a USB row while a cable is in
+        try { startActivity(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).setPackage("com.android.settings").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (e: Exception) { Log.log(this, "music: usb screen ${e.javaClass.simpleName}"); model.notify("Cannot open USB settings"); redraw() }
+    }
+
     /** The radio's state as Now playing shows it, or null when no station has been chosen. */
     private fun radioInfo(): io.github.durkimat.phoneguard.music.MusicInfo? {
         if (!io.github.durkimat.phoneguard.music.Radio.active) return null
@@ -420,7 +462,8 @@ class LauncherActivity : Activity() {
             val p = spPlayer
             if (local.playing || p?.playing == true) 2 else if (local.active || p != null) 1 else 0
         } catch (_: Exception) { 0 }
-        return (if (radio == 2) Provider.RADIO else if (sp == 2) Provider.SPOTIFY else null) to mapOf(Provider.RADIO to radio, Provider.SPOTIFY to sp)
+        val own = if (io.github.durkimat.phoneguard.music.LocalMusic.playing) 2 else if (io.github.durkimat.phoneguard.music.LocalMusic.active) 1 else 0
+        return (if (radio == 2) Provider.RADIO else if (own == 2) Provider.LOCAL else if (sp == 2) Provider.SPOTIFY else null) to mapOf(Provider.RADIO to radio, Provider.LOCAL to own, Provider.SPOTIFY to sp)
     }
 
     private fun spotifyOrLocal(): io.github.durkimat.phoneguard.music.MusicInfo {
@@ -446,7 +489,7 @@ class LauncherActivity : Activity() {
     }
     private val notesChanged: () -> Unit = { invalidate(D.INFO) }
 
-    override fun onDestroy() { try { contentResolver.unregisterContentObserver(sms); contentResolver.unregisterContentObserver(callLog); contentResolver.unregisterContentObserver(contactsObs); contentResolver.unregisterContentObserver(calObs) } catch (_: Exception) { }; loader.shutdown(); io.github.durkimat.phoneguard.music.Radio.offChange(radioChanged); WhatsApp.offChange(waChanged); io.github.durkimat.phoneguard.keys.Torch.offChange(torchChanged); io.github.durkimat.phoneguard.LocationMark.offChange(torchChanged); io.github.durkimat.phoneguard.notes.Notes.offChange(notesChanged); super.onDestroy() }
+    override fun onDestroy() { try { contentResolver.unregisterContentObserver(sms); contentResolver.unregisterContentObserver(callLog); contentResolver.unregisterContentObserver(contactsObs); contentResolver.unregisterContentObserver(calObs) } catch (_: Exception) { }; loader.shutdown(); io.github.durkimat.phoneguard.music.Radio.offChange(radioChanged); io.github.durkimat.phoneguard.music.LocalMusic.offChange(radioChanged); WhatsApp.offChange(waChanged); io.github.durkimat.phoneguard.keys.Torch.offChange(torchChanged); io.github.durkimat.phoneguard.LocationMark.offChange(torchChanged); io.github.durkimat.phoneguard.notes.Notes.offChange(notesChanged); super.onDestroy() }
 
     private val gameStep = object : Runnable {
         override fun run() {
@@ -742,7 +785,7 @@ class LauncherActivity : Activity() {
         var info: HomeInfo? = null; var weather: WeatherData? = null; var androidSettings = false; var notes: List<io.github.durkimat.phoneguard.notes.NoteItem> = emptyList()
         var spConfigured = false; var spSignedIn = false; var sleepLabel: String? = null; var spectrum = false
         var waSetupAvail = false; var waSetupActive = false; var waOfficial = false; var waSim = false; var waSimNumber = ""; var waLinked = false; var waEnabled = false; var waCode: String? = null
-        var radioNames: List<String> = emptyList(); var radioMode = "any"
+        var radioNames: List<String> = emptyList(); var radioMode = "any"; var localOn = true
         var playingProvider: Provider? = null; var provStatus: Map<Provider, Int> = emptyMap()
         var contacts: List<Contact>? = null; var calls: List<CallEntry>? = null; var convos: List<Convo>? = null
         var waStatus: String? = null; var waUnread = 0; var waConvos: List<Convo>? = null
@@ -786,7 +829,7 @@ class LauncherActivity : Activity() {
                     r.waSimNumber = io.github.durkimat.phoneguard.whatsapp.SetupRunner.simNumber(this)
                     r.radioNames = io.github.durkimat.phoneguard.music.Radio.stations(this).map { it.name }
                     providerStates().let { (playing, status) -> r.playingProvider = playing; r.provStatus = status }
-                    r.radioMode = io.github.durkimat.phoneguard.core.Engine.effective(Store.config(this), Store.boost(this), io.github.durkimat.phoneguard.Clock.now()).radio
+                    io.github.durkimat.phoneguard.core.Engine.effective(Store.config(this), Store.boost(this), io.github.durkimat.phoneguard.Clock.now()).let { r.radioMode = it.radio; r.localOn = it.localMusic != "off" }
                     r.info = LauncherData.info(this).copy(nowPlaying = homeNowPlaying())
                     WeatherStore.refreshIfDue(this) { ui.post { invalidate(D.INFO) } }
                 }
@@ -827,7 +870,7 @@ class LauncherActivity : Activity() {
             model.sleepLabel = r.sleepLabel ?: ""; model.spectrum = r.spectrum
             model.waLinked = r.waLinked; model.waEnabled = r.waEnabled
             model.waSetupAvail = r.waSetupAvail; model.waSetupActive = r.waSetupActive; model.waOfficial = r.waOfficial; model.waSim = r.waSim; model.waSimNumber = r.waSimNumber
-            model.radioNames = r.radioNames; model.radioMode = r.radioMode
+            model.radioNames = r.radioNames; model.radioMode = r.radioMode; model.localOn = r.localOn
             model.playingProvider = r.playingProvider; model.provStatus = r.provStatus
             model.waCode = if (model.screen == Screen.WAPAIR && r.waLinked) null else r.waCode
             model.badges = it.badges; model.musicOn = it.musicOn; model.setNowPages(listOfNotNull("music".takeIf { _ -> it.nowPlaying != null }, "event".takeIf { _ -> it.nextEvents.isNotEmpty() })); model.dataView = it.dataView; model.plainWall = it.plainWall; model.wifiShown = it.wifi >= 0; model.btShown = it.bt >= 0; model.dataShown = it.data >= 0
@@ -1006,7 +1049,8 @@ class LauncherActivity : Activity() {
             val target = (m.positionMs + seekDir * step).coerceIn(0L, limit.coerceAtLeast(0))
             seekHold = target to System.currentTimeMillis()
             model.music = m.copy(positionMs = target); lastInfo?.let { skin.render(model, it) }
-            spOrLocal({ sp.seek(this@LauncherActivity, target) }, { io.github.durkimat.phoneguard.music.MusicController.seekTo(this@LauncherActivity, target) })
+            if (model.provider == Provider.LOCAL) io.github.durkimat.phoneguard.music.LocalMusic.seek(target)
+            else spOrLocal({ sp.seek(this@LauncherActivity, target) }, { io.github.durkimat.phoneguard.music.MusicController.seekTo(this@LauncherActivity, target) })
             ui.postDelayed(this, 1000)
         }
     }
@@ -1134,18 +1178,24 @@ class LauncherActivity : Activity() {
                 }
             }
             is Action.RadioPlay -> { model.provider = Provider.RADIO; io.github.durkimat.phoneguard.music.Radio.play(this, a.index); model.music = model.music.copy(active = true, source = "radio", playing = true, buffering = true); invalidate(D.SCREEN); refresh() }
+            Action.LocalLoad -> { redraw(); loadLibrary() }
+            is Action.LocalPlay -> { model.provider = Provider.LOCAL; io.github.durkimat.phoneguard.music.LocalMusic.play(this, a.songs, a.index, a.from, a.shuffle); model.music = localInfo() ?: model.music; invalidate(D.SCREEN); refresh() }
+            is Action.LocalDelete -> deleteSong(a.track.id)
+            Action.UsbTransfer -> usbTransfer()
+            Action.LocalShuffle -> io.github.durkimat.phoneguard.music.LocalMusic.toggleShuffle()
+            Action.LocalRepeat -> io.github.durkimat.phoneguard.music.LocalMusic.cycleRepeat()
             is Action.MusicStop -> {
-                if (a.provider == Provider.RADIO) io.github.durkimat.phoneguard.music.MusicStop.radio(this) else io.github.durkimat.phoneguard.music.MusicStop.spotify(this, "by hand")
+                if (a.provider == Provider.RADIO) io.github.durkimat.phoneguard.music.MusicStop.radio(this) else if (a.provider == Provider.LOCAL) io.github.durkimat.phoneguard.music.MusicStop.local(this) else io.github.durkimat.phoneguard.music.MusicStop.spotify(this, "by hand")
                 invalidate(D.INFO); refresh()
             }
-            Action.MusicPlayPause -> if (model.provider == Provider.RADIO) { val on = io.github.durkimat.phoneguard.music.Radio.playing; model.music = model.music.copy(playing = !on, buffering = false); redraw(); io.github.durkimat.phoneguard.music.Radio.toggle(this) } else {
+            Action.MusicPlayPause -> if (model.provider == Provider.LOCAL) { model.music = model.music.copy(playing = !io.github.durkimat.phoneguard.music.LocalMusic.playing); redraw(); io.github.durkimat.phoneguard.music.LocalMusic.toggle(this) } else if (model.provider == Provider.RADIO) { val on = io.github.durkimat.phoneguard.music.Radio.playing; model.music = model.music.copy(playing = !on, buffering = false); redraw(); io.github.durkimat.phoneguard.music.Radio.toggle(this) } else {
                 val was = model.music.playing
                 playHold = !was to System.currentTimeMillis() + 5000
                 model.music = model.music.copy(playing = !was); lastInfo?.let { skin.render(model, it) } // show it at once; the player confirms in a moment
                 spOrLocal({ if (was) sp.pause(this) else sp.resume(this) }, { io.github.durkimat.phoneguard.music.MusicController.playPause(this) })
             }
-            Action.MusicNext -> if (model.provider == Provider.RADIO) io.github.durkimat.phoneguard.music.Radio.next(this) else spOrLocal({ sp.next(this) }, { io.github.durkimat.phoneguard.music.MusicController.next(this) })
-            Action.MusicPrevious -> if (model.provider == Provider.RADIO) io.github.durkimat.phoneguard.music.Radio.previous(this) else spOrLocal({ sp.previous(this) }, { io.github.durkimat.phoneguard.music.MusicController.previous(this) })
+            Action.MusicNext -> if (model.provider == Provider.LOCAL) io.github.durkimat.phoneguard.music.LocalMusic.next() else if (model.provider == Provider.RADIO) io.github.durkimat.phoneguard.music.Radio.next(this) else spOrLocal({ sp.next(this) }, { io.github.durkimat.phoneguard.music.MusicController.next(this) })
+            Action.MusicPrevious -> if (model.provider == Provider.LOCAL) io.github.durkimat.phoneguard.music.LocalMusic.previous() else if (model.provider == Provider.RADIO) io.github.durkimat.phoneguard.music.Radio.previous(this) else spOrLocal({ sp.previous(this) }, { io.github.durkimat.phoneguard.music.MusicController.previous(this) })
             is Action.MusicVolume -> {
                 // on another device the volume is Spotify's for that device; on this phone it is the phone's music volume
                 if (sp.signedIn(this) && !model.music.thisPhone) {
@@ -1254,8 +1304,8 @@ class LauncherActivity : Activity() {
             }.start()
             is Action.SpPin -> { val m = io.github.durkimat.phoneguard.music.PlaylistMemory; m.setPins(this, model.spPins); refresh() }
             is Action.SpOffline -> Thread { offlineJob(a) }.start()
-            is Action.SpPlay -> Thread { io.github.durkimat.phoneguard.music.PlaylistMemory.markPlayed(this, a.uri); io.github.durkimat.phoneguard.music.Radio.release(this); if (model.spOfflineOnly) playOffline(a.uri) else playOnTarget(a.uri); pollAfterPlay() }.start()
-            is Action.SpTransfer -> Thread { io.github.durkimat.phoneguard.music.Radio.release(this); sp.transfer(this, a.id); getSharedPreferences("music", MODE_PRIVATE).edit().putString("target", a.id).apply(); spPolledAt = 0; ui.postDelayed({ invalidate(D.SCREEN); refresh() }, 800) }.start()
+            is Action.SpPlay -> Thread { io.github.durkimat.phoneguard.music.PlaylistMemory.markPlayed(this, a.uri); io.github.durkimat.phoneguard.music.Radio.release(this); io.github.durkimat.phoneguard.music.LocalMusic.release(this); if (model.spOfflineOnly) playOffline(a.uri) else playOnTarget(a.uri); pollAfterPlay() }.start()
+            is Action.SpTransfer -> Thread { io.github.durkimat.phoneguard.music.Radio.release(this); io.github.durkimat.phoneguard.music.LocalMusic.release(this); sp.transfer(this, a.id); getSharedPreferences("music", MODE_PRIVATE).edit().putString("target", a.id).apply(); spPolledAt = 0; ui.postDelayed({ invalidate(D.SCREEN); refresh() }, 800) }.start()
 
             Action.OpenCamera -> start(Intent(this, io.github.durkimat.phoneguard.camera.CameraActivity::class.java))
             Action.OpenGallery -> start(Intent(this, io.github.durkimat.phoneguard.gallery.GalleryActivity::class.java))
@@ -1352,6 +1402,7 @@ class LauncherActivity : Activity() {
 
     /** Pauses a music source that is playing (the radio lets go of its stream, Spotify is told to pause); does nothing if it is not playing. */
     private fun pauseSource(p: Provider) {
+        if (p == Provider.LOCAL) { io.github.durkimat.phoneguard.music.LocalMusic.pause(this); return }
         if (p == Provider.RADIO) { if (io.github.durkimat.phoneguard.music.Radio.playing) io.github.durkimat.phoneguard.music.Radio.stop(this); return }
         if (providerStates().second[Provider.SPOTIFY] != 2) return
         spOrLocal({ sp.pause(this) }, { io.github.durkimat.phoneguard.music.MusicController.playPause(this) })

@@ -2,8 +2,12 @@
 Contacts, texts, call log, alarms, speed dial, look and choices, learned words, radio favourites and phone-only calendar events, daily on Wi-Fi to the companion, encrypted on the phone to a key the companion keeps (no recovery code: owner's choice). Parents restore (Phone > Backup); the page does not show contents. See docs/backup.md.
 Not in it: picture messages, photos, videos, music, ringtone files, WhatsApp. Owner to think about those.
 
-### Next after backup (owner, 2026-12-13): local music playback and managing files
-Neither is built (music design: "Local music playback", 2026-11-19; no file manager, only the photo gallery).
+### Local music playback (owner, 2026-12-13): BUILT, not released, not tried on the J36
+"My music" in the Music menu: songs copied into the Music folder over USB (parent or child alike), by artist, album, folder, all or shuffled; delete a song (Android asks first); songs and free space shown; a per-mode switch in the companion. See docs/music.md.
+To check on the J36: that the USB row appears under Connected devices with a cable in and File transfer works from a computer; that it is heard; quieting for a real call.
+Not built: .m3u playlist files (folders are the playlists); cover pictures; the Home Assistant card has no "My music" switch.
+Later: playing from the home network (UPnP/DLNA), owner 2026-12-13.
+File management beyond music and photos: not built.
 
 ### Parked: communication supervision (owner, 2026-12-13)
 Parents reading or overseeing messages and calls. Not built; the owner is not sure about it. Backups deliberately do not allow reading.
@@ -1545,7 +1549,7 @@ A code made in the companion portal and typed on the phone switches it into Day 
 - Alarm/timer while music plays: radio ducks to about 20% (400 ms down, 800 ms back); the phone's own player and Spotify on this phone pause and resume; the alarm stream and ring gain are untouched. One music hold with reasons {call, alarm}: resume only when all are gone.
 - Real Stop: long press of OK on Now playing, a "Stop music" row last in the Radio and Spotify menus (wording and the hint "Hold OK: stop" await the owner), the 2 h paused timeout (constant), and a mode that no longer allows music. Radio: release. Phone's own player and Spotify on this phone: transport stop, then END THE APP with the IdleReaper hide-and-show trick, plus the dismissed flag; the next play is a cold start of the app. Spotify on another device: pause plus dismissed. Stop also cancels the Sleep timer.
 
-## Local music playback (owner, 2026-11-19): design only, nothing to build yet
+## Local music playback (owner, 2026-11-19): the design; built 2026-12-13 (see the top of this file)
 The phone plays music files stored on the phone itself, not Spotify or radio. Questions for the design:
 - Where files come from: the phone's own storage by USB copy (simplest, no new code for transfer); an SD card if the J36 has a slot (check the hardware and the mode that allows removable storage); or pushed from the companion/Worker (needs storage limits and a manifest, more work). Start with USB copy to a `Music` folder.
 - Formats: whatever Android's own decoders (Media3/ExoPlayer, already in the app for radio) play: MP3, AAC/M4A, OGG, FLAC, WAV. Read tags (artist, album, title, track number) from the files; fall back to folder and file names.

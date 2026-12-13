@@ -24,6 +24,8 @@ object MusicHold {
     private val reasons = LinkedHashSet<String>()
     private var radio = Radio.NONE
     private var localPaused = false
+    /** The same as [radio], for the songs on the phone. */
+    private var songs = Radio.NONE
 
     @Synchronized fun hold(c: Context, reason: String) {
         val first = reasons.isEmpty()
@@ -49,6 +51,10 @@ object MusicHold {
                 io.github.durkimat.phoneguard.music.Radio.fadeStop(c); radio = Radio.PAUSED
                 Log.log(c, "music: radio paused (${reasons.joinToString()})")
             }
+            if (first && LocalMusic.playing && songs == Radio.NONE) {
+                if (want == Radio.PAUSED) { LocalMusic.pause(c); songs = Radio.PAUSED } else { LocalMusic.duck(); songs = Radio.DUCKED }
+                Log.log(c, "music: my music ${songs.name.lowercase()} (${reasons.joinToString()})")
+            } else if (songs == Radio.DUCKED && want == Radio.PAUSED) { LocalMusic.pause(c); LocalMusic.unduck(0); songs = Radio.PAUSED }
             // an app's music on this phone (a session that is playing): pause it
             if (first && !localPaused && MusicController.info(c).playing) {
                 MusicController.pause(c); localPaused = true
@@ -60,13 +66,16 @@ object MusicHold {
     private fun undo(c: Context) {
         try {
             val r = radio; val l = localPaused
-            radio = Radio.NONE; localPaused = false
+            val s = songs
+            radio = Radio.NONE; localPaused = false; songs = Radio.NONE
             val otherPlaying = io.github.durkimat.phoneguard.music.Radio.playing || (try { MusicController.info(c).playing } catch (_: Exception) { false })
             if (r == Radio.DUCKED) { io.github.durkimat.phoneguard.music.Radio.unduck(); Log.log(c, "music: radio volume back") }
             if (r == Radio.PAUSED && !io.github.durkimat.phoneguard.music.Radio.playing && io.github.durkimat.phoneguard.music.Radio.active) {
                 // still the way we left it (paused, station still chosen) and no app playing in its place: bring it back
                 if (!(try { MusicController.info(c).playing } catch (_: Exception) { false })) { io.github.durkimat.phoneguard.music.Radio.resumeFaded(c); Log.log(c, "music: radio resumed") }
             }
+            if (s == Radio.DUCKED) LocalMusic.unduck()
+            if (s == Radio.PAUSED && !otherPlaying) { LocalMusic.resume(c); Log.log(c, "music: my music resumed") }
             if (l && !otherPlaying) { MusicController.play(c); Log.log(c, "music: app resumed") }
         } catch (e: Exception) { Log.log(c, "music: release failed ${e.javaClass.simpleName}") }
     }

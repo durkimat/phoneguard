@@ -25,9 +25,13 @@ import io.github.durkimat.phoneguard.mail.Presets as MailPresets
  * was pressed. The model says what should happen next.
  */
 /** A music provider: each has its own Now playing screen and menu. */
-enum class Provider { RADIO, SPOTIFY }
+enum class Provider { RADIO, SPOTIFY, LOCAL }
 
-enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, KEYHELP, ABOUT, OPTIONS }
+/** The Music menu's name for the songs copied to the phone. */
+const val MY_MUSIC = "My music"
+private const val COPY_MUSIC = "Copy music (USB)"
+
+enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, KEYHELP, ABOUT, OPTIONS, LOCAL, LOCALNAMES, LOCALTRACKS, LOCALMENU }
 
 /** [id] is the phone's contact id (0 in tests or unsaved); [fixed]: set by the parent, not to be changed; [emergency]: offered on the lock screen. */
 data class Contact(val name: String, val numbers: List<String>, val id: Long = 0, val fixed: Boolean = false, val emergency: Boolean = false)
@@ -147,7 +151,7 @@ private val ROW_ICONS = listOf(
     "Typing" to "text", "Phone options" to "phone", "Phone type" to "phone", "Android settings" to "settings", "About phone" to "about",
     "Wi-Fi" to "connections", "Bluetooth" to "bluetooth", "Mobile data" to "data", "Texts" to "messages", "Write message" to "write", "WhatsApp" to "chat",
     "Notices" to "notes", "Email" to "mail", "Call log" to "calls", "Contacts" to "contacts", "Keys help" to "about", "Alarms" to "alarm", "Timer" to "alarm",
-    "Stopwatch" to "alarm", "Set time" to "globe", "Internet Radio" to "radio", "Spotify" to "music", "Sleep timer" to "alarm", "Bar shows" to "music",
+    "Stopwatch" to "alarm", "Set time" to "globe", "Internet Radio" to "radio", "Spotify" to "music", "My music" to "music", "Sleep timer" to "alarm", "Bar shows" to "music",
 )
 const val GRID_COLS = 3
 /** Rows of tiles on screen at once; more rows scroll vertically. */
@@ -301,6 +305,13 @@ sealed class Action {
     /** The power menu (long press of the power key): switch the phone off, restart it, or close the menu. */
     /** A real Stop of the music provider shown (long press of OK on Now playing, or the "Stop music" row). */
     data class MusicStop(val provider: Provider) : Action()
+    /** The songs on the phone: read the list again, play some of them, delete one, open Android's USB choice, shuffle and repeat. */
+    object LocalLoad : Action()
+    data class LocalPlay(val songs: List<io.github.durkimat.phoneguard.core.Track>, val index: Int, val from: String, val shuffle: Boolean) : Action()
+    data class LocalDelete(val track: io.github.durkimat.phoneguard.core.Track) : Action()
+    object UsbTransfer : Action()
+    object LocalShuffle : Action()
+    object LocalRepeat : Action()
     object PowerOff : Action()
     object PowerRestart : Action()
     object PowerClose : Action()
@@ -747,7 +758,11 @@ class LauncherModel(
         Screen.WEATHER -> "Weather"
         Screen.BATTERY -> "Battery"
         Screen.ABOUT -> "About phone"
-        Screen.MUSIC -> if (provider == Provider.RADIO) "Internet Radio" else "Spotify"
+        Screen.MUSIC -> providerName(provider)
+        Screen.LOCAL -> MY_MUSIC
+        Screen.LOCALNAMES -> localKind.name.lowercase().replaceFirstChar { it.uppercase() }
+        Screen.LOCALTRACKS -> localGroup.ifEmpty { "All songs" }
+        Screen.LOCALMENU -> "Music options"
         Screen.RADIO -> "Presets"
         Screen.RADIOMENU -> "Radio menu"
         Screen.SPOTIFYMENU -> "Spotify menu"
@@ -824,6 +839,9 @@ class LauncherModel(
         Screen.BATTERY -> "" to "Back"
         Screen.ABOUT -> (if (about?.canCheck == true && about?.checking != true) "Check now" else "") to "Back"
         Screen.PLAYLISTS -> "Options" to "Back"
+        Screen.LOCAL, Screen.LOCALNAMES -> "Options" to "Back"
+        Screen.LOCALTRACKS -> (if (localSongs.isEmpty()) "" else "Delete") to "Back"
+        Screen.LOCALMENU -> "Select" to "Back"
         Screen.KEYHELP -> "" to "Back"
         Screen.MUSICMENU, Screen.SEARCHRES, Screen.DEVICES, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.WHEREPLACES -> "Select" to "Back"
         Screen.WHEREDETAIL -> "Go" to "Back"
@@ -892,6 +910,10 @@ class LauncherModel(
         Screen.RADIORES -> if (radioRes.isEmpty()) listOf(radioStatus.ifEmpty { "Nothing found" }) else radioRes.map { it.name }
         Screen.RADIOMENU -> radioMenuRows
         Screen.SPOTIFYMENU -> spotifyMenuRows
+        Screen.LOCAL -> localRows
+        Screen.LOCALNAMES -> library.names(localKind).ifEmpty { listOf(if (localKind == io.github.durkimat.phoneguard.core.MusicLibrary.Kind.PLAYLISTS) "No folders in Music" else "No songs") }
+        Screen.LOCALTRACKS -> localSongs.map { it.title }.ifEmpty { listOf("No songs") }
+        Screen.LOCALMENU -> localMenuRows
         Screen.RUNNING -> if (running.isEmpty()) listOf("Nothing running") else running.map { it.label + " (" + it.state + ")" }
         Screen.WIFI -> listOf("Wi-Fi: " + (if (wifiOn) "On" else "Off")) + (if (!wifiOn) emptyList() else if (wifiNets.isEmpty()) listOf("Searching...") else wifiNets.map { wifiLabel(it) })
         Screen.WIFINET -> wifiNetRows
@@ -1060,7 +1082,7 @@ class LauncherModel(
     }
 
     /** The lists whose numbered entries are chosen by pressing that number, like a Nokia menu. */
-    private val numbered = setOf(Screen.EXTRAS, Screen.PHONEMENU, Screen.POWERMENU, Screen.CLOCK, Screen.ALARMS, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.TYPING, Screen.INBOX, Screen.WHATSAPP, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.CHAT, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.CALLMENU, Screen.APPS, Screen.GAMES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.RUNNING, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.POWERMENU, Screen.EXTRAS, Screen.PHONEMENU, Screen.SPMARKS, Screen.OPTIONS)
+    private val numbered = setOf(Screen.EXTRAS, Screen.PHONEMENU, Screen.POWERMENU, Screen.CLOCK, Screen.ALARMS, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.TYPING, Screen.INBOX, Screen.WHATSAPP, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.CHAT, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.CALLMENU, Screen.APPS, Screen.GAMES, Screen.MUSICMENU, Screen.LOCAL, Screen.LOCALNAMES, Screen.LOCALMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.RUNNING, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.POWERMENU, Screen.EXTRAS, Screen.PHONEMENU, Screen.SPMARKS, Screen.OPTIONS)
 
     private fun dispatch(key: Key, digit: Int, nowMs: Long): Action {
         // peek cards, in the main menu and the menus behind it: the arrows move from card to card, stopping at each end
@@ -1095,6 +1117,10 @@ class LauncherModel(
         Screen.RADIORES -> radioResKey(key)
         Screen.RADIOMENU -> radioMenuKey(key)
         Screen.SPOTIFYMENU -> spotifyMenuKey(key)
+        Screen.LOCAL -> localKey(key)
+        Screen.LOCALNAMES -> localNamesKey(key)
+        Screen.LOCALTRACKS -> localTracksKey(key)
+        Screen.LOCALMENU -> localMenuKey(key)
         Screen.RUNNING -> runningKey(key)
         Screen.WIFI -> wifiKey(key)
         Screen.WIFINET -> wifiNetKey(key)
@@ -2223,7 +2249,8 @@ class LauncherModel(
 
     /** Screens that are a plain list of rows, where a tap on a row chooses it. */
     private val rowScreens = setOf(Screen.CLOCK, Screen.ALARMS, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.MENU, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.INBOX, Screen.CHAT,
-        Screen.APPS, Screen.GAMES, Screen.NOTES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.TYPING, Screen.MESSAGES, Screen.WHATSAPP, Screen.CALLMENU, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.OPTIONS)
+        Screen.APPS, Screen.GAMES, Screen.NOTES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.TYPING, Screen.MESSAGES, Screen.WHATSAPP, Screen.CALLMENU, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.OPTIONS,
+        Screen.LOCAL, Screen.LOCALNAMES, Screen.LOCALTRACKS, Screen.LOCALMENU)
 
     private val connectionScreens = setOf(Screen.CONNECTIONS, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV)
     /** The status-line symbols open the connection screens from anywhere: on top of where you are, or sideways when you are already in them. */
@@ -2460,12 +2487,14 @@ class LauncherModel(
     private fun musicKey(key: Key, digit: Int): Action {
         val d = if (key == Key.DIGIT) digit else -1
         val radio = provider == Provider.RADIO
+        val local = provider == Provider.LOCAL
         if (radio && d in 1..9) return if (d <= radioNames.size) Action.RadioPlay(d - 1) else Action.None
         return when {
-            key == Key.SOFT_LEFT -> { menuPlaylist = null; goTo(if (radio) Screen.RADIOMENU else Screen.SPOTIFYMENU); Action.Redraw }
+            key == Key.SOFT_LEFT -> { menuPlaylist = null; goTo(if (radio) Screen.RADIOMENU else if (local) Screen.LOCALMENU else Screen.SPOTIFYMENU); Action.Redraw }
             key == Key.OK || (d == 5 && !radio) -> when {
                 music.active -> Action.MusicPlayPause
                 radio -> if (radioNames.isNotEmpty()) { goTo(Screen.RADIO); Action.Redraw } else Action.None
+                local -> openLibrary()
                 spSignedIn -> { goTo(Screen.PLAYLISTS); spStatus = "Loading..."; Action.SpLoad("playlists") }
                 else -> Action.None
             }
@@ -2477,6 +2506,8 @@ class LauncherModel(
             key == Key.POUND -> openSourcePicker() // change source
             d == 0 -> Action.SleepStep
             key == Key.STAR || (d == 7 && !radio) -> Action.SpectrumToggle // * on both; 7 still works on Spotify
+            d == 3 && local -> Action.LocalShuffle
+            d == 1 && local -> Action.LocalRepeat
             d == 3 && spSignedIn && !radio -> Action.SpShuffle
             d == 1 && spSignedIn && !radio -> Action.SpRepeat
             key == Key.END -> { goHome(); Action.Redraw }
@@ -2598,10 +2629,10 @@ class LauncherModel(
     var radioMode = "any"
     var radioIndex = -1
 
-    private val musicMenuRows: List<String> get() = (if (radioMode != "off") listOf("Internet Radio") else emptyList()) + listOf("Spotify") + commonMusicRows
+    private val musicMenuRows: List<String> get() = (if (radioMode != "off") listOf("Internet Radio") else emptyList()) + listOf("Spotify") + (if (localOn) listOf(MY_MUSIC) else emptyList()) + commonMusicRows
 
     /** A small symbol for each row of the Music menu: 2 playing, 1 paused, 0 none. */
-    val rowMarks: List<Int> get() = if (screen == Screen.MUSICMENU) musicMenuRows.map { r -> when (r) { "Internet Radio" -> provStatus[Provider.RADIO] ?: 0; "Spotify" -> provStatus[Provider.SPOTIFY] ?: 0; else -> 0 } } else emptyList()
+    val rowMarks: List<Int> get() = if (screen == Screen.MUSICMENU) musicMenuRows.map { r -> when (r) { "Internet Radio" -> provStatus[Provider.RADIO] ?: 0; "Spotify" -> provStatus[Provider.SPOTIFY] ?: 0; MY_MUSIC -> provStatus[Provider.LOCAL] ?: 0; else -> 0 } } else emptyList()
 
     // the Phone entry and the green key open the dial pad (see the dialler notes in the backlog)
     private fun openPhoneMenu(): Action { dialNumber = ""; dialler = true; enter(Screen.DIAL); return Action.Redraw }
@@ -2740,16 +2771,114 @@ class LauncherModel(
         else -> Action.None
     }
 
+    // ---- the songs copied to the phone (the activity reads them in; see LocalMusic)
+
+    fun providerName(p: Provider): String = when (p) { Provider.RADIO -> "Internet Radio"; Provider.SPOTIFY -> "Spotify"; Provider.LOCAL -> MY_MUSIC }
+
+    var library = io.github.durkimat.phoneguard.core.MusicLibrary()
+    var libraryLoaded = false
+    var libraryFree = -1L
+    /** Whether the mode in force plays the songs on the phone. */
+    var localOn = true
+    var localKind = io.github.durkimat.phoneguard.core.MusicLibrary.Kind.ARTISTS
+        private set
+    /** The artist, album or folder whose songs are listed; empty for all songs. */
+    private var localGroup = ""
+
+    private val localSongs: List<io.github.durkimat.phoneguard.core.Track> get() = if (localGroup.isEmpty()) library.allSongs else library.songs(localKind, localGroup)
+
+    private val localRows: List<String> get() =
+        (if (library.tracks.isEmpty()) emptyList() else listOf("Artists", "Albums", "Playlists", "All songs", "Shuffle all")) + COPY_MUSIC
+
+    private val localMenuRows: List<String> get() = listOf(COPY_MUSIC, "Change source", "Keys help") + (if ((provStatus[Provider.LOCAL] ?: 0) != 0) listOf("Stop music") else emptyList())
+
+    /** The line under the first screen of the library: how many songs and how much room is left. */
+    fun localHint(): String = when {
+        !libraryLoaded -> "Looking..."
+        library.tracks.isEmpty() -> "No songs yet" + (if (libraryFree >= 0) ", " + io.github.durkimat.phoneguard.core.MusicLibrary.size(libraryFree) + " free" else "")
+        else -> io.github.durkimat.phoneguard.core.MusicLibrary.summary(library.tracks.size, libraryFree)
+    }
+
+    private fun openLibrary(): Action { goTo(Screen.LOCAL); return Action.LocalLoad }
+
+    private fun copyMusic(): Action = message("Copy music", "Plug into a computer. Tap USB, then File transfer. Put songs in the Music folder.") { Action.UsbTransfer }
+
+    private fun playLocal(songs: List<io.github.durkimat.phoneguard.core.Track>, index: Int, from: String, shuffle: Boolean): Action {
+        provider = Provider.LOCAL; goTo(Screen.MUSIC); return Action.LocalPlay(songs, index, from, shuffle)
+    }
+
+    private fun localKey(key: Key): Action = move(key, localRows.size) ?: when (key) {
+        Key.OK -> when (val r = localRows.getOrNull(selected)) {
+            "Artists", "Albums", "Playlists" -> { localKind = io.github.durkimat.phoneguard.core.MusicLibrary.Kind.valueOf(r.uppercase()); goTo(Screen.LOCALNAMES); Action.Redraw }
+            "All songs" -> { localGroup = ""; goTo(Screen.LOCALTRACKS); Action.Redraw }
+            "Shuffle all" -> playLocal(library.allSongs, library.allSongs.indices.random(), "", true)
+            COPY_MUSIC -> copyMusic()
+            else -> Action.None
+        }
+        Key.SOFT_LEFT -> { goTo(Screen.LOCALMENU); Action.Redraw }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.END -> { goHome(); Action.Redraw }
+        else -> Action.None
+    }
+
+    private fun jump(names: List<String>, dir: Int): Action { selected = io.github.durkimat.phoneguard.core.MusicLibrary.jump(names, selected, dir); return Action.Redraw }
+
+    private fun localNamesKey(key: Key): Action {
+        val names = library.names(localKind)
+        return move(key, maxOf(names.size, 1)) ?: when (key) {
+            Key.OK -> names.getOrNull(selected)?.let { localGroup = it; goTo(Screen.LOCALTRACKS); Action.Redraw } ?: Action.None
+            Key.POUND -> jump(names, 1)
+            Key.STAR -> jump(names, -1)
+            Key.SOFT_LEFT -> { goTo(Screen.LOCALMENU); Action.Redraw }
+            Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+            Key.END -> { goHome(); Action.Redraw }
+            else -> Action.None
+        }
+    }
+
+    private fun localTracksKey(key: Key): Action {
+        val songs = localSongs
+        return move(key, maxOf(songs.size, 1)) ?: when (key) {
+            Key.OK -> if (selected in songs.indices) playLocal(songs, selected, if (localGroup.isEmpty()) "" else localKind.name.dropLast(1).lowercase().replaceFirstChar { it.uppercase() } + ": " + localGroup, false) else Action.None
+            Key.POUND -> jump(songs.map { it.title }, 1)
+            Key.STAR -> jump(songs.map { it.title }, -1)
+            Key.SOFT_LEFT -> songs.getOrNull(selected)?.let { Action.LocalDelete(it) } ?: Action.None // Android asks before the file goes
+            Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+            Key.END -> { goHome(); Action.Redraw }
+            else -> Action.None
+        }
+    }
+
+    private fun localMenuKey(key: Key): Action = move(key, localMenuRows.size) ?: when (key) {
+        Key.OK, Key.SOFT_LEFT -> when (localMenuRows.getOrNull(selected)) {
+            COPY_MUSIC -> copyMusic()
+            "Change source" -> openSourcePicker()
+            "Keys help" -> openKeysHelp(wayHere.lastOrNull() ?: Screen.MUSIC)
+            "Stop music" -> stopMusic(Provider.LOCAL)
+            else -> Action.None
+        }
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.END -> { goHome(); Action.Redraw }
+        else -> Action.None
+    }
+
+    /** The list has been read again: keep the highlight on a row that exists. */
+    fun libraryRead(read: io.github.durkimat.phoneguard.core.MusicLibrary, free: Long) {
+        library = read; libraryFree = free; libraryLoaded = true
+        if (screen == Screen.LOCAL || screen == Screen.LOCALNAMES || screen == Screen.LOCALTRACKS) selected = selected.coerceIn(0, (rows.size - 1).coerceAtLeast(0))
+    }
+
     /** "Change source": the Music menu. Back returns the way it came (or drops back to it when it is already on the way here). */
     private fun openSourcePicker(): Action { goTo(Screen.MUSICMENU); return Action.Redraw }
 
     private fun openProvider(name: String): Action =
-        if (name == "Spotify") { provider = Provider.SPOTIFY; if ((provStatus[Provider.SPOTIFY] ?: 0) == 0 && spSignedIn) { goTo(Screen.PLAYLISTS); spStatus = "Loading..."; Action.SpLoad("playlists") } else { goTo(Screen.MUSIC); Action.Redraw } }
+        if (name == MY_MUSIC) { provider = Provider.LOCAL; if ((provStatus[Provider.LOCAL] ?: 0) == 0) openLibrary() else { goTo(Screen.MUSIC); Action.Redraw } }
+        else if (name == "Spotify") { provider = Provider.SPOTIFY; if ((provStatus[Provider.SPOTIFY] ?: 0) == 0 && spSignedIn) { goTo(Screen.PLAYLISTS); spStatus = "Loading..."; Action.SpLoad("playlists") } else { goTo(Screen.MUSIC); Action.Redraw } }
         else { provider = Provider.RADIO; goTo(if ((provStatus[Provider.RADIO] ?: 0) == 0 && radioNames.isNotEmpty()) Screen.RADIO else Screen.MUSIC); Action.Redraw }
 
     private fun musicMenuKey(key: Key): Action = move(key, musicMenuRows.size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> when (val r = musicMenuRows.getOrNull(selected)) {
-            "Internet Radio", "Spotify" -> openProvider(r)
+            "Internet Radio", "Spotify", MY_MUSIC -> openProvider(r)
             else -> commonMusicRow(r)
         }
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
@@ -3486,7 +3615,7 @@ class LauncherModel(
                     add(g.TALK, label, ROW_ICONS.firstOrNull { label.startsWith(it.first) }?.second ?: "messages") { messageEntry(messageIds.indexOf(id)) }
                 }
                 item.pkg == contactsApp || item.pkg == CALLLOG_PKG || item.pkg == NOTES_PKG || item.pkg == MAIL_PKG -> add(g.TALK, item.label, icon) { open(item) }
-                item.pkg == MUSIC_PKG -> musicMenuRows.filter { it == "Internet Radio" || it == "Spotify" }.forEach { name -> add(g.MEDIA, name, if (name == "Spotify") "music" else "radio") { openProvider(name) } }
+                item.pkg == MUSIC_PKG -> musicMenuRows.filter { it == "Internet Radio" || it == "Spotify" || it == MY_MUSIC }.forEach { name -> add(g.MEDIA, name, if (name == "Internet Radio") "radio" else "music") { openProvider(name) } }
                 item.pkg == CAMERA_PKG || item.pkg in CAMERA_APPS -> add(g.MEDIA, item.label, "camera") { open(item) }
                 item.pkg == GALLERY_PKG -> add(g.MEDIA, item.label, "gallery") { open(item) }
                 item.pkg == CLOCK_PKG -> clockRows.forEach { name -> add(g.DAY, name, if (name.startsWith("Set time")) "globe" else "alarm") { openClockEntry(name) } }

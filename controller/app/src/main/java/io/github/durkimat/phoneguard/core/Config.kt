@@ -49,6 +49,8 @@ data class ModeDef(
     val radiosAfterSec: Int = RADIOS_AFTER_SEC,
     /** Internet radio: "off", "presets" (only the parent's list of stations) or "any" (browse and find too). */
     val radio: String = "any",
+    /** Playing the songs copied to the phone: "on" or "off". */
+    val localMusic: String = "on",
     /** Wi-Fi, Bluetooth and mobile data go off while the phone is locked and unused, and come back on for check-ins and when it is unlocked. */
     val radiosSleep: Boolean = true,
     /** Whether the mobile data left is shown on the home screen (when a plan is set on the phone). */
@@ -191,6 +193,7 @@ data class Config(
                     screenOffMin = m.optInt("screenOffMin", 5),
                     radiosAfterSec = m.optInt("radiosAfterSec", RADIOS_AFTER_SEC).coerceIn(30, 3600),
                     radio = m.optString("radio", "any"),
+                    localMusic = m.optString("localMusic", "on"),
                     radiosSleep = m.optBoolean("radiosSleep", true),
                     dataWidget = m.optBoolean("dataWidget", !m.optBoolean("kiosk", false)), // absent: off where the phone is locked to its apps (School/work), on elsewhere
                     nowStrip = m.optBoolean("nowStrip", !m.optBoolean("kiosk", false)),

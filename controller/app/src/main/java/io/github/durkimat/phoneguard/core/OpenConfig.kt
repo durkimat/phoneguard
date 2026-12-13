@@ -16,6 +16,7 @@ object OpenConfig {
         Option("wa", "WhatsApp checks", listOf("open", "30", "60", "off"), listOf("When opened", "Every 30 min", "Every 60 min", "Off"), "open"),
         Option("camera", "Camera", listOf("on", "off"), listOf("On", "Off"), "on"),
         Option("radio", "Internet radio", listOf("any", "off"), listOf("On", "Off"), "any"),
+        Option("my_music", "My music", listOf("on", "off"), listOf("On", "Off"), "on"),
         Option("sleep", "Power saver radios", listOf("on", "off"), listOf("On", "Off"), "on"),
     )
 
@@ -34,7 +35,7 @@ object OpenConfig {
         val m = ModeDef(
             MODE, "Open", allowAll = true, allow = emptySet(), gray = false, launcher = "nokia", touch = true, shade = true, kiosk = false,
             sound = v("sound"), inbound = true, wa = v("wa"), waApp = "auto", camera = v("camera") == "on", location = "off",
-            notes = v("notes"), idleMin = 0, screenOffMin = 0, radio = v("radio"), radiosSleep = v("sleep") == "on",
+            notes = v("notes"), idleMin = 0, screenOffMin = 0, radio = v("radio"), localMusic = v("my_music"), radiosSleep = v("sleep") == "on",
         )
         return Config(
             version = 1, modes = mapOf(MODE to m), base = MODE, segments = emptyList(), windowEnd = 0, pattern = null,

@@ -17,6 +17,8 @@ object KeyHelp {
                 (if (anyStation) listOf("Hold 1 to 9: save it") else emptyList()) + listOf("*: analyser bars", "0: sleep timer", "#: change source")
             else listOf("OK: play or pause", "Hold OK: stop", "Left, Right: skip", "Hold: wind back or on", "4, 6: the same", "Up, Down: volume",
                 "*: analyser bars", "3: shuffle", "1: repeat", "0: sleep timer", "#: change source")
+            Screen.LOCALNAMES -> listOf("OK: its songs", "#: next letter", "*: letter before")
+            Screen.LOCALTRACKS -> listOf("OK: play", "Left key: delete", "#: next letter", "*: letter before")
             Screen.DIAL -> listOf("OK: choose", "Green key: call", "*: * then +", "#: #")
             Screen.PLAYLISTS -> listOf("OK: play", "#: download, or remove", "*: pin or unpin")
             Screen.RADIORES -> listOf("OK: play", "*: favourite")

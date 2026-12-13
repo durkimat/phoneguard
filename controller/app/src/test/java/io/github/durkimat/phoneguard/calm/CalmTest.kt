@@ -43,7 +43,7 @@ class CalmTest {
         val m = menu("cross"); assertEquals(Layout.CROSS, m.layout)
         assertEquals(listOf("Talk", "Media", "Day", "Phone"), m.crossGroups.map { it.name })
         assertEquals(listOf("Dial a number", "Call log", "Texts", "Write message"), under(m, "Talk"))
-        assertEquals(listOf("Internet Radio", "Spotify", "Camera"), under(m, "Media"))
+        assertEquals(listOf("Internet Radio", "Spotify", "My music", "Camera"), under(m, "Media"))
         assertEquals(listOf("Calendar", "Alarms", "Timer", "Stopwatch"), under(m, "Day"))
         assertEquals(listOf("Sound", "Look", "Connections", "This phone"), under(m, "Phone"))
         assertEquals(m.rows.indices.toList(), m.crossGroups.flatMap { it.entries }) // every row is under one heading, in order

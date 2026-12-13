@@ -53,6 +53,7 @@ class JourneyTest {
             io.github.durkimat.phoneguard.calendar.CalEvent(2, 2, "Term dates", t + 90_000_000L, t + 93_600_000L, writable = false),
         )
         it.spPlaylists = listOf(io.github.durkimat.phoneguard.music.SpItem("spotify:pl:1", "Mix", "20 songs"))
+        it.libraryRead(io.github.durkimat.phoneguard.core.MusicLibrary(listOf(io.github.durkimat.phoneguard.core.Track(1, "Paper Boats", "The Example Band", "Harbour", listOf("Trip")))), 3_000_000_000L)
         it.spResults = listOf(io.github.durkimat.phoneguard.music.SpItem("spotify:tr:1", "Song", "Band"))
         it.spDevices = listOf(io.github.durkimat.phoneguard.music.SpDevice("d1", "Kitchen", "Speaker", false, 50))
     }

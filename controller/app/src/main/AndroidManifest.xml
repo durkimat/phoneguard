@@ -20,6 +20,7 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -248,6 +249,7 @@
         </receiver>
 
         <service android:name=".music.RadioService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+        <service android:name=".music.LocalMusicService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
 
         <!-- Enrolment bundle from pg-provision.sh / the setup helper; only the shell and root hold DUMP. -->
         <receiver android:name=".companion.EnrolReceiver" android:directBootAware="true" android:exported="true"

@@ -692,10 +692,10 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             if (!mu.active) {
                 text(c, "Nothing playing", 240f, 230f, 32f, u, bold = true, align = Paint.Align.CENTER)
                 val other = m.playingProvider?.takeIf { it != m.provider }
-                text(c, if (other != null) (if (other == Provider.RADIO) "Internet Radio" else "Spotify") + " is playing"
+                text(c, if (other != null) m.providerName(other) + " is playing"
                     else if (radio) (if (m.radioNames.isEmpty()) "No stations in this mode" else "OK picks a station")
-                    else if (m.spSignedIn) "OK picks a playlist" else "Menu: sign in to Spotify", 240f, 280f, 26f, u, align = Paint.Align.CENTER)
-                if (other != null) text(c, if (radio) "OK picks a station" else if (m.spSignedIn) "OK picks a playlist" else "", 240f, 316f, 24f, u, align = Paint.Align.CENTER)
+                    else if (m.provider == Provider.LOCAL) "OK picks a song" else if (m.spSignedIn) "OK picks a playlist" else "Menu: sign in to Spotify", 240f, 280f, 26f, u, align = Paint.Align.CENTER)
+                if (other != null) text(c, if (radio) "OK picks a station" else if (m.provider == Provider.LOCAL) "OK picks a song" else if (m.spSignedIn) "OK picks a playlist" else "", 240f, 316f, 24f, u, align = Paint.Align.CENTER)
             } else if (chrome.nowPlaying(this, c, m, u)) {
                 // the chrome drew the whole player
             } else if (m.art != null) {
@@ -1006,6 +1006,7 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             m.wherePlaceNote.let { if (it.isNotEmpty()) text(c, it, 240f, 566f, 22f, u, align = Paint.Align.CENTER) }
             if (m.rows.isEmpty()) text(c, if (m.screen == Screen.WHATSAPP) "No chats yet" else if (m.screen == Screen.PLAYLISTS || m.screen == Screen.DEVICES || m.screen == Screen.SEARCHRES) m.spStatus.ifEmpty { "Empty" } else if (m.screen == Screen.WHEREPLACES || m.screen == Screen.WHEREJOURNEYS) m.whereStatus.ifEmpty { "Empty" } else if (m.screen == Screen.DATAAPPS) m.dataAppsStatus.ifEmpty { "Empty" } else if (m.screen == Screen.NOTES && !io.github.durkimat.phoneguard.notes.NoteService.connected) "Notifications are not connected" else "Empty", 240f, 300f, 30f, u, align = Paint.Align.CENTER)
             if (m.screen == Screen.PLAYLISTS && m.rows.isNotEmpty()) text(c, m.playlistHint(), 240f, 560f, 24f, u, align = Paint.Align.CENTER)
+            if (m.screen == Screen.LOCAL) text(c, m.localHint(), 240f, 560f, 24f, u, align = Paint.Align.CENTER)
             if (m.screen == Screen.WHATSAPP && m.waNote.isNotEmpty()) text(c, m.waNote, 240f, 556f, 26f, u, align = Paint.Align.CENTER)
             softKeys(c, m.softKeys.first, m.softKeys.second, u)
         }
