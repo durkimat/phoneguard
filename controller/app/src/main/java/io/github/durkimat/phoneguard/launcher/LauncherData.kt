@@ -7,6 +7,7 @@ import android.os.BatteryManager
 import android.provider.CallLog
 import android.provider.Telephony
 import android.telephony.TelephonyManager
+import io.github.durkimat.phoneguard.core.MmsRules
 import io.github.durkimat.phoneguard.Clock
 import io.github.durkimat.phoneguard.Enforcer
 import io.github.durkimat.phoneguard.Store
@@ -283,8 +284,10 @@ object LauncherData {
             var n = 0
             while (cur.moveToNext()) if (cur.getLong(1) > seenSms(c, cur.getString(0).orEmpty()) && !io.github.durkimat.phoneguard.WakeText.isWake(c, cur.getString(2).orEmpty())) n++
             n
-        } ?: 0
+        }.let { (it ?: 0) + (if (Mms.anyUnread(c)) Mms.items(c) else emptyList()).count { m -> m.unread && m.date > seenSms(c, mmsThread(m).ifEmpty { m.people.others.first() }) } }
     } catch (_: Exception) { 0 }
+
+    private fun mmsThread(m: Mms.Item): String = if (m.people.group) MmsRules.groupId(m.people.others) else ""
 
     /** The date of the newest text of this conversation that was opened here; texts up to then are read, whatever the phone's own flag says. */
     private fun seenSms(c: Context, address: String): Long = prefs(c).getLong("sms_seen_" + key(address), 0L)
@@ -371,7 +374,8 @@ object LauncherData {
 
     /** All conversations, newest first. Reads the phone's texts plus the ones we sent. */
     fun convos(c: Context, contacts: List<Contact>): List<Convo> {
-        class Raw(val address: String, val msg: Msg, val unread: Boolean)
+        // [group] is empty for a conversation with one person; [address] is then theirs, and in a group whoever wrote
+        class Raw(val address: String, val msg: Msg, val unread: Boolean, val group: String = "", val others: List<String> = emptyList())
         val raws = ArrayList<Raw>()
         try {
             c.contentResolver.query(
@@ -401,9 +405,21 @@ object LauncherData {
         }
         val names = HashMap<String, String>()
         for (ct in contacts) for (n in ct.numbers) names.putIfAbsent(key(n), ct.name)
-        return raws.groupBy { key(it.address) }.map { (k, list) ->
+        fun named(number: String) = names[key(number)] ?: number
+        for (m in Mms.items(c)) {
+            val group = mmsThread(m)
+            val address = if (!m.mine && m.people.sender.isNotEmpty()) m.people.sender else m.people.others.first()
+            val msg = Msg(m.piece.body, m.date, m.mine, sender = if (group.isEmpty() || m.mine) "" else named(address), mid = m.mid,
+                kind = m.piece.kind, mediaPath = m.path, animated = m.piece.animated)
+            raws.add(Raw(address, msg, m.unread && m.date > seenSms(c, group.ifEmpty { address }), group, m.people.others))
+        }
+        return raws.groupBy { it.group.ifEmpty { key(it.address) } }.map { (k, list) ->
             val sorted = list.sortedBy { it.msg.date }
-            Convo(sorted.last().address, names[k] ?: sorted.last().address, sorted.map { it.msg }, list.count { it.unread })
+            // a reply in a group goes to whoever wrote last, as an ordinary text
+            val to = sorted.lastOrNull { !it.msg.mine }?.address ?: sorted.last().address
+            val group = sorted.last().group
+            val name = if (group.isEmpty()) names[k] ?: to else sorted.last().others.joinToString(", ") { named(it) }
+            Convo(to, name, sorted.map { it.msg }, list.count { it.unread }, group, replyName = if (group.isEmpty()) "" else named(to))
         }.sortedByDescending { it.msgs.last().date }
     }
 

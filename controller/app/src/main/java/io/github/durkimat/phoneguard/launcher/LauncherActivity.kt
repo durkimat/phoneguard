@@ -124,6 +124,7 @@ class LauncherActivity : Activity() {
         io.github.durkimat.phoneguard.music.Radio.onChange(radioChanged)
         try {
             contentResolver.registerContentObserver(android.provider.Telephony.Sms.CONTENT_URI, true, sms)
+            contentResolver.registerContentObserver(android.provider.Telephony.MmsSms.CONTENT_URI, true, sms)
             contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, callLog)
             contentResolver.registerContentObserver(android.provider.ContactsContract.Contacts.CONTENT_URI, true, contactsObs)
             contentResolver.registerContentObserver(android.provider.CalendarContract.CONTENT_URI, true, calObs)

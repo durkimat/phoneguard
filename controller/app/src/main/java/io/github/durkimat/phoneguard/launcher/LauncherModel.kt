@@ -48,7 +48,12 @@ data class CallEntry(val number: String, val name: String, val type: Int, val da
 typealias Msg = io.github.durkimat.wacore.WaMsg
 
 /** A conversation with one number, oldest message first. */
-data class Convo(val address: String, val name: String, val msgs: List<Msg>, val unread: Int)
+data class Convo(val address: String, val name: String, val msgs: List<Msg>, val unread: Int, val group: String = "", val replyName: String = "") {
+    /** What tells this conversation from the others: a group shares its members' numbers with their own conversations. */
+    val id: String get() = group.ifEmpty { address }
+    /** Who a reply goes to, by name. A reply in a group is a text to one person. */
+    val writeTo: String get() = replyName.ifEmpty { name }
+}
 
 /** A colour scheme: LCD background and ink. Plain ints so the model stays free of Android classes. */
 /**
@@ -913,7 +918,7 @@ class LauncherModel(
         Screen.INBOX -> convos.map { (if (it.unread > 0) "* " else "") + it.name }
         Screen.WHATSAPP -> waLead() + (if (!waLinked) listOf("Link account") else waConvos.map { (if (it.unread > 0) "* " else "") + it.name }) + "WhatsApp options"
         // the messages of the open chat, newest first, behind a "Reply" entry; each is a one-line preview
-        Screen.CHAT -> listOf("Reply") + (if (chatHead > 1) listOf("Save number") else emptyList()) + (convo?.msgs ?: emptyList()).asReversed().map {
+        Screen.CHAT -> listOf(if (convo?.replyName.isNullOrEmpty()) "Reply" else "Reply to ${convo?.replyName}") + (if (chatHead > 1) listOf("Save number") else emptyList()) + (convo?.msgs ?: emptyList()).asReversed().map {
             val who = if (!it.mine && it.sender.isNotBlank()) NameStyle.short(it.sender, waNameStyle) + ": " else ""
             (if (it.mine) "> " else "< ") + who + (if (it.deleted) "(deleted)" else it.body.lineSequence().firstOrNull().orEmpty())
         }
@@ -1331,7 +1336,7 @@ class LauncherModel(
     }
 
     private fun inbox(key: Key, digit: Int): Action = move(key, convos.size) ?: when (key) {
-        Key.OK, Key.SOFT_LEFT -> convos.getOrNull(selected)?.let { convo = it; threadWa = false; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else chatHead); scroll = 0; if (it.unread > 0) Action.SmsRead(it.address) else Action.Redraw } ?: Action.None
+        Key.OK, Key.SOFT_LEFT -> convos.getOrNull(selected)?.let { convo = it; threadWa = false; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else chatHead); scroll = 0; if (it.unread > 0) Action.SmsRead(it.id) else Action.Redraw } ?: Action.None
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> convos.getOrNull(selected)?.let { Action.Call(it.address) } ?: Action.CallKey
@@ -1345,14 +1350,14 @@ class LauncherModel(
         val rows = c.msgs.size + head
         return move(key, rows) ?: when (key) {
             Key.OK, Key.SOFT_LEFT ->
-                if (selected == 0) startWrite(c.address, Screen.CHAT, label = c.name, wa = threadWa)
+                if (selected == 0) startWrite(c.address, Screen.CHAT, label = c.writeTo, wa = threadWa)
                 else if (selected < head) { openForm(contactForm(null, ContactRules.cleanNumber(c.address))); Action.Redraw }
                 else { val idx = c.msgs.size - 1 - (selected - head); goTo(Screen.THREAD, idx.coerceIn(0, c.msgs.size - 1)); scroll = 0; Action.Redraw }
             Key.SOFT_RIGHT -> {
                 leave()
                 // the lists re-order as chats are read: land on this chat's row, wherever it is now
                 if (screen == Screen.WHATSAPP) selected = waConvos.indexOfFirst { it.address == c.address }.coerceAtLeast(0)
-                if (screen == Screen.INBOX) selected = convos.indexOfFirst { it.address == c.address }.coerceAtLeast(0)
+                if (screen == Screen.INBOX) selected = convos.indexOfFirst { it.id == c.id }.coerceAtLeast(0)
                 Action.Redraw
             }
             Key.CALL -> Action.Call(c.address)
@@ -1376,8 +1381,8 @@ class LauncherModel(
                 selected > 0 -> { selected--; scroll = 0; Action.Redraw }
                 else -> Action.None
             }
-            Key.OK -> msg?.let { openPicture(c, it) } ?: startWrite(c.address, Screen.THREAD, label = c.name, wa = threadWa)
-            Key.SOFT_LEFT -> startWrite(c.address, Screen.THREAD, label = c.name, wa = threadWa)
+            Key.OK -> msg?.let { openPicture(c, it) } ?: startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
+            Key.SOFT_LEFT -> startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
             Key.SOFT_RIGHT -> { val row = (c.msgs.size - 1 - selected + chatHead).coerceIn(0, c.msgs.size + chatHead - 1); leave(); if (screen == Screen.CHAT) selected = row; Action.Redraw }
             Key.CALL -> Action.Call(c.address)
             Key.END -> { goHome(); Action.Redraw }
@@ -1593,7 +1598,7 @@ class LauncherModel(
     }
 
     /** Rows above the messages in a chat: Reply, and "Save number" for a text from someone not in Contacts. */
-    private val chatHead: Int get() = if (!threadWa && unsaved(convo?.address)) 2 else 1
+    private val chatHead: Int get() = if (!threadWa && convo?.group.isNullOrEmpty() && unsaved(convo?.address)) 2 else 1
 
     /** `#` goes to the first contact of the next letter, `*` to that of the one before (the number keys choose entries, as in every list). */
     private fun jumpLetter(dir: Int): Action {
