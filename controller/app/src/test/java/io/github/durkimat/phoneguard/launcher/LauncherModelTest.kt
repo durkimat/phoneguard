@@ -117,7 +117,7 @@ class LauncherModelTest {
     @Test fun fontIsChosenFromSettingsLikeTheTheme() {
         val m = withSettings(); m.onKey(Key.OK); m.onKey(Key.UP); m.onKey(Key.OK)
         assertEquals(listOf("Sound", "Look", "Connections", "This phone"), m.rows)
-        m.onKey(Key.DOWN); m.onKey(Key.OK); assertEquals(listOf("Theme", "Font", "Menu style", "Appearance"), m.rows)
+        m.onKey(Key.DOWN); m.onKey(Key.OK); assertEquals(listOf("Theme", "Font", "Menu style", "Appearance", "Brightness"), m.rows)
         m.onKey(Key.DOWN); m.onKey(Key.OK)
         assertEquals(Screen.FONT, m.screen); assertEquals(listOf("Monospace *") + Fonts.all.drop(1).map { it.name }, m.rows)
         m.onKey(Key.DOWN)

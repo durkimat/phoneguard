@@ -48,6 +48,9 @@ data class CallEntry(val number: String, val name: String, val type: Int, val da
 typealias Msg = io.github.durkimat.wacore.WaMsg
 
 /** A conversation with one number, oldest message first. */
+/** How many steps of screen brightness Settings offers. */
+const val BRIGHTNESS_STEPS = 5
+
 data class Convo(val address: String, val name: String, val msgs: List<Msg>, val unread: Int, val group: String = "", val replyName: String = "") {
     /** What tells this conversation from the others: a group shares its members' numbers with their own conversations. */
     val id: String get() = group.ifEmpty { address }
@@ -139,7 +142,7 @@ const val PICK_PHOTO = "pick"
 /** The picture for a menu row, by how the row begins. The first that fits is used. */
 private val ROW_ICONS = listOf(
     "Sound test" to "sound", "Sound" to "sound", "Look" to "look", "Connections" to "connections", "This phone" to "phone", "Running Apps" to "apps",
-    "Theme" to "look", "Font" to "text", "Menu style" to "apps", "Appearance" to "gallery", "Ringer mode" to "notes", "Calls" to "calls", "Messages" to "messages",
+    "Theme" to "look", "Font" to "text", "Menu style" to "apps", "Appearance" to "gallery", "Brightness" to "look", "Ringer mode" to "notes", "Calls" to "calls", "Messages" to "messages",
     "Media volume" to "music", "Call volume" to "calls", "Battery" to "battery", "Screen lock" to "lock", "Time zone" to "globe", "Language" to "chat",
     "Typing" to "text", "Phone options" to "phone", "Phone type" to "phone", "Android settings" to "settings", "About phone" to "about",
     "Wi-Fi" to "connections", "Bluetooth" to "bluetooth", "Mobile data" to "data", "Texts" to "messages", "Write message" to "write", "WhatsApp" to "chat",
@@ -487,7 +490,7 @@ class LauncherModel(
     var androidSettings = false
     /** The Settings groups and what is in each, every one numbered 1.. in the order shown (rows come and go with the mode and the edition). */
     private fun groupRows(on: Screen): List<String> = when (on) {
-        Screen.LOOK -> listOf("Theme", "Font", "Menu style", "Appearance")
+        Screen.LOOK -> listOf("Theme", "Font", "Menu style", "Appearance", "Brightness")
         Screen.SOUNDSET -> listOf("Ringer mode", "Calls", "Messages", "Media volume", "Call volume", "Sound test")
         Screen.THISPHONE -> listOf("Battery", "Screen lock", "Time zone", "Language", "Typing") + (if (edition == "open") listOf("Phone options") else emptyList()) + (if (edition.isNotEmpty()) listOf("Phone type") else emptyList()) +
             (if (androidSettings) listOf("Android settings") else emptyList()) + "About phone" // last, so the numbers before it do not move
@@ -1867,6 +1870,7 @@ class LauncherModel(
             "Font" -> enter(Screen.FONT, Fonts.all.indexOfFirst { it.id == font }.coerceAtLeast(0))
             "Menu style" -> if (calm) { choiceKey = "calm_menu"; enter(Screen.CHOICE, choiceOpts.indexOfFirst { it.id == choiceCurrent }.coerceAtLeast(0)) } else enter(Screen.MENUSTYLE, MenuStyles.all.indexOfFirst { it.id == menuStyle }.coerceAtLeast(0))
             "Appearance" -> enter(Screen.APPEARANCE)
+            "Brightness" -> { pushForm(brightnessForm()); out = Action.Redraw }
             "Ringer mode" -> { pushForm(ringerForm()); out = Action.Redraw }
             "Sound test" -> enter(Screen.SOUNDTEST)
             "WhatsApp" -> enter(Screen.WASET)
@@ -2801,6 +2805,13 @@ class LauncherModel(
         onStep = { d, _ -> val v = soundInfo().vols[i]; onVolume(i, (v.pos + Integer.signum(d)).coerceIn(0, v.steps)) })
 
     /** One volume on a screen of its own (Media volume, Call volume). */
+    /** The screen's brightness in [BRIGHTNESS_STEPS] steps: read from the phone and written to it at once, as the volumes are. */
+    var brightness: () -> Int = { BRIGHTNESS_STEPS }
+    var onBrightness: (Int) -> Unit = {}
+    private fun brightnessForm(): Form = Form("Brightness", "Done", {
+        listOf(FormRow("Level", { "${brightness()} of $BRIGHTNESS_STEPS" }, onStep = { d, _ -> onBrightness((brightness() + d).coerceIn(1, BRIGHTNESS_STEPS)) }))
+    }) { leave(); Action.Redraw }
+
     private fun singleVolumeForm(title: String, i: Int): Form = Form(title, "Done", { listOf(volumeRow("Volume", i)) }) { leave(); Action.Redraw }
 
     /** A message service with a tone of its own in Sound > Messages: its id (the tone slot), the name shown, and whether it is on. One entry per service: a later one (Signal) is one more line here. */
