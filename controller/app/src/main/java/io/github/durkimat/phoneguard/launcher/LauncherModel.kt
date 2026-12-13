@@ -27,7 +27,7 @@ import io.github.durkimat.phoneguard.mail.Presets as MailPresets
 /** A music provider: each has its own Now playing screen and menu. */
 enum class Provider { RADIO, SPOTIFY }
 
-enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, KEYHELP, ABOUT }
+enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, KEYHELP, ABOUT, OPTIONS }
 
 /** [id] is the phone's contact id (0 in tests or unsaved); [fixed]: set by the parent, not to be changed; [emergency]: offered on the lock screen. */
 data class Contact(val name: String, val numbers: List<String>, val id: Long = 0, val fixed: Boolean = false, val emergency: Boolean = false)
@@ -264,6 +264,10 @@ sealed class Action {
     data class WaRead(val chat: String) : Action()
     /** A text conversation was opened: its messages count as read (the phone's own read flag is not ours to write). */
     data class SmsRead(val address: String) : Action()
+    /** Remove texts from this phone: the ones given, or with [all] everything in the conversation [id]. */
+    data class DeleteMessages(val id: String, val msgs: List<Msg>, val all: Boolean) : Action()
+    /** Remove one entry of the call log, or (null) every entry. */
+    data class DeleteCalls(val call: CallEntry?) : Action()
     /** Send a WhatsApp message to a chat (a number, or "g" + a group id). */
     data class SendWa(val chat: String, val body: String) : Action()
     /** Start a call to this number. */
@@ -779,7 +783,7 @@ class LauncherModel(
         Screen.CALC -> "Calculator"
         Screen.CALLLOG -> "Call log"
         Screen.DIAL -> "Call"
-        Screen.CALLMENU -> "Options"
+        Screen.CALLMENU, Screen.OPTIONS -> "Options"
         Screen.CALL -> "Call"
         Screen.CALENDAR -> "Calendar"
         Screen.CALMENU, Screen.EVMENU -> "Options"
@@ -797,7 +801,7 @@ class LauncherModel(
     val softKeys: Pair<String, String> get() = popup?.let { (if (it.isQuestion) "Select" else "OK") to (if (it.okOnly) "" else "Back") } ?: if (emojiBox != null) "Delete" to "Back" else when (screen) {
         Screen.HOME -> if (homeFocus >= 0) "Select" to "Back" else "Menu" to "Contacts"
         Screen.CALC -> "Equals" to "Clear"
-        Screen.CALLLOG -> (if (dialler) "Contacts" else if (unsaved(calls.getOrNull(selected)?.number)) "Save" else "Call") to "Back"
+        Screen.CALLLOG -> (if (dialler) "Contacts" else if (calls.isEmpty()) "" else "Options") to "Back"
         Screen.CONTACTS -> (if (dialler && !picking) "Dial" else if (picking) "Select" else "New") to "Back"
         Screen.SNAKE -> (when (snake.state) { Snake.State.READY -> "Start"; Snake.State.RUNNING -> "Pause"; Snake.State.PAUSED -> "Resume"; Snake.State.OVER -> "Again" }) to "Back"
         Screen.SHOOTER -> (when (shooter.state) { Shooter.State.READY -> "Start"; Shooter.State.RUNNING -> "Pause"; Shooter.State.PAUSED -> "Resume"; Shooter.State.OVER -> "Again" }) to "Back"
@@ -849,7 +853,8 @@ class LauncherModel(
         Screen.INBOX -> "Open" to "Back"
         Screen.WHATSAPP -> (if (waLinked) "Open" else "Link") to "Back"
         Screen.WAPAIR -> (if (waLinked) "" else if (waCode != null) "New code" else "Get code") to (if (waCode != null || waLinked) "Back" else "Clear")
-        Screen.THREAD -> "Reply" to "Back"
+        Screen.THREAD -> (if (threadWa) "Reply" else "Options") to "Back"
+        Screen.OPTIONS -> "Select" to "Back"
         Screen.CHAT -> (if (selected == 0) "Reply" else if (selected <= chatHead - 1) "Save" else "Read") to "Back"
         Screen.WRITE -> (if (writeField == 0) (if (writeTo.isEmpty()) "Contacts" else "Next") else if (writeField == 2) writeButton?.label.orEmpty() else if (writeHead != null) "Done" else "Send") to (if (writeField == 2) "Back" else "Clear") // on the button row the right key only goes back to the text
         else -> "Select" to "Back"
@@ -921,7 +926,7 @@ class LauncherModel(
         Screen.CHAT -> listOf(if (convo?.replyName.isNullOrEmpty()) "Reply" else "Reply to ${convo?.replyName}") + (if (chatHead > 1) listOf("Save number") else emptyList()) + (convo?.msgs ?: emptyList()).asReversed().map {
             val who = if (!it.mine && it.sender.isNotBlank()) NameStyle.short(it.sender, waNameStyle) + ": " else ""
             (if (it.mine) "> " else "< ") + who + (if (it.deleted) "(deleted)" else it.body.lineSequence().firstOrNull().orEmpty())
-        }
+        } + (if (chatTail > 0) listOf("Delete chat") else emptyList())
         Screen.CALENDAR -> agenda.map { Cal.agendaRow(it, today, zone) }.ifEmpty { listOf("No events") }
         Screen.CALMENU -> listOf("Add event", "Month view", "Go to today", "Keys help")
         Screen.EVMENU -> evMenuRows
@@ -930,6 +935,7 @@ class LauncherModel(
         Screen.MAILBOX -> mailBoxRows
         Screen.MAILLIST -> mailList.map { (if (it.unread && !mailSentBox) "* " else "") + (if (mailSentBox) it.to.ifBlank { it.from } else it.from).let { n -> if (n.length > 12) n.take(11) + "." else n } + ": " + it.subject }.ifEmpty { listOf(mailStatus.ifBlank { "No mail" }) }
         Screen.MAILMENU -> mailMenuRows
+        Screen.OPTIONS -> options.map { it.first }
         Screen.THREAD, Screen.WRITE, Screen.HOME -> emptyList()
     }
 
@@ -1023,7 +1029,7 @@ class LauncherModel(
     }
 
     /** The lists whose numbered entries are chosen by pressing that number, like a Nokia menu. */
-    private val numbered = setOf(Screen.EXTRAS, Screen.PHONEMENU, Screen.POWERMENU, Screen.CLOCK, Screen.ALARMS, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.TYPING, Screen.INBOX, Screen.WHATSAPP, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.CHAT, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.CALLMENU, Screen.APPS, Screen.GAMES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.RUNNING, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.POWERMENU, Screen.EXTRAS, Screen.PHONEMENU, Screen.SPMARKS)
+    private val numbered = setOf(Screen.EXTRAS, Screen.PHONEMENU, Screen.POWERMENU, Screen.CLOCK, Screen.ALARMS, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.TYPING, Screen.INBOX, Screen.WHATSAPP, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.CHAT, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.CALLMENU, Screen.APPS, Screen.GAMES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.RUNNING, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.POWERMENU, Screen.EXTRAS, Screen.PHONEMENU, Screen.SPMARKS, Screen.OPTIONS)
 
     private fun dispatch(key: Key, digit: Int, nowMs: Long): Action {
         // peek cards, in the main menu and the menus behind it: the arrows move from card to card, stopping at each end
@@ -1089,6 +1095,7 @@ class LauncherModel(
         Screen.WASETUP -> waSetup(key, digit)
         Screen.WAREMOVE -> waRemove(key, digit)
         Screen.THREAD -> thread(key, digit)
+        Screen.OPTIONS -> optionsKey(key)
         Screen.CHAT -> chat(key, digit)
         Screen.WRITE -> write(key, digit, nowMs)
         Screen.TYPING -> typing(key, digit)
@@ -1190,7 +1197,7 @@ class LauncherModel(
     }
 
     private fun callLog(key: Key, digit: Int): Action = move(key, calls.size) ?: when (key) {
-        Key.SOFT_LEFT -> if (dialler) openContacts(Screen.DIAL) else calls.getOrNull(selected)?.let { if (unsaved(it.number)) { openForm(contactForm(null, ContactRules.cleanNumber(it.number))); Action.Redraw } else Action.Call(it.number) } ?: Action.None
+        Key.SOFT_LEFT -> if (dialler) openContacts(Screen.DIAL) else calls.getOrNull(selected)?.let { callOptions(it) } ?: Action.None
         Key.OK, Key.CALL -> calls.getOrNull(selected)?.let { Action.Call(it.number) } ?: Action.None
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
@@ -1347,10 +1354,13 @@ class LauncherModel(
     private fun chat(key: Key, digit: Int): Action {
         val c = convo ?: run { goHome(); return Action.Redraw }
         val head = chatHead
-        val rows = c.msgs.size + head
+        val rows = c.msgs.size + head + chatTail
         return move(key, rows) ?: when (key) {
             Key.OK, Key.SOFT_LEFT ->
                 if (selected == 0) startWrite(c.address, Screen.CHAT, label = c.writeTo, wa = threadWa)
+                else if (chatTail > 0 && selected == rows - 1) ask("Delete chat?", "All messages with ${c.name} go from this phone.", "No, keep it", "Yes, delete it") {
+                    convos = convos.filter { it.id != c.id }; leaveTo(Screen.INBOX, 0); notice = "Deleted"; Action.DeleteMessages(c.id, c.msgs, true)
+                }
                 else if (selected < head) { openForm(contactForm(null, ContactRules.cleanNumber(c.address))); Action.Redraw }
                 else { val idx = c.msgs.size - 1 - (selected - head); goTo(Screen.THREAD, idx.coerceIn(0, c.msgs.size - 1)); scroll = 0; Action.Redraw }
             Key.SOFT_RIGHT -> {
@@ -1382,7 +1392,11 @@ class LauncherModel(
                 else -> Action.None
             }
             Key.OK -> msg?.let { openPicture(c, it) } ?: startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
-            Key.SOFT_LEFT -> startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
+            Key.SOFT_LEFT -> if (threadWa || msg == null) startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
+                else openOptions { listOf<Pair<String, () -> Action>>(
+                    "Reply" to { startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = false) },
+                    "Delete" to { ask("Delete message?", msg.body.take(60), "No, keep it", "Yes, delete it") { leave(); deleteMessage(c, msg) } },
+                ) }
             Key.SOFT_RIGHT -> { val row = (c.msgs.size - 1 - selected + chatHead).coerceIn(0, c.msgs.size + chatHead - 1); leave(); if (screen == Screen.CHAT) selected = row; Action.Redraw }
             Key.CALL -> Action.Call(c.address)
             Key.END -> { goHome(); Action.Redraw }
@@ -1598,6 +1612,41 @@ class LauncherModel(
     }
 
     /** Rows above the messages in a chat: Reply, and "Save number" for a text from someone not in Contacts. */
+    /** A text conversation ends with "Delete chat"; a WhatsApp one is left to WhatsApp. */
+    private val chatTail: Int get() = if (!threadWa && convo?.msgs?.isNotEmpty() == true) 1 else 0
+
+    private fun deleteMessage(c: Convo, msg: Msg): Action {
+        val left = c.copy(msgs = c.msgs - msg)
+        leave()
+        convos = convos.mapNotNull { if (it.id != c.id) it else left.takeIf { l -> l.msgs.isNotEmpty() } }
+        if (left.msgs.isEmpty()) leaveTo(Screen.INBOX, 0) else { convo = left; selected = 0 }
+        notice = "Deleted"
+        return Action.DeleteMessages(c.id, listOf(msg), false)
+    }
+
+    /**
+     * A short menu of things to do with what is on screen. It stays on the way back while one of them is open, and is asked
+     * for its rows each time, so it never offers what has just been done (saving a number).
+     */
+    private var optionRows: () -> List<Pair<String, () -> Action>> = { emptyList() }
+    private val options get() = optionRows()
+    private fun openOptions(rows: () -> List<Pair<String, () -> Action>>): Action { optionRows = rows; enter(Screen.OPTIONS, 0); return Action.Redraw }
+    private fun optionsKey(key: Key): Action = move(key, options.size) ?: when (key) {
+        Key.OK, Key.SOFT_LEFT -> options.getOrNull(selected)?.let { it.second() } ?: Action.None
+        Key.SOFT_RIGHT -> { leave(); Action.Redraw }
+        Key.END -> { goHome(); Action.Redraw }
+        else -> Action.None
+    }
+
+    private fun callOptions(e: CallEntry): Action = openOptions {
+        listOfNotNull<Pair<String, () -> Action>>(
+            "Call" to { leave(); Action.Call(e.number) },
+            if (unsaved(e.number)) "Save number" to { openForm(contactForm(null, ContactRules.cleanNumber(e.number))); Action.Redraw } else null,
+            "Delete" to { ask("Delete call?", e.name, "No, keep it", "Yes, delete it") { leave(); calls = calls - e; selected = selected.coerceAtMost((calls.size - 1).coerceAtLeast(0)); notice = "Deleted"; Action.DeleteCalls(e) } },
+            "Delete all" to { ask("Delete call log?", "Every call listed goes.", "No, keep it", "Yes, delete all") { leave(); calls = emptyList(); selected = 0; notice = "Deleted"; Action.DeleteCalls(null) } },
+        )
+    }
+
     private val chatHead: Int get() = if (!threadWa && convo?.group.isNullOrEmpty() && unsaved(convo?.address)) 2 else 1
 
     /** `#` goes to the first contact of the next letter, `*` to that of the one before (the number keys choose entries, as in every list). */
@@ -2057,7 +2106,7 @@ class LauncherModel(
 
     /** Screens that are a plain list of rows, where a tap on a row chooses it. */
     private val rowScreens = setOf(Screen.CLOCK, Screen.ALARMS, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV, Screen.MENU, Screen.SETTINGS, Screen.THEME, Screen.FONT, Screen.MENUSTYLE, Screen.APPEARANCE, Screen.CHOICE, Screen.CONTACTS, Screen.CONTACT, Screen.CALLLOG, Screen.INBOX, Screen.CHAT,
-        Screen.APPS, Screen.GAMES, Screen.NOTES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.TYPING, Screen.MESSAGES, Screen.WHATSAPP, Screen.CALLMENU, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE)
+        Screen.APPS, Screen.GAMES, Screen.NOTES, Screen.MUSICMENU, Screen.PLAYLISTS, Screen.SEARCHRES, Screen.DEVICES, Screen.SOUNDTEST, Screen.WASET, Screen.WASETUP, Screen.WAREMOVE, Screen.WANAMES, Screen.TYPING, Screen.MESSAGES, Screen.WHATSAPP, Screen.CALLMENU, Screen.RADIO, Screen.RADIOMENU, Screen.SPOTIFYMENU, Screen.RADIOBROWSE, Screen.RADIORES, Screen.CONNECTIONS, Screen.CALENDAR, Screen.CALMENU, Screen.EVMENU, Screen.FORM, Screen.MAILBOX, Screen.MAILLIST, Screen.MAILMENU, Screen.FIRSTRUN, Screen.PHONETYPE, Screen.OPENOPTS, Screen.TIMEZONE, Screen.LANGUAGE, Screen.DATA, Screen.LOOK, Screen.SOUNDSET, Screen.THISPHONE, Screen.OPTIONS)
 
     private val connectionScreens = setOf(Screen.CONNECTIONS, Screen.WIFI, Screen.WIFINET, Screen.BT, Screen.BTDEV)
     /** The status-line symbols open the connection screens from anywhere: on top of where you are, or sideways when you are already in them. */

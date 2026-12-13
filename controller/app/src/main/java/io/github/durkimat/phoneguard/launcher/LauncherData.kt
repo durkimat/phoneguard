@@ -413,6 +413,7 @@ object LauncherData {
                 kind = m.piece.kind, mediaPath = m.path, animated = m.piece.animated)
             raws.add(Raw(address, msg, m.unread && m.date > seenSms(c, group.ifEmpty { address }), group, m.people.others))
         }
+        raws.removeAll { gone(c, it.group.ifEmpty { key(it.address) }, it.msg) }
         return raws.groupBy { it.group.ifEmpty { key(it.address) } }.map { (k, list) ->
             val sorted = list.sortedBy { it.msg.date }
             // a reply in a group goes to whoever wrote last, as an ordinary text
@@ -422,6 +423,33 @@ object LauncherData {
             Convo(to, name, sorted.map { it.msg }, list.count { it.unread }, group, replyName = if (group.isEmpty()) "" else named(to))
         }.sortedByDescending { it.msgs.last().date }
     }
+
+    // ---- Deleting. Android lets only the texting app remove texts, so what the child deletes is also remembered here and never shown again.
+
+    private const val GONE_MAX = 2000
+
+    private fun mark(m: Msg) = "${m.date}:${m.body.hashCode()}"
+
+    private fun gone(c: Context, conversation: String, m: Msg): Boolean =
+        m.date <= prefs(c).getLong("cleared_$conversation", 0L) || mark(m) in prefs(c).getStringSet("gone", emptySet()).orEmpty()
+
+    fun deleteMessages(c: Context, id: String, msgs: List<Msg>, all: Boolean) {
+        val e = prefs(c).edit()
+        if (all) e.putLong("cleared_" + (if (id.startsWith("group:")) id else key(id)), maxOf(Clock.now(), msgs.maxOfOrNull { it.date } ?: 0L))
+        else e.putStringSet("gone", (prefs(c).getStringSet("gone", emptySet()).orEmpty() + msgs.map { mark(it) }).toList().takeLast(GONE_MAX).toSet())
+        e.apply()
+        // where the system lets us, they also leave the phone's own store
+        for (m in msgs) try {
+            if (m.mid.startsWith("mms")) c.contentResolver.delete(android.net.Uri.parse("content://mms/" + m.mid.removePrefix("mms").substringBefore('-')), null, null)
+            else c.contentResolver.delete(Telephony.Sms.CONTENT_URI, "date=? AND body=?", arrayOf(m.date.toString(), m.body))
+        } catch (_: Exception) { }
+    }
+
+    /** Removes one call, or all of them. False when the system refused. */
+    fun deleteCalls(c: Context, call: CallEntry?): Boolean = try {
+        c.contentResolver.delete(CallLog.Calls.CONTENT_URI, call?.let { "${CallLog.Calls.DATE}=?" }, call?.let { arrayOf(it.date.toString()) })
+        true
+    } catch (e: Exception) { io.github.durkimat.phoneguard.Log.log(c, "calls: delete failed ${e.javaClass.simpleName}"); false }
 
     /** Sends a text. Returns what to tell the user. Nothing is recorded when it could not be sent. */
     fun sendSms(c: Context, to: String, body: String): String {

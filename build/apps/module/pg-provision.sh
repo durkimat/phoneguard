@@ -56,6 +56,8 @@ finish() {
 appops() {
   # Usage access (screen time, idle apps) and the draw-over permission need an app-op that only root may set without a device owner.
   timeout 20 cmd appops set $PKG GET_USAGE_STATS allow
+  # Lets Phone Guard take a text the child deletes out of the phone's store too (without it, the text is only hidden from the child).
+  timeout 20 cmd appops set $PKG WRITE_SMS allow
   timeout 20 cmd appops set $PKG SYSTEM_ALERT_WINDOW allow
   aurora_ops boot
   ime_ensure boot

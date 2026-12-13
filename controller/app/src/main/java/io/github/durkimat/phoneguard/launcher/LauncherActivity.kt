@@ -1082,6 +1082,8 @@ class LauncherActivity : Activity() {
                 refresh()
             }
             is Action.SmsRead -> { Thread { LauncherData.markSmsSeen(this, a.address); ui.post { invalidate(D.INFO or D.CONVOS or D.SCREEN); refresh() } }.start() }
+            is Action.DeleteMessages -> { Thread { LauncherData.deleteMessages(this, a.id, a.msgs, a.all); ui.post { invalidate(D.INFO or D.CONVOS or D.SCREEN); refresh() } }.start(); refresh() }
+            is Action.DeleteCalls -> { Thread { val ok = LauncherData.deleteCalls(this, a.call); ui.post { if (!ok) model.notify("Could not delete"); invalidate(D.INFO or D.CALLS or D.SCREEN); refresh() } }.start(); refresh() }
             is Action.ClearNote -> { io.github.durkimat.phoneguard.notes.NoteService.instance?.clearKey(a.key); refresh() }
             Action.ClearNotes -> { io.github.durkimat.phoneguard.notes.NoteService.instance?.clearEverything(); refresh() }
             is Action.RadioLoad -> Thread {

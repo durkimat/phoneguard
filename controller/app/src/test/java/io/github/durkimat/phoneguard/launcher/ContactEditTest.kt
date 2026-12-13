@@ -1,6 +1,7 @@
 package io.github.durkimat.phoneguard.launcher
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,10 +46,11 @@ class ContactEditTest {
         assertEquals("Contacts" to "Back", m.softKeys)   // from the dialler the left key still goes to Contacts
         fun log() = LauncherModel(listOf(MenuItem(CALLLOG_PKG, "Call log")), contactsApp = "p.contacts").also { it.contacts = people().contacts; it.calls = m.calls; it.onKey(Key.OK); it.onKey(Key.OK); assertEquals(Screen.CALLLOG, it.screen) }
         val n = log()
-        assertEquals("Save" to "Back", n.softKeys)
-        n.onKey(Key.SOFT_LEFT); assertEquals(Screen.FORM, n.screen); assertTrue(n.rows[1].contains("+447700900999"))
+        assertEquals("Options" to "Back", n.softKeys)
+        n.onKey(Key.SOFT_LEFT); assertEquals(listOf("Call", "Save number", "Delete", "Delete all"), n.rows)
+        n.onKey(Key.DOWN); n.onKey(Key.OK); assertEquals(Screen.FORM, n.screen); assertTrue(n.rows[1].contains("+447700900999"))
         val o = log(); o.onKey(Key.DOWN)
-        assertEquals("Call" to "Back", o.softKeys)   // the same number written differently is Mum's
+        o.onKey(Key.SOFT_LEFT); assertEquals(listOf("Call", "Delete", "Delete all"), o.rows)   // the same number written differently is Mum's
     }
 
     @Test fun aTextFromAStrangerOffersToSaveTheNumber() {
@@ -58,5 +60,35 @@ class ContactEditTest {
         m.onKey(Key.OK); assertEquals(Screen.THREAD, m.screen)   // the message itself still opens
         m.onKey(Key.SOFT_RIGHT); assertEquals(Screen.CHAT, m.screen); assertEquals(2, m.selected)
         m.onKey(Key.UP); assertEquals("Save" to "Back", m.softKeys); m.onKey(Key.OK); assertEquals(Screen.FORM, m.screen)
+    }
+
+    @Test fun aTextCanBeDeletedAfterAsking() {
+        val m = people(); m.convos = listOf(Convo("0222", "Mum", listOf(Msg("one", 1, false), Msg("two", 2, false)), 0))
+        m.openInbox(); m.onKey(Key.OK); m.onKey(Key.OK); assertEquals(Screen.THREAD, m.screen)
+        m.onKey(Key.SOFT_LEFT); assertEquals(listOf("Reply", "Delete"), m.rows)
+        m.onKey(Key.DOWN); m.onKey(Key.OK)
+        assertEquals(Action.Redraw, m.onKey(Key.OK))   // the safe answer is first: nothing is deleted
+        m.onKey(Key.OK); m.onKey(Key.DOWN)
+        val a = m.onKey(Key.OK) as Action.DeleteMessages
+        assertEquals(listOf("two"), a.msgs.map { it.body }); assertFalse(a.all)
+        assertEquals(Screen.CHAT, m.screen); assertEquals(listOf("Reply", "< one", "Delete chat"), m.rows)
+    }
+
+    @Test fun aWholeChatCanBeDeleted() {
+        val m = people(); m.convos = listOf(Convo("0222", "Mum", listOf(Msg("one", 1, false)), 0))
+        m.openInbox(); m.onKey(Key.OK); m.onKey(Key.UP); m.onKey(Key.UP)
+        assertEquals("Delete chat", m.rows[m.selected])
+        m.onKey(Key.OK); m.onKey(Key.DOWN)
+        assertTrue((m.onKey(Key.OK) as Action.DeleteMessages).all)
+        assertEquals(Screen.INBOX, m.screen); assertTrue(m.convos.isEmpty())
+    }
+
+    @Test fun aCallCanBeDeleted() {
+        val m = LauncherModel(listOf(MenuItem(CALLLOG_PKG, "Call log")), contactsApp = "p.contacts")
+        m.calls = listOf(CallEntry("0222", "Mum", 1, 2), CallEntry("0111", "Dad", 3, 1))
+        m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT)
+        m.onKey(Key.DIGIT, 2); m.onKey(Key.DOWN)
+        assertEquals("0222", (m.onKey(Key.OK) as Action.DeleteCalls).call?.number)
+        assertEquals(Screen.CALLLOG, m.screen); assertEquals(1, m.calls.size)
     }
 }

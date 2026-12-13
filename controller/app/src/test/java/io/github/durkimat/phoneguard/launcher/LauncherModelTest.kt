@@ -184,7 +184,7 @@ class LauncherModelTest {
         m.onKey(Key.OK)
         assertEquals(Screen.CHAT, m.screen); assertEquals("Mum", m.title)
         // the chat is a list: Reply first, then the messages newest first
-        assertEquals(listOf("Reply", "< Can you get milk on the way home please", "> ok", "< Dinner at 6?"), m.rows)
+        assertEquals(listOf("Reply", "< Can you get milk on the way home please", "> ok", "< Dinner at 6?", "Delete chat"), m.rows)
         assertEquals(1, m.selected) // opens on the newest message
         assertEquals("Read" to "Back", m.softKeys)
         m.onKey(Key.OK)
@@ -220,20 +220,20 @@ class LauncherModelTest {
     @Test fun replyOpensWriteWithTheNumberAndGreenKeyCalls() {
         val m = msgs(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK)
         assertEquals(Action.Call("0222"), m.onKey(Key.CALL))
-        m.onKey(Key.SOFT_LEFT)
+        m.onKey(Key.SOFT_LEFT); m.onKey(Key.OK)
         assertEquals(Screen.WRITE, m.screen); assertEquals("0222", m.writeTo); assertEquals(1, m.writeField)
         assertEquals("Send" to "Clear", m.softKeys)
     }
 
     @Test fun multiTapCyclesLettersAndCapitalisesTheStart() {
-        val m = msgs(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT)
+        val m = msgs(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT); m.onKey(Key.OK)
         m.onKey(Key.DIGIT, 4, 0); m.onKey(Key.DIGIT, 4, 300); m.onKey(Key.DIGIT, 4, 600) // g h i -> "I"
         assertEquals("I", m.writeText)
         m.onKey(Key.DIGIT, 4, 2000); assertEquals("Ig", m.writeText) // a pause starts a new letter, now lower case
     }
 
     @Test fun typingFlowSendsAndCursorEditingWorks() {
-        val m = msgs(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT)
+        val m = msgs(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT); m.onKey(Key.OK)
         m.onKey(Key.DIGIT, 4, 0); m.onKey(Key.DIGIT, 4, 100) // "H"
         m.onKey(Key.DIGIT, 4, 2000); m.onKey(Key.DIGIT, 4, 2100); m.onKey(Key.DIGIT, 4, 2200) // "i"
         assertEquals("Hi", m.writeText)
@@ -246,7 +246,7 @@ class LauncherModelTest {
     }
 
     @Test fun poundCyclesModesAndNumbersTypeDigits() {
-        val m = msgs(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT)
+        val m = msgs(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT); m.onKey(Key.OK)
         assertEquals("Abc", m.modeName); m.onKey(Key.POUND); assertEquals("abc", m.modeName)
         m.onKey(Key.DIGIT, 2, 0); assertEquals("a", m.writeText)
         m.onKey(Key.POUND); m.onKey(Key.POUND); assertEquals("123", m.modeName)
@@ -273,7 +273,7 @@ class LauncherModelTest {
         val m = msgs()
         m.predictor = WordList(listOf("the", "good", "home", "gone", "hood", "hello", "I", "don't", "London", "goodbye", "is", "at"))
         m.predictiveOn = true
-        open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT) // reply to Mum: write screen
+        open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT); m.onKey(Key.OK) // reply to Mum: write screen
         return m
     }
     private fun press(m: LauncherModel, vararg d: Int) { d.forEach { m.onKey(Key.DIGIT, it, 0) } }
@@ -282,7 +282,7 @@ class LauncherModelTest {
         val m = t9(); assertEquals("T9 Abc", m.modeName)
         m.onKey(Key.POUND); assertEquals("T9 abc", m.modeName)
         m.onKey(Key.POUND); m.onKey(Key.POUND); assertEquals("Abc", m.modeName)
-        val plain = msgs(); open(plain); plain.onKey(Key.OK); plain.onKey(Key.OK); plain.onKey(Key.OK); plain.onKey(Key.SOFT_LEFT)
+        val plain = msgs(); open(plain); plain.onKey(Key.OK); plain.onKey(Key.OK); plain.onKey(Key.OK); plain.onKey(Key.SOFT_LEFT); plain.onKey(Key.OK)
         assertEquals("Abc", plain.modeName)
     }
 
@@ -331,6 +331,7 @@ class LauncherModelTest {
 
     @Test fun predictiveCanBeSwitchedOffInSettings() {
         val m = t9(); m.onKey(Key.SOFT_RIGHT) // leave write
+        assertEquals(Screen.OPTIONS, m.screen); m.onKey(Key.SOFT_RIGHT) // and the menu Reply was chosen from
         assertEquals(Screen.THREAD, m.screen)
     }
 
@@ -515,7 +516,7 @@ class LauncherModelTest {
     }
 
     @Test fun smsRepliesStayOnSms() {
-        val m = wa(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT)
+        val m = wa(); open(m); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.OK); m.onKey(Key.SOFT_LEFT); m.onKey(Key.OK)
         assertEquals(false, m.writeWa)
         m.onKey(Key.DIGIT, 4, 0); m.onKey(Key.DIGIT, 4, 100)
         assertEquals(true, m.onKey(Key.OK) is Action.Send)
