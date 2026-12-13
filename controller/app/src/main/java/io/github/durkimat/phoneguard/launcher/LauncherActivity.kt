@@ -695,6 +695,12 @@ class LauncherActivity : Activity() {
         model.onAdaptive = { Brightness.setAdaptive(this, it); refresh() }
         model.brightness = { Brightness.read(this) }
         model.onBrightness = { Brightness.set(this, it); refresh() }
+        val kept = createDeviceProtectedStorageContext().getSharedPreferences("kept", MODE_PRIVATE)
+        model.drafts = kept.all.filterKeys { it.startsWith("draft_") }.map { it.key.removePrefix("draft_") to it.value.toString() }.toMap()
+        model.onDraft = { key, text -> kept.edit().apply { if (text.isEmpty()) remove("draft_$key") else putString("draft_$key", text) }.apply() }
+        model.speedDials = (2..9).mapNotNull { d -> kept.getString("speed_$d", null)?.let { d to it } }.toMap()
+        model.onSpeedDial = { d, number -> kept.edit().apply { if (number.isEmpty()) remove("speed_$d") else putString("speed_$d", number) }.apply() }
+        LauncherData.onSendResult = { ok -> ui.post { model.notify(if (ok) "Message sent" else "Message not sent"); invalidate(D.CONVOS or D.INFO); refresh() } }
         model.onPreview = { io.github.durkimat.phoneguard.alarm.ToneStore.preview(it) }
         model.onTonePick = { slot, id -> Thread {
             val ok = io.github.durkimat.phoneguard.alarm.ToneStore.set(this, slot, id)
@@ -923,6 +929,11 @@ class LauncherActivity : Activity() {
             }
             return true
         }
+        // a number held on the home screen rings its speed dial (1: voicemail); the digit is typed at once, as ever
+        if (k.first == Key.DIGIT && k.second in 1..9) {
+            if (ev.action == KeyEvent.ACTION_UP) ui.removeCallbacks(speedHold)
+            else if (ev.repeatCount == 0 && model.screen == Screen.HOME) { speedDigit = k.second; ui.removeCallbacks(speedHold); ui.postDelayed(speedHold, android.view.ViewConfiguration.getLongPressTimeout().toLong()) }
+        }
         if (k.first == Key.SOFT_RIGHT || k.first == Key.RIGHT) {
             if (ev.action == KeyEvent.ACTION_UP) ui.removeCallbacks(holdDelete)
             else if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0 && k.first == Key.SOFT_RIGHT) { ui.removeCallbacks(holdDelete); ui.postDelayed(holdDelete, android.view.ViewConfiguration.getLongPressTimeout().toLong()) }
@@ -941,6 +952,8 @@ class LauncherActivity : Activity() {
         return true // consume the key up as well so Back never leaves the launcher
     }
 
+    private var speedDigit = 0
+    private val speedHold = Runnable { perform(model.heldDigit(speedDigit)) }
     private var helpFired = false
     private var zeroWaiting = false
     private val keysHelpHold = Runnable { if (zeroWaiting && model.keysHelpOnHold) { zeroWaiting = false; helpFired = true; perform(model.openKeysHelp()) } }
@@ -1244,10 +1257,12 @@ class LauncherActivity : Activity() {
             is Action.Call -> { model.startDial(a.number); refresh() }
             is Action.Send -> {
                 val r = LauncherData.sendSms(this, a.to, a.body)
-                if (r == "Message sent") io.github.durkimat.phoneguard.whatsapp.LearnedStore.learn(this, a.body, ::knownWord)
+                if (r == LauncherData.SENDING) io.github.durkimat.phoneguard.whatsapp.LearnedStore.learn(this, a.body, ::knownWord)
                 model.notify(r); invalidate(D.CONVOS or D.INFO); refresh()
             }
             is Action.MailSync -> mailSync(a.force)
+            is Action.Resend -> { LauncherData.deleteMessages(this, a.to, listOf(a.msg), false); model.notify(LauncherData.sendSms(this, a.to, a.msg.body)); invalidate(D.CONVOS or D.INFO); refresh() }
+            Action.Voicemail -> try { getSystemService(android.telecom.TelecomManager::class.java).placeCall(Uri.fromParts("voicemail", "", null), null) } catch (e: Exception) { Log.log(this, "voicemail: ${e.javaClass.simpleName}"); model.notify("No voicemail"); refresh() }
             is Action.MailFetch -> Thread { val t = io.github.durkimat.phoneguard.mail.Mail.body(this, a.sent, a.uid); ui.post { model.setMailBody(a.uid, t); mailPush(); refresh() } }.start()
             is Action.MailSend -> Thread {
                 val e = io.github.durkimat.phoneguard.mail.Mail.send(this, a.to, a.subject, a.body)
@@ -1584,13 +1599,14 @@ class LauncherActivity : Activity() {
         val version = io.github.durkimat.phoneguard.BuildConfig.VERSION_NAME
         val worker = io.github.durkimat.phoneguard.companion.WorkerLink.isPaired(this)
         val sys = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.UK).format(java.util.Date(android.os.Build.TIME)) + ", security " + android.os.Build.VERSION.SECURITY_PATCH
-        if (!worker && !io.github.durkimat.phoneguard.Link.isPaired(this)) return AboutInfo(version, canCheck = false, system = sys)
+        val number = io.github.durkimat.phoneguard.OwnNumber.read(this)
+        if (!worker && !io.github.durkimat.phoneguard.Link.isPaired(this)) return AboutInfo(version, canCheck = false, system = sys, number = number)
         val (at, failed) = if (worker) io.github.durkimat.phoneguard.companion.WorkerLink.lastCheck(this) else io.github.durkimat.phoneguard.Link.lastCheck(this)
         val last = if (at == 0L) "" else java.text.SimpleDateFormat(if (android.text.format.DateUtils.isToday(at)) "HH:mm" else "d MMM HH:mm", java.util.Locale.UK).format(java.util.Date(at)) +
             if (failed.isEmpty()) ", worked" else ", failed: " + io.github.durkimat.phoneguard.update.UpdateStatus.plainError(failed)
         val busy = io.github.durkimat.phoneguard.AppInstaller.status(this)?.takeIf { it.phase != io.github.durkimat.phoneguard.update.Phase.DONE && it.phase != io.github.durkimat.phoneguard.update.Phase.FAILED }?.words
             ?: io.github.durkimat.phoneguard.SystemUpdater.status(this)?.takeIf { it.state != "done" && it.state != "failed" }?.let { "A system update is being installed." }
-        return AboutInfo(version, true, last, busy.orEmpty(), checkingNow, sys)
+        return AboutInfo(version, true, last, busy.orEmpty(), checkingNow, sys, number)
     }
 
     /** Keeps About phone up to date while it is on screen. */

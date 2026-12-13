@@ -21,11 +21,11 @@ class ContactEditTest {
 
     @Test fun aParentsFixedContactHasNoEditOrDelete() {
         val m = open(); m.onKey(Key.DOWN); m.onKey(Key.OK)
-        assertEquals("Dad", m.title); assertEquals(listOf("Call 07700900002", "Message"), m.rows)
+        assertEquals("Dad", m.title); assertEquals(listOf("Call 07700900002", "Message", "Speed dial"), m.rows)
     }
 
     @Test fun deletingAsksFirstAndThenDeletes() {
-        val m = open(); m.onKey(Key.OK); assertEquals(listOf("Call 07700900001", "Message", "Edit", "Delete"), m.rows)
+        val m = open(); m.onKey(Key.OK); assertEquals(listOf("Call 07700900001", "Message", "Edit", "Delete", "Speed dial"), m.rows)
         repeat(3) { m.onKey(Key.DOWN) }
         m.onKey(Key.OK); assertEquals(Screen.CONTACT, m.screen)   // the question, nothing deleted yet
     }
@@ -65,8 +65,8 @@ class ContactEditTest {
     @Test fun aTextCanBeDeletedAfterAsking() {
         val m = people(); m.convos = listOf(Convo("0222", "Mum", listOf(Msg("one", 1, false), Msg("two", 2, false)), 0))
         m.openInbox(); m.onKey(Key.OK); m.onKey(Key.OK); assertEquals(Screen.THREAD, m.screen)
-        m.onKey(Key.SOFT_LEFT); assertEquals(listOf("Reply", "Delete"), m.rows)
-        m.onKey(Key.DOWN); m.onKey(Key.OK)
+        m.onKey(Key.SOFT_LEFT); assertEquals(listOf("Reply", "Forward", "Delete"), m.rows)
+        m.onKey(Key.DOWN); m.onKey(Key.DOWN); m.onKey(Key.OK)
         assertEquals(Action.Redraw, m.onKey(Key.OK))   // the safe answer is first: nothing is deleted
         m.onKey(Key.OK); m.onKey(Key.DOWN)
         val a = m.onKey(Key.OK) as Action.DeleteMessages

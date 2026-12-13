@@ -8,6 +8,8 @@ data class WaMsg(
     val seconds: Int = 0, val width: Int = 0, val height: Int = 0, val animated: Boolean = false,
     val quoteId: String = "", val quoteText: String = "", val quoteSender: String = "",
     val edited: Boolean = false, val deleted: Boolean = false, val reactions: List<WaReaction> = emptyList(), val senderId: String = "",
+    /** A text of ours that did not go (no signal, no credit): it can be sent again. */
+    val failed: Boolean = false,
 )
 
 /** One person's reaction to a message. */

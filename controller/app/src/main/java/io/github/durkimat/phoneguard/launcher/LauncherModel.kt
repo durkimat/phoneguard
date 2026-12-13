@@ -166,8 +166,8 @@ const val SETTINGS_PKG = "pg:settings"
  * that went; the latest [update] of Phone Guard in words ("" for none); and whether a check asked for here is under way.
  */
 /** [system] is the phone's system in words; [update] is only what is under way now (versions are shown from what runs, never from history). */
-data class AboutInfo(val version: String, val canCheck: Boolean, val lastCheck: String = "", val update: String = "", val checking: Boolean = false, val system: String = "") {
-    val body: String get() = (if (system.isEmpty()) "" else "System: $system\n\n") + if (!canCheck) "This phone is not managed by a parent, so there is nothing to check in with." else
+data class AboutInfo(val version: String, val canCheck: Boolean, val lastCheck: String = "", val update: String = "", val checking: Boolean = false, val system: String = "", val number: String? = null) {
+    val body: String get() = (if (number == null) "" else "My number: ${number.ifEmpty { "the SIM does not say" }}\n\n") + (if (system.isEmpty()) "" else "System: $system\n\n") + if (!canCheck) "This phone is not managed by a parent, so there is nothing to check in with." else
         "Last check-in: " + (if (checking) "checking now..." else lastCheck.ifEmpty { "not yet" }) + (if (update.isEmpty()) "" else "\n\n$update")
 }
 /** A button under the write screen's text box; [label] is what the left soft key says while it has the focus. */
@@ -215,6 +215,10 @@ sealed class Action {
     data class Launch(val pkg: String) : Action()
     /** Open the call log or dialler (the green key). */
     object CallKey : Action()
+    /** Ring the voicemail box (key 1 held on the home screen). */
+    object Voicemail : Action()
+    /** Send again a text that did not go. */
+    data class Resend(val to: String, val msg: Msg) : Action()
     /** The user chose a theme: the activity saves it and redraws. */
     data class SaveTheme(val id: String) : Action()
     data class SaveFont(val id: String) : Action()
@@ -786,7 +790,8 @@ class LauncherModel(
         Screen.CALC -> "Calculator"
         Screen.CALLLOG -> "Call log"
         Screen.DIAL -> "Call"
-        Screen.CALLMENU, Screen.OPTIONS -> "Options"
+        Screen.CALLMENU -> "Options"
+        Screen.OPTIONS -> optionsTitle
         Screen.CALL -> "Call"
         Screen.CALENDAR -> "Calendar"
         Screen.CALMENU, Screen.EVMENU -> "Options"
@@ -913,7 +918,7 @@ class LauncherModel(
         Screen.APPEARANCE -> appearanceKeys.map { if (it == "preset") "Presets" else Choices.title(it) + ": " + Choices.valueName(style, it) }
         Screen.CHOICE -> choiceOpts.map { it.name + if (it.id == choiceCurrent) " *" else "" }
         Screen.CONTACTS -> contacts.map { it.name }
-        Screen.CONTACT -> (contact?.numbers ?: emptyList()).map { "Call $it" } + "Message" + (if (contact?.fixed == true) emptyList() else listOf("Edit", "Delete"))
+        Screen.CONTACT -> (contact?.numbers ?: emptyList()).map { "Call $it" } + "Message" + (if (contact?.fixed == true) emptyList() else listOf("Edit", "Delete")) + listOfNotNull(contact?.takeIf { it.numbers.isNotEmpty() }?.let { speedRow(it) })
         Screen.CALLLOG -> calls.map { (when (it.type) { 2 -> "> "; 3 -> "! "; else -> "< " }) + it.name }
         Screen.CALC, Screen.DIAL, Screen.CALL, Screen.WAPAIR -> emptyList()
         Screen.CALLMENU -> (if (speakerShown) listOf(if (call?.speaker == true) "Speaker off" else "Speaker on") else emptyList()) + (if (call?.muted == true) "Unmute" else "Mute")
@@ -923,12 +928,12 @@ class LauncherModel(
         Screen.WANAMES -> NameStyle.all.map { it.second + if (it.first == waNameStyle) " *" else "" }
         Screen.TYPING -> listOf("On" + if (predictiveOn) " *" else "", "Off" + if (!predictiveOn) " *" else "", "Forget learned words")
         Screen.MESSAGES -> messagesRows
-        Screen.INBOX -> convos.map { (if (it.unread > 0) "* " else "") + it.name }
+        Screen.INBOX -> convos.map { (if (it.msgs.lastOrNull()?.failed == true) "! " else if (it.unread > 0) "* " else "") + it.name }
         Screen.WHATSAPP -> waLead() + (if (!waLinked) listOf("Link account") else waConvos.map { (if (it.unread > 0) "* " else "") + it.name }) + "WhatsApp options"
         // the messages of the open chat, newest first, behind a "Reply" entry; each is a one-line preview
         Screen.CHAT -> listOf(if (convo?.replyName.isNullOrEmpty()) "Reply" else "Reply to ${convo?.replyName}") + (if (chatHead > 1) listOf("Save number") else emptyList()) + (convo?.msgs ?: emptyList()).asReversed().map {
             val who = if (!it.mine && it.sender.isNotBlank()) NameStyle.short(it.sender, waNameStyle) + ": " else ""
-            (if (it.mine) "> " else "< ") + who + (if (it.deleted) "(deleted)" else it.body.lineSequence().firstOrNull().orEmpty())
+            (if (it.failed) "! Not sent: " else if (it.mine) "> " else "< ") + who + (if (it.deleted) "(deleted)" else it.body.lineSequence().firstOrNull().orEmpty())
         } + (if (chatTail > 0) listOf("Delete chat") else emptyList())
         Screen.CALENDAR -> agenda.map { Cal.agendaRow(it, today, zone) }.ifEmpty { listOf("No events") }
         Screen.CALMENU -> listOf("Add event", "Month view", "Go to today", "Keys help")
@@ -947,7 +952,24 @@ class LauncherModel(
         notice = null
         val means = Arrows.translate(key, arrowRole) ?: return Action.None
         popup?.let { return popupKey(it, means) }
-        return dispatch(means, digit, nowMs)
+        return dispatch(means, digit, nowMs).also { keepDraft(it) }
+    }
+
+    /** A half-written text is kept for the person it was to ("new" before there is one), until it is sent or rubbed out. */
+    var drafts: Map<String, String> = emptyMap()
+    var onDraft: (String, String) -> Unit = { _, _ -> }
+    private fun draftKey() = (if (writeWa) "wa:" else "") + writeTo.ifEmpty { "new" }
+    private val writingMessage get() = writeHead == null && !writeSearch && writeWifi == null && !writeExact && !writeNumeric && !writePerson
+    private fun setDraft(key: String, text: String) {
+        if (drafts[key].orEmpty() == text) return
+        drafts = if (text.isEmpty()) drafts - key else drafts + (key to text)
+        onDraft(key, text)
+    }
+    private fun keepDraft(done: Action) {
+        if (done is Action.Send || done is Action.SendWa) { setDraft(draftKey(), ""); setDraft("new", ""); return }
+        if (screen != Screen.WRITE || !writingMessage || writeField != 1) return
+        setDraft(draftKey(), writeText)
+        if (writeTo.isNotEmpty()) setDraft("new", "")
     }
 
     private var shownPopup: Popup? = null
@@ -1397,7 +1419,9 @@ class LauncherModel(
             Key.OK -> msg?.let { openPicture(c, it) } ?: startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
             Key.SOFT_LEFT -> if (threadWa || msg == null) startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
                 else openOptions { listOf<Pair<String, () -> Action>>(
+                    *(if (msg.failed) arrayOf<Pair<String, () -> Action>>("Send again" to { leave(); resend(c, msg) }) else emptyArray()),
                     "Reply" to { startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = false) },
+                    "Forward" to { forward(msg.body) },
                     "Delete" to { ask("Delete message?", msg.body.take(60), "No, keep it", "Yes, delete it") { leave(); deleteMessage(c, msg) } },
                 ) }
             Key.SOFT_RIGHT -> { val row = (c.msgs.size - 1 - selected + chatHead).coerceIn(0, c.msgs.size + chatHead - 1); leave(); if (screen == Screen.CHAT) selected = row; Action.Redraw }
@@ -1411,6 +1435,7 @@ class LauncherModel(
         writeTo = to; writeText = ""; cursor = 0; writeBack = back; writeMode = 0; lastDigit = -1; commit()
         writeWa = wa; writeLabel = label; writeSearch = false; writeRadio = false; writeWifi = null; writeHead = null; writeDone = null; writeExact = false; writeNumeric = false; writePerson = false
         writeField = if (to.isEmpty()) 0 else 1
+        writeText = drafts[draftKey()].orEmpty(); cursor = writeText.length
         goTo(Screen.WRITE)
         return Action.Redraw
     }
@@ -1618,6 +1643,19 @@ class LauncherModel(
     /** A text conversation ends with "Delete chat"; a WhatsApp one is left to WhatsApp. */
     private val chatTail: Int get() = if (!threadWa && convo?.msgs?.isNotEmpty() == true) 1 else 0
 
+    /** A new message with the text already in it: choose who it goes to. */
+    private fun forward(body: String): Action {
+        startWrite("", Screen.THREAD)
+        writeText = body; cursor = body.length
+        return Action.Redraw
+    }
+
+    private fun resend(c: Convo, msg: Msg): Action {
+        val left = c.copy(msgs = c.msgs.map { if (it === msg) it.copy(failed = false) else it })
+        convos = convos.map { if (it.id == c.id) left else it }; convo = left
+        return Action.Resend(c.address, msg)
+    }
+
     private fun deleteMessage(c: Convo, msg: Msg): Action {
         val left = c.copy(msgs = c.msgs - msg)
         leave()
@@ -1633,7 +1671,8 @@ class LauncherModel(
      */
     private var optionRows: () -> List<Pair<String, () -> Action>> = { emptyList() }
     private val options get() = optionRows()
-    private fun openOptions(rows: () -> List<Pair<String, () -> Action>>): Action { optionRows = rows; enter(Screen.OPTIONS, 0); return Action.Redraw }
+    private var optionsTitle = "Options"
+    private fun openOptions(title: String = "Options", rows: () -> List<Pair<String, () -> Action>>): Action { optionsTitle = title; optionRows = rows; enter(Screen.OPTIONS, 0); return Action.Redraw }
     private fun optionsKey(key: Key): Action = move(key, options.size) ?: when (key) {
         Key.OK, Key.SOFT_LEFT -> options.getOrNull(selected)?.let { it.second() } ?: Action.None
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
@@ -1694,12 +1733,54 @@ class LauncherModel(
         else -> Action.None
     }
 
+    /** Which number each of the keys 2 to 9 rings when held on the home screen; key 1 is the voicemail box. */
+    var speedDials: Map<Int, String> = emptyMap()
+    var onSpeedDial: (Int, String) -> Unit = { _, _ -> }
+    private fun nameOf(number: String): String {
+        val d = number.filter { it.isDigit() }.takeLast(9)
+        return contacts.firstOrNull { c -> c.numbers.any { n -> n.filter { it.isDigit() }.takeLast(9) == d } }?.name ?: number
+    }
+    private fun speedKeyOf(c: Contact): Int? = speedDials.entries.firstOrNull { e -> c.numbers.any { it == e.value } }?.key
+    private fun speedRow(c: Contact) = speedKeyOf(c)?.let { "Speed dial: key $it" } ?: "Speed dial"
+    private fun setSpeed(key: Int, number: String) {
+        speedDials = if (number.isEmpty()) speedDials - key else speedDials + (key to number)
+        onSpeedDial(key, number)
+    }
+    /** Nine rows, so that the number of a row is the key it stands for. */
+    private fun chooseSpeedKey(c: Contact): Action {
+        val number = c.numbers.firstOrNull() ?: return Action.None
+        return openOptions("Speed dial") {
+            (1..9).map { k ->
+                val label = if (k == 1) "Voicemail" else speedDials[k]?.let { nameOf(it) } ?: "-"
+                label to {
+                    if (k == 1) { notice = "Key 1 is voicemail"; Action.Redraw }
+                    else {
+                        val mine = speedDials[k] == number
+                        speedKeyOf(c)?.let { setSpeed(it, "") }
+                        if (!mine) setSpeed(k, number)
+                        leave(); notice = if (mine) "Key $k cleared" else "Hold $k to call ${c.name}"; Action.Redraw
+                    }
+                }
+            }
+        }
+    }
+
+    /** A number key held: it was pressed on the home screen, so the dialler shows just that digit. */
+    fun heldDigit(d: Int): Action {
+        if (screen != Screen.DIAL || dialNumber != d.toString()) return Action.None
+        if (d == 1) { dialNumber = ""; goHome(); return Action.Voicemail }
+        val number = speedDials[d] ?: run { notice = "Nothing on key $d"; return Action.Redraw }
+        dialNumber = number
+        return Action.PlaceCall(number)
+    }
+
     private fun contactDetail(key: Key, digit: Int): Action {
         val c = contact ?: run { goHome(); return Action.Redraw }
-        val count = c.numbers.size + 1 + (if (c.fixed) 0 else 2)
+        val count = c.numbers.size + 1 + (if (c.fixed) 0 else 2) + (if (c.numbers.isEmpty()) 0 else 1)
         return move(key, count) ?: when (key) {
             Key.OK, Key.SOFT_LEFT, Key.CALL ->
                 if (key == Key.CALL && c.numbers.isNotEmpty()) Action.Call(c.numbers[selected.coerceAtMost(c.numbers.size - 1)])
+                else if (c.numbers.isNotEmpty() && selected == count - 1) chooseSpeedKey(c)
                 else if (selected < c.numbers.size) Action.Call(c.numbers[selected])
                 else if (selected == c.numbers.size) startWrite(c.numbers.firstOrNull() ?: "", Screen.CONTACT)
                 else if (selected == c.numbers.size + 1) { openForm(contactForm(c)); Action.Redraw }

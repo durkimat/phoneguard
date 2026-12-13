@@ -357,16 +357,17 @@ object LauncherData {
 
     private fun prefs(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
-    /** Texts we sent ourselves. We are not the default messaging app, so Android does not store them for us. */
-    private fun localSent(c: Context): List<Triple<String, String, Long>> = try {
+    /** Texts we sent ourselves, each with whether it went. We are not the default messaging app, so Android may not list them for us. */
+    private class Sent(val to: String, val body: String, val at: Long, val failed: Boolean)
+
+    private fun localSent(c: Context): List<Sent> = try {
         val arr = org.json.JSONArray(prefs(c).getString("sent", "[]"))
-        (0 until arr.length()).map { val o = arr.getJSONObject(it); Triple(o.getString("a"), o.getString("b"), o.getLong("d")) }
+        (0 until arr.length()).map { val o = arr.getJSONObject(it); Sent(o.getString("a"), o.getString("b"), o.getLong("d"), o.optBoolean("f")) }
     } catch (_: Exception) { emptyList() }
 
-    private fun rememberSent(c: Context, to: String, body: String, at: Long) {
-        val list = (localSent(c) + Triple(to, body, at)).takeLast(200)
+    private fun saveSent(c: Context, list: List<Sent>) {
         val arr = org.json.JSONArray()
-        list.forEach { arr.put(org.json.JSONObject().put("a", it.first).put("b", it.second).put("d", it.third)) }
+        list.takeLast(200).forEach { arr.put(org.json.JSONObject().put("a", it.to).put("b", it.body).put("d", it.at).put("f", it.failed)) }
         prefs(c).edit().putString("sent", arr.toString()).apply()
     }
 
@@ -387,7 +388,7 @@ object LauncherData {
                     val addr = cur.getString(0) ?: continue
                     val type = cur.getInt(3)
                     if (type == 1 && io.github.durkimat.phoneguard.WakeText.isWake(c, cur.getString(1).orEmpty())) continue   // a text that woke the phone is not a message for the child
-                    raws.add(Raw(addr, Msg(cur.getString(1).orEmpty(), cur.getLong(2), type != 1), type == 1 && cur.getInt(4) == 0 && cur.getLong(2) > seenSms(c, addr)))
+                    raws.add(Raw(addr, Msg(cur.getString(1).orEmpty(), cur.getLong(2), type != 1, failed = type == Telephony.Sms.MESSAGE_TYPE_FAILED), type == 1 && cur.getInt(4) == 0 && cur.getLong(2) > seenSms(c, addr)))
                 }
             }
         } catch (_: Exception) { }
@@ -399,10 +400,12 @@ object LauncherData {
                 raws.add(Raw(o.getString("a"), Msg(o.getString("b"), o.getLong("d"), o.optBoolean("m")), o.optBoolean("u")))
             }
         } catch (_: Exception) { }
+        val sent = localSent(c)
+        fun same(r: Raw, s: Sent) = r.msg.mine && key(r.address) == key(s.to) && r.msg.body == s.body && Math.abs(r.msg.date - s.at) < 120_000
+        // one that did not go is told by us, whatever the phone's own store says about it
+        for (f in sent.filter { it.failed }) raws.removeAll { same(it, f) }
         val have = raws.filter { it.msg.mine }
-        for ((to, body, at) in localSent(c)) {
-            if (have.none { key(it.address) == key(to) && it.msg.body == body && Math.abs(it.msg.date - at) < 120_000 }) raws.add(Raw(to, Msg(body, at, true), false))
-        }
+        for (x in sent) if (x.failed || have.none { same(it, x) }) raws.add(Raw(x.to, Msg(x.body, x.at, true, failed = x.failed), false))
         val names = HashMap<String, String>()
         for (ct in contacts) for (n in ct.numbers) names.putIfAbsent(key(n), ct.name)
         fun named(number: String) = names[key(number)] ?: number
@@ -451,18 +454,45 @@ object LauncherData {
         true
     } catch (e: Exception) { io.github.durkimat.phoneguard.Log.log(c, "calls: delete failed ${e.javaClass.simpleName}"); false }
 
-    /** Sends a text. Returns what to tell the user. Nothing is recorded when it could not be sent. */
+    const val SENDING = "Sending..."
+
+    /** Told when the network has taken a text, or has not. */
+    var onSendResult: ((Boolean) -> Unit)? = null
+
+    /**
+     * Sends a text. Returns what to tell the user now; whether it went is told later by [sentResult]. Nothing is recorded when
+     * it could not even be handed to the phone.
+     */
     fun sendSms(c: Context, to: String, body: String): String {
         return try {
             val tm = c.getSystemService(TelephonyManager::class.java)
             if (tm.simState != TelephonyManager.SIM_STATE_READY) return "No SIM: not sent"
             val sms = c.getSystemService(android.telephony.SmsManager::class.java)
-            sms.sendMultipartTextMessage(to, null, sms.divideMessage(body), null, null)
-            rememberSent(c, to, body, Clock.now())
-            "Message sent"
+            val parts = sms.divideMessage(body)
+            val at = Clock.now()
+            saveSent(c, localSent(c) + Sent(to, body, at, false))
+            val results = ArrayList(parts.indices.map { i ->
+                val intent = android.content.Intent(c, SmsSentReceiver::class.java).setData(android.net.Uri.parse("pg-sms:$at/$i"))
+                    .putExtra("at", at).putExtra("last", i == parts.size - 1)
+                android.app.PendingIntent.getBroadcast(c, 0, intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            })
+            try { sms.sendMultipartTextMessage(to, null, parts, results, null) } catch (e: Exception) { saveSent(c, localSent(c).filter { it.at != at }); throw e }
+            SENDING
         } catch (e: Exception) {
             io.github.durkimat.phoneguard.Log.log(c, "sms: send failed ${e.javaClass.simpleName}")
             "Not sent"
         }
+    }
+
+    /** What the network said about one part of the text sent at [at]. */
+    fun sentResult(c: Context, at: Long, ok: Boolean, last: Boolean) {
+        val list = localSent(c)
+        val it = list.firstOrNull { it.at == at } ?: return
+        if (!ok) {
+            if (it.failed) return   // told once, however many parts there were
+            saveSent(c, list.map { s -> if (s.at == at) Sent(s.to, s.body, s.at, true) else s })
+            io.github.durkimat.phoneguard.Log.log(c, "sms: not sent")
+            onSendResult?.invoke(false)
+        } else if (last && !it.failed) onSendResult?.invoke(true)
     }
 }

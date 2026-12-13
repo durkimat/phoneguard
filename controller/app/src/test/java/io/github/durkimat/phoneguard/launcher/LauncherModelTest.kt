@@ -132,7 +132,7 @@ class LauncherModelTest {
         assertEquals(listOf("Dad", "Mum"), m.rows)
         m.onKey(Key.DOWN); assertEquals(Action.Redraw, m.onKey(Key.OK))
         assertEquals(Screen.CONTACT, m.screen); assertEquals("Mum", m.title)
-        assertEquals(listOf("Call 0222", "Call 0333", "Message", "Edit", "Delete"), m.rows)
+        assertEquals(listOf("Call 0222", "Call 0333", "Message", "Edit", "Delete", "Speed dial"), m.rows)
     }
 
     @Test fun contactDetailCallsMessagesAndGoesBack() {
