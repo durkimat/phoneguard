@@ -75,7 +75,7 @@ class DebugReceiver : BroadcastReceiver() {
         "status" -> "owner=${Dpm.isOwner(c)} summary=${Store.summary(c)} hidden=${Store.hidden(c).size} cfg=${Store.config(c)?.version}"
         "config" -> {
             val f = File(c.getExternalFilesDir(null), a)
-            Store.setConfig(c, f.readText()); Controller.evaluate(c, "debug config"); "loaded ${f.name} v${Store.config(c)?.version}"
+            Store.setConfig(c, f.readText()); Controller.evaluate(c, "debug config"); Store.config(c)?.let { ContactStore.sync(c, it.contacts) }; "loaded ${f.name} v${Store.config(c)?.version}"
         }
         "noconfig" -> { Store.clearConfig(c); Controller.evaluate(c, "debug noconfig"); "cleared" }
         "clock" -> {

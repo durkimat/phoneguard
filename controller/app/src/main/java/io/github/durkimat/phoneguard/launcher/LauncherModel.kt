@@ -670,7 +670,7 @@ class LauncherModel(
     private var compStart = 0
     private var compLen = 0
     private val modes: List<String> get() =
-        if (writeNumeric) listOf("123") else if (exactTyping) listOf("abc", "ABC", "123") // a password is typed exactly: no word prediction, no capital after a full stop
+        if (writeNumeric) listOf("123") else if (writePerson) listOf("Abc", "abc", "ABC", "123") else if (exactTyping) listOf("abc", "ABC", "123") // a password is typed exactly: no word prediction, no capital after a full stop
         else if (predictor != null && predictiveOn) listOf("T9 Abc", "T9 abc", "T9 ABC", "Abc", "abc", "ABC", "123") else listOf("Abc", "abc", "ABC", "123")
     /** The characters being typed as a word, which the skin underlines until the word is accepted. */
     val composingRange: IntRange? get() = if (seq.isEmpty()) null else compStart until (compStart + compLen)
@@ -1387,7 +1387,7 @@ class LauncherModel(
 
     private fun startWrite(to: String, back: Screen, label: String = "", wa: Boolean = false): Action {
         writeTo = to; writeText = ""; cursor = 0; writeBack = back; writeMode = 0; lastDigit = -1; commit()
-        writeWa = wa; writeLabel = label; writeSearch = false; writeRadio = false; writeWifi = null; writeHead = null; writeDone = null; writeExact = false; writeNumeric = false
+        writeWa = wa; writeLabel = label; writeSearch = false; writeRadio = false; writeWifi = null; writeHead = null; writeDone = null; writeExact = false; writeNumeric = false; writePerson = false
         writeField = if (to.isEmpty()) 0 else 1
         goTo(Screen.WRITE)
         return Action.Redraw
@@ -1608,7 +1608,7 @@ class LauncherModel(
         var name = c?.name.orEmpty(); var one = c?.numbers?.getOrNull(0) ?: number; var two = c?.numbers?.getOrNull(1).orEmpty()
         val rest = c?.numbers?.drop(2).orEmpty()
         val rows: () -> List<FormRow> = {
-            listOf(FormRow("Name", { name.ifEmpty { "-" } }, { name = it.trim() }, { name }),
+            listOf(FormRow("Name", { name.ifEmpty { "-" } }, { name = it.trim() }, { name }, person = true),
                 FormRow("Number", { one.ifEmpty { "-" } }, { one = ContactRules.cleanNumber(it) }, { one }, exact = true, numeric = true),
                 FormRow("Other number", { two.ifEmpty { "-" } }, { two = ContactRules.cleanNumber(it) }, { two }, exact = true, numeric = true))
         }
@@ -3479,7 +3479,7 @@ class LauncherModel(
         return move(key, rs.size) ?: when (key) {
             Key.OK -> when {
                 r == null -> Action.None
-                r.onText != null -> startText(r.label, r.initial(), Screen.FORM, r.exact, r.numeric) { t -> r.onText.invoke(t); Action.Redraw }
+                r.onText != null -> startText(r.label, r.initial(), Screen.FORM, r.exact, r.numeric, r.person) { t -> r.onText.invoke(t); Action.Redraw }
                 r.run != null -> r.run.invoke()
                 r.onStep != null && r.okStep -> step(1, false)
                 else -> Action.None
@@ -3525,9 +3525,9 @@ class LauncherModel(
     }
 
     /** Types some text on the write screen, filled with [initial], and runs [done] with it when the owner presses Done. */
-    fun startText(head: String, initial: String, back: Screen, exact: Boolean = false, numeric: Boolean = false, done: (String) -> Action): Action {
+    fun startText(head: String, initial: String, back: Screen, exact: Boolean = false, numeric: Boolean = false, person: Boolean = false, done: (String) -> Action): Action {
         startWrite("-", back)
-        writeHead = head; writeDone = done; writeExact = exact; writeNumeric = numeric
+        writeHead = head; writeDone = done; writeExact = exact; writeNumeric = numeric; writePerson = person
         writeText = initial; cursor = initial.length
         return Action.Redraw
     }
@@ -3536,6 +3536,7 @@ class LauncherModel(
     private var writeDone: ((String) -> Action)? = null
     private var writeExact = false
     private var writeNumeric = false
+    private var writePerson = false
     private val exactTyping: Boolean get() = writeWifi != null || writeExact
 
     // ---- Mail

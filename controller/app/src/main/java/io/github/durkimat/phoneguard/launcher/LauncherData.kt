@@ -140,7 +140,7 @@ object LauncherData {
 
     /** All contacts with a phone number, sorted by name. Empty if the permission is missing. */
     fun contacts(c: Context): List<Contact> = try {
-        val byName = LinkedHashMap<String, Pair<Long, MutableList<String>>>()
+        val byName = LinkedHashMap<String, Pair<Long, MutableList<String>>>(); val ids = HashMap<String, MutableSet<Long>>()
         c.contentResolver.query(
             android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
             arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER, android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID),
@@ -148,11 +148,11 @@ object LauncherData {
         )?.use { cur ->
             while (cur.moveToNext()) {
                 val name = cur.getString(0)?.trim().orEmpty(); val num = cur.getString(1)?.trim().orEmpty()
-                if (name.isNotEmpty() && num.isNotEmpty()) { val l = byName.getOrPut(name) { cur.getLong(2) to mutableListOf() }.second; if (num !in l) l.add(num) }
+                if (name.isNotEmpty() && num.isNotEmpty()) { val l = byName.getOrPut(name) { cur.getLong(2) to mutableListOf() }.second; ids.getOrPut(name) { mutableSetOf() }.add(cur.getLong(2)); if (num !in l) l.add(num) }
             }
         }
         val (fixed, sos) = io.github.durkimat.phoneguard.ContactStore.marks(c)
-        byName.map { Contact(it.key, it.value.second, it.value.first, it.value.first in fixed, it.value.first in sos) }
+        byName.map { e -> val all = ids[e.key].orEmpty(); Contact(e.key, e.value.second, e.value.first, all.any { it in fixed }, all.any { it in sos }) }
     } catch (_: Exception) { emptyList() }
 
     /** For tests on a real phone: shows these symbols instead of the real counts (set by the debug build only). */

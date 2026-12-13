@@ -12,6 +12,8 @@ class FormRow(
     val exact: Boolean = false,
     /** Digits only (a phone number). */
     val numeric: Boolean = false,
+    /** A person's name: typed letter by letter with a capital first, since a word list does not know names. */
+    val person: Boolean = false,
     val onStep: ((dir: Int, big: Boolean) -> Unit)? = null,
     val okStep: Boolean = false,
     val run: (() -> Action)? = null,
