@@ -46,6 +46,7 @@ class GalleryView(context: Context, private val model: GalleryModel, themeId: St
         when {
             !model.loaded -> text(c, "Loading…", 240f, 300f, 30f, u, align = Paint.Align.CENTER)
             model.view == GView.FOLDERS -> folders(c, u)
+            model.view == GView.CONFIRM -> confirm(c, u)
             n == 0 -> {
                 text(c, "No pictures yet", 240f, 280f, 30f, u, align = Paint.Align.CENTER)
                 text(c, "Take one with the camera", 240f, 322f, 22f, u, align = Paint.Align.CENTER)
@@ -95,6 +96,16 @@ class GalleryView(context: Context, private val model: GalleryModel, themeId: St
         if (it != null && it.video) playBadge(c, 240f - 30f, BOX_T + BOX_H / 2 - 22f, 60f, 44f, u)
         notice?.let { c.drawRect(60 * u, 250 * u, 420 * u, 310 * u, fill); text(c, it, 240f, 292f, 30f, u, bold = true, align = Paint.Align.CENTER, color = lcd) }
         if (it != null) text(c, fit((if (it.video && !it.loops) "Video ${GalleryData.clock(it.seconds)}  " else "") + it.name, 22f, 456f, u), 240f, 566f, 22f, u, align = Paint.Align.CENTER)
+    }
+
+    private fun confirm(c: Canvas, u: Float) {
+        text(c, if (model.current?.video == true) "Delete this video?" else "Delete this picture?", 240f, 200f, 30f, u, bold = true, align = Paint.Align.CENTER)
+        listOf("No, keep it" to false, "Yes, delete it" to true).forEachIndexed { i, (label, yes) ->
+            val y = 300f + i * 70f
+            val on = model.confirmYes == yes
+            if (on) c.drawRect(40 * u, (y - 42) * u, 440 * u, (y + 18) * u, fill)
+            text(c, label, 240f, y, 30f, u, bold = on, align = Paint.Align.CENTER, color = if (on) lcd else ink)
+        }
     }
 
     private fun folders(c: Canvas, u: Float) = countedList(c, model.albums.map { it.name to it.items.size }, model.folderSel, u)

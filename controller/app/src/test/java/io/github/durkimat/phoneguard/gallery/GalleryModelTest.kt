@@ -69,11 +69,11 @@ class GalleryModelTest {
 
     @Test fun okOnAPhotoTogglesColourAndOnAVideoPlaysIt() {
         val m = model(listOf(item(1, time = 9), item(2, video = true, time = 1))) // newest first: the photo, then the video
-        m.onKey(Key.OK, -1); assertFalse(m.colour); assertEquals("Colour", m.leftLabel)
-        m.onKey(Key.OK, -1); assertTrue(m.colour); assertEquals("Dots", m.leftLabel)
-        m.onKey(Key.RIGHT, -1); assertEquals("Play", m.leftLabel)
+        m.onKey(Key.OK, -1); assertFalse(m.colour); assertEquals("Delete", m.leftLabel)
+        m.onKey(Key.OK, -1); assertTrue(m.colour)
+        m.onKey(Key.RIGHT, -1); assertEquals("Delete", m.leftLabel)
         val a = m.onKey(Key.OK, -1); assertTrue(a is GAction.Play && a.item.video)
-        assertEquals(GAction.Play(m.current!!), m.onKey(Key.SOFT_LEFT, -1))
+        m.onKey(Key.SOFT_LEFT, -1); assertEquals(GView.CONFIRM, m.view)
     }
 
     @Test fun foldersListChoosesAFolderAndGridStartsAtTheTop() {

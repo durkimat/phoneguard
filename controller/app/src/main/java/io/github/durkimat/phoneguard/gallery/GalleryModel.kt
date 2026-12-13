@@ -14,7 +14,7 @@ data class GItem(
 /** A folder of the phone's pictures. [all] is the one album that holds everything. */
 data class Album(val name: String, val items: List<GItem>, val all: Boolean = false)
 
-enum class GView { GRID, VIEWER, FOLDERS }
+enum class GView { GRID, VIEWER, FOLDERS, CONFIRM }
 
 sealed class GAction {
     object None : GAction()
@@ -26,6 +26,8 @@ sealed class GAction {
     data class Pick(val item: GItem) : GAction()
     object Exit : GAction()
     object Home : GAction()
+    /** Delete this picture or video from the phone: asked already. */
+    data class Delete(val item: GItem) : GAction()
 }
 
 /**
@@ -105,8 +107,26 @@ class GalleryModel(val cols: Int = COLS, val visibleRows: Int = ROWS) {
     /** What the left soft key says. */
     val leftLabel: String get() = when (view) {
         GView.GRID -> "Folders"
-        GView.VIEWER -> if (current?.video == true) "Play" else if (colour) "Dots" else "Colour"
+        // a message's own picture, or one being chosen, is not deleted from here
+        GView.VIEWER -> if (deletable) "Delete" else if (current?.video == true) "Play" else if (colour) "Dots" else "Colour"
         GView.FOLDERS -> "Open"
+        GView.CONFIRM -> "Select"
+    }
+    private val deletable get() = !single && !picking && current != null
+    /** The answer chosen when asked about deleting: the safe one first. */
+    var confirmYes = false
+        private set
+
+    /** The picture is gone from the phone: show the next one, or the grid when the folder is empty. */
+    fun removed(item: GItem) {
+        val name = album.name
+        val at = sel
+        val all = albums.first { it.all }.items.filter { it.uri != item.uri }
+        albums = albums(all)
+        albumIndex = albums.indexOfFirst { it.name == name }.coerceAtLeast(0)
+        sel = at.coerceAtMost((items.size - 1).coerceAtLeast(0))
+        view = if (items.isEmpty()) GView.GRID else GView.VIEWER
+        top = 0; scroll()
     }
     val rightLabel: String get() = if (view == GView.GRID) "Back" else "Back"
 
@@ -114,6 +134,22 @@ class GalleryModel(val cols: Int = COLS, val visibleRows: Int = ROWS) {
         GView.GRID -> grid(key, digit)
         GView.VIEWER -> viewer(key, digit)
         GView.FOLDERS -> folders(key, digit)
+        GView.CONFIRM -> confirm(key, digit)
+    }
+
+    private fun confirm(key: Key, digit: Int): GAction {
+        val d = dir(key, digit)
+        return when {
+            d != null -> { confirmYes = !confirmYes; GAction.Redraw }
+            isOk(key, digit) || key == Key.SOFT_LEFT -> {
+                val c = current
+                view = GView.VIEWER
+                if (confirmYes && c != null) GAction.Delete(c) else GAction.ShowItem
+            }
+            key == Key.SOFT_RIGHT -> { view = GView.VIEWER; GAction.ShowItem }
+            key == Key.END -> GAction.Home
+            else -> GAction.None
+        }
     }
 
     /** The D-pad, or the keypad's 2 4 6 8, as a direction. */
@@ -147,6 +183,7 @@ class GalleryModel(val cols: Int = COLS, val visibleRows: Int = ROWS) {
         return when {
             d == Dir.LEFT || d == Dir.UP -> { sel = (sel - 1).coerceAtLeast(0); scroll(); GAction.ShowItem }
             d == Dir.RIGHT || d == Dir.DOWN -> { sel = (sel + 1).coerceAtMost((items.size - 1).coerceAtLeast(0)); scroll(); GAction.ShowItem }
+            key == Key.SOFT_LEFT && deletable -> { view = GView.CONFIRM; confirmYes = false; GAction.Redraw }
             isOk(key, digit) || key == Key.SOFT_LEFT -> {
                 val c = current
                 if (c != null && c.video) GAction.Play(c) else { colour = !colour; GAction.ShowItem }

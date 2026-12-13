@@ -30,6 +30,7 @@ class GalleryActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_PICK = "pick_wallpaper"
         private const val EXTRA_PATH = "path"; private const val EXTRA_KIND = "kind"; private const val EXTRA_WHO = "who"
+        private const val DELETE = 7
         private const val EXTRA_CAPTION = "caption"; private const val EXTRA_SECONDS = "seconds"; private const val EXTRA_ANIMATED = "animated"
 
         /** The grid, to choose a picture for the wallpaper. */
@@ -146,6 +147,38 @@ class GalleryActivity : AppCompatActivity() {
         view.invalidate()
     }
 
+    // ---- deleting
+
+    private var deleting: GItem? = null
+
+    private fun delete(item: GItem) {
+        view.big = null; view.anim = null; view.invalidate()
+        bigs.execute {
+            // the picture's own address (the list is read from the index of all files, which will not take a delete request)
+            val id = android.content.ContentUris.parseId(Uri.parse(item.uri))
+            val uri = android.content.ContentUris.withAppendedId(if (item.video) android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI else android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+            // our own camera's pictures go at once; for another app's, Android asks first
+            val gone = try { contentResolver.delete(uri, null, null) > 0 } catch (e: Exception) { false }
+            ui.post {
+                if (gone) { model.removed(item); refresh() } else {
+                    deleting = item
+                    try { startIntentSenderForResult(android.provider.MediaStore.createDeleteRequest(contentResolver, listOf(uri)).intentSender, DELETE, null, 0, 0, 0) }
+                    catch (e: Exception) { Log.log(this, "gallery: ${e.javaClass.simpleName} deleting"); cannotDelete() }
+                }
+            }
+        }
+    }
+
+    private fun cannotDelete() { refresh(); view.notice = "Cannot delete"; view.invalidate() }
+
+    @Deprecated("the platform's own result call: this activity is not a ComponentActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (requestCode != DELETE) return
+        val item = deleting ?: return
+        deleting = null
+        if (resultCode == RESULT_OK) { model.removed(item); refresh() } else refresh()
+    }
+
     // ---- video
 
     private fun play(item: GItem) {
@@ -198,6 +231,7 @@ class GalleryActivity : AppCompatActivity() {
             is GAction.Pick -> { startActivity(io.github.durkimat.phoneguard.calm.WallCropActivity.intent(this, a.item.uri)); finish() }
             GAction.Exit -> finish()
             GAction.Home -> goHome()
+            is GAction.Delete -> delete(a.item)
         }
     }
 
