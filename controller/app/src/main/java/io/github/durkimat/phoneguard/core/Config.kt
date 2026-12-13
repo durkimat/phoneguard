@@ -136,6 +136,8 @@ data class Config(
     /** The key and the modes for unlock codes typed on the phone (hex key); empty when the parent has not switched codes on. */
     val unlockKey: String = "",
     val unlockModes: List<String> = emptyList(),
+    /** The contacts the parent keeps from the companion. */
+    val contacts: List<ManagedContact> = emptyList(),
     /** The Spotify refresh token HA holds for this phone after a sign-in done in HA; empty when signed out there. */
     val spotifyRefresh: String = "",
     /** Apps the parent says must keep running in the background: never closed by the idle saver. */
@@ -234,6 +236,14 @@ data class Config(
                 wakeKey = o.optJSONObject("wake")?.optString("key", "").orEmpty(),
                 unlockKey = o.optJSONObject("unlock")?.optString("key", "").orEmpty(),
                 unlockModes = strings(o.optJSONObject("unlock")?.optJSONArray("modes")).toList(),
+                contacts = (o.optJSONArray("contacts") ?: JSONArray()).let { a ->
+                    (0 until a.length()).mapNotNull { i ->
+                        val x = a.optJSONObject(i) ?: return@mapNotNull null
+                        val nums = strings(x.optJSONArray("numbers")).toList()
+                        if (x.optString("id").isEmpty() || x.optString("name").isEmpty() || nums.isEmpty()) null
+                        else ManagedContact(x.getString("id"), x.getString("name"), nums, x.optBoolean("fixed", true), x.optBoolean("emergency", false))
+                    }
+                },
                 spotifyRefresh = o.optString("spotifyRefresh", ""),
                 idleDryRun = o.optBoolean("idleDryRun", false),
                 appCommands = (o.optJSONArray("appCommands") ?: JSONArray()).let { a ->

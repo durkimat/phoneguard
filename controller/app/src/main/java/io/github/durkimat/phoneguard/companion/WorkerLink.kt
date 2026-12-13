@@ -314,6 +314,7 @@ object WorkerLink {
         val what = Link.applyShared(c, rp, serverT, { withOpenedSecrets(c, it) },
             { sp(c).edit().putString("cfgh", if (mailRetry || io.github.durkimat.phoneguard.ScreenLock.retry) "" else it).putInt("cfgVersion", v).apply() }, // an empty hash makes the server send the config again next time
             { removeProvisioned(c); forget(c); EncKey.delete() })
+        io.github.durkimat.phoneguard.Store.config(c)?.let { io.github.durkimat.phoneguard.ContactStore.sync(c, it.contacts) }
         return "$what (v$v)"
     }
 
@@ -427,6 +428,12 @@ object WorkerLink {
         try { st.put("store", io.github.durkimat.phoneguard.StoreApp.state(c)) } catch (_: Exception) { }
         st.put("storeInstall", io.github.durkimat.phoneguard.StoreInstall.SUPPORTED)
         st.put("wake", io.github.durkimat.phoneguard.WakeText.ready(c))
+        // the contacts on the phone (names and first numbers), so the parent's page can show what the child added
+        try {
+            val list = org.json.JSONArray()
+            for (ct in io.github.durkimat.phoneguard.launcher.LauncherData.contacts(c).take(300)) list.put(org.json.JSONArray().put(ct.name).put(ct.numbers.firstOrNull().orEmpty()))
+            st.put("contacts", list)
+        } catch (_: Exception) { }
         try { io.github.durkimat.phoneguard.OwnNumber.read(c).takeIf { it.isNotEmpty() }?.let { st.put("number", it) } } catch (_: Exception) { }
         try { st.put("unlock", io.github.durkimat.phoneguard.Unlock.state(c)) } catch (_: Exception) { }
         try { st.put("imageApps", io.github.durkimat.phoneguard.ImageAppState.state(c)) } catch (_: Exception) { }

@@ -1,5 +1,6 @@
 package io.github.durkimat.phoneguard.launcher
 
+import io.github.durkimat.phoneguard.core.ContactRules
 import io.github.durkimat.media.Graphemes
 import io.github.durkimat.media.Rich
 import io.github.durkimat.phoneguard.alarm.Alarm
@@ -28,7 +29,8 @@ enum class Provider { RADIO, SPOTIFY }
 
 enum class Screen { HOME, MENU, SETTINGS, THEME, FONT, MENUSTYLE, APPEARANCE, CHOICE, CONTACTS, CONTACT, MESSAGES, INBOX, THREAD, WRITE, TYPING, CALC, CALLLOG, DIAL, CALL, CALLMENU, WHATSAPP, WAPAIR, WASET, WASETUP, WAREMOVE, CHAT, WANAMES, APPS, GAMES, SNAKE, PAIRS, SHOOTER, SEEDS, GAMEHELP, WEATHER, BATTERY, NOTES, NOTE, MUSIC, MUSICMENU, PLAYLISTS, DEVICES, SEARCHRES, SOUNDTEST, RUNNING, WIFI, WIFINET, BT, BTDEV, RADIO, RADIOBROWSE, RADIORES, CONNECTIONS, RADIOMENU, SPOTIFYMENU, CALENDAR, CALMENU, CALMONTH, EVENT, EVMENU, FORM, MAILBOX, MAILLIST, MAILMSG, MAILMENU, FIRSTRUN, PHONETYPE, OPENOPTS, TIMEZONE, LANGUAGE, DATA, LOOK, SOUNDSET, THISPHONE, WHEREPLACES, WHEREDETAIL, WHEREJOURNEYS, WHERELEGS, WHEREMAP, DATAAPPS, CLOCK, ALARMS, TIMER, STOPWATCH, RING, POWERMENU, EXTRAS, PHONEMENU, SPMARKS, KEYHELP, ABOUT }
 
-data class Contact(val name: String, val numbers: List<String>)
+/** [id] is the phone's contact id (0 in tests or unsaved); [fixed]: set by the parent, not to be changed; [emergency]: offered on the lock screen. */
+data class Contact(val name: String, val numbers: List<String>, val id: Long = 0, val fixed: Boolean = false, val emergency: Boolean = false)
 
 enum class CallPhase { RINGING, DIALING, ACTIVE, ENDED }
 
@@ -361,6 +363,9 @@ sealed class Action {
     data class CalLoad(val from: Long, val to: Long) : Action()
     data class CalSave(val event: CalEvent) : Action()
     data class CalDelete(val id: Long) : Action()
+    /** Save a contact ([id] 0: a new one) or delete one; the activity does it and the list is read again. */
+    data class ContactSave(val id: Long, val name: String, val numbers: List<String>) : Action()
+    data class ContactDelete(val id: Long) : Action()
     /** Mail: check the server (force: even if checked lately), fetch a message's text, send, mark read or unread, delete, sign in with a new account, forget the account. */
     data class MailSync(val force: Boolean) : Action()
     data class MailFetch(val sent: Boolean, val uid: Long) : Action()
@@ -665,7 +670,7 @@ class LauncherModel(
     private var compStart = 0
     private var compLen = 0
     private val modes: List<String> get() =
-        if (exactTyping) listOf("abc", "ABC", "123") // a password is typed exactly: no word prediction, no capital after a full stop
+        if (writeNumeric) listOf("123") else if (exactTyping) listOf("abc", "ABC", "123") // a password is typed exactly: no word prediction, no capital after a full stop
         else if (predictor != null && predictiveOn) listOf("T9 Abc", "T9 abc", "T9 ABC", "Abc", "abc", "ABC", "123") else listOf("Abc", "abc", "ABC", "123")
     /** The characters being typed as a word, which the skin underlines until the word is accepted. */
     val composingRange: IntRange? get() = if (seq.isEmpty()) null else compStart until (compStart + compLen)
@@ -787,8 +792,8 @@ class LauncherModel(
     val softKeys: Pair<String, String> get() = popup?.let { (if (it.isQuestion) "Select" else "OK") to (if (it.okOnly) "" else "Back") } ?: if (emojiBox != null) "Delete" to "Back" else when (screen) {
         Screen.HOME -> if (homeFocus >= 0) "Select" to "Back" else "Menu" to "Contacts"
         Screen.CALC -> "Equals" to "Clear"
-        Screen.CALLLOG -> (if (dialler) "Contacts" else "Call") to "Back"
-        Screen.CONTACTS -> (if (dialler && !picking) "Dial" else "Select") to "Back"
+        Screen.CALLLOG -> (if (dialler) "Contacts" else if (unsaved(calls.getOrNull(selected)?.number)) "Save" else "Call") to "Back"
+        Screen.CONTACTS -> (if (dialler && !picking) "Dial" else if (picking) "Select" else "New") to "Back"
         Screen.SNAKE -> (when (snake.state) { Snake.State.READY -> "Start"; Snake.State.RUNNING -> "Pause"; Snake.State.PAUSED -> "Resume"; Snake.State.OVER -> "Again" }) to "Back"
         Screen.SHOOTER -> (when (shooter.state) { Shooter.State.READY -> "Start"; Shooter.State.RUNNING -> "Pause"; Shooter.State.PAUSED -> "Resume"; Shooter.State.OVER -> "Again" }) to "Back"
         Screen.PAIRS -> (if (pairs.won) "Again" else "Turn") to "Back"
@@ -840,7 +845,7 @@ class LauncherModel(
         Screen.WHATSAPP -> (if (waLinked) "Open" else "Link") to "Back"
         Screen.WAPAIR -> (if (waLinked) "" else if (waCode != null) "New code" else "Get code") to (if (waCode != null || waLinked) "Back" else "Clear")
         Screen.THREAD -> "Reply" to "Back"
-        Screen.CHAT -> (if (selected == 0) "Reply" else "Read") to "Back"
+        Screen.CHAT -> (if (selected == 0) "Reply" else if (selected <= chatHead - 1) "Save" else "Read") to "Back"
         Screen.WRITE -> (if (writeField == 0) (if (writeTo.isEmpty()) "Contacts" else "Next") else if (writeField == 2) writeButton?.label.orEmpty() else if (writeHead != null) "Done" else "Send") to (if (writeField == 2) "Back" else "Clear") // on the button row the right key only goes back to the text
         else -> "Select" to "Back"
     }
@@ -895,7 +900,7 @@ class LauncherModel(
         Screen.APPEARANCE -> appearanceKeys.map { if (it == "preset") "Presets" else Choices.title(it) + ": " + Choices.valueName(style, it) }
         Screen.CHOICE -> choiceOpts.map { it.name + if (it.id == choiceCurrent) " *" else "" }
         Screen.CONTACTS -> contacts.map { it.name }
-        Screen.CONTACT -> (contact?.numbers ?: emptyList()).map { "Call $it" } + "Message"
+        Screen.CONTACT -> (contact?.numbers ?: emptyList()).map { "Call $it" } + "Message" + (if (contact?.fixed == true) emptyList() else listOf("Edit", "Delete"))
         Screen.CALLLOG -> calls.map { (when (it.type) { 2 -> "> "; 3 -> "! "; else -> "< " }) + it.name }
         Screen.CALC, Screen.DIAL, Screen.CALL, Screen.WAPAIR -> emptyList()
         Screen.CALLMENU -> (if (speakerShown) listOf(if (call?.speaker == true) "Speaker off" else "Speaker on") else emptyList()) + (if (call?.muted == true) "Unmute" else "Mute")
@@ -908,7 +913,7 @@ class LauncherModel(
         Screen.INBOX -> convos.map { (if (it.unread > 0) "* " else "") + it.name }
         Screen.WHATSAPP -> waLead() + (if (!waLinked) listOf("Link account") else waConvos.map { (if (it.unread > 0) "* " else "") + it.name }) + "WhatsApp options"
         // the messages of the open chat, newest first, behind a "Reply" entry; each is a one-line preview
-        Screen.CHAT -> listOf("Reply") + (convo?.msgs ?: emptyList()).asReversed().map {
+        Screen.CHAT -> listOf("Reply") + (if (chatHead > 1) listOf("Save number") else emptyList()) + (convo?.msgs ?: emptyList()).asReversed().map {
             val who = if (!it.mine && it.sender.isNotBlank()) NameStyle.short(it.sender, waNameStyle) + ": " else ""
             (if (it.mine) "> " else "< ") + who + (if (it.deleted) "(deleted)" else it.body.lineSequence().firstOrNull().orEmpty())
         }
@@ -1180,7 +1185,7 @@ class LauncherModel(
     }
 
     private fun callLog(key: Key, digit: Int): Action = move(key, calls.size) ?: when (key) {
-        Key.SOFT_LEFT -> if (dialler) openContacts(Screen.DIAL) else calls.getOrNull(selected)?.let { Action.Call(it.number) } ?: Action.None
+        Key.SOFT_LEFT -> if (dialler) openContacts(Screen.DIAL) else calls.getOrNull(selected)?.let { if (unsaved(it.number)) { openForm(contactForm(null, ContactRules.cleanNumber(it.number))); Action.Redraw } else Action.Call(it.number) } ?: Action.None
         Key.OK, Key.CALL -> calls.getOrNull(selected)?.let { Action.Call(it.number) } ?: Action.None
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
@@ -1318,7 +1323,7 @@ class LauncherModel(
     private fun waLead(): List<String> = if (waSetupAvail || waSetupActive) listOf("Set up WhatsApp") else emptyList()
 
     private fun whatsapp(key: Key, digit: Int): Action = move(key, waLead().size + (if (waLinked) waConvos.size else 1) + 1) ?: when (key) {
-        Key.OK, Key.SOFT_LEFT -> if (selected == waLead().size + (if (waLinked) waConvos.size else 1)) { enter(Screen.WASET); Action.Redraw } else if (waLead().isNotEmpty() && selected == 0) { enter(Screen.WASETUP); Action.Redraw } else if (!waLinked) startPair() else waConvos.getOrNull(selected - waLead().size)?.let { convo = it; threadWa = true; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else 1); scroll = 0; Action.WaRead(it.address) } ?: Action.None
+        Key.OK, Key.SOFT_LEFT -> if (selected == waLead().size + (if (waLinked) waConvos.size else 1)) { enter(Screen.WASET); Action.Redraw } else if (waLead().isNotEmpty() && selected == 0) { enter(Screen.WASETUP); Action.Redraw } else if (!waLinked) startPair() else waConvos.getOrNull(selected - waLead().size)?.let { convo = it; threadWa = true; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else chatHead); scroll = 0; Action.WaRead(it.address) } ?: Action.None
         Key.SOFT_RIGHT -> { threadWa = false; leave(); Action.Redraw }
         Key.END -> { threadWa = false; goHome(); Action.Redraw }
         Key.CALL -> Action.CallKey
@@ -1326,7 +1331,7 @@ class LauncherModel(
     }
 
     private fun inbox(key: Key, digit: Int): Action = move(key, convos.size) ?: when (key) {
-        Key.OK, Key.SOFT_LEFT -> convos.getOrNull(selected)?.let { convo = it; threadWa = false; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else 1); scroll = 0; if (it.unread > 0) Action.SmsRead(it.address) else Action.Redraw } ?: Action.None
+        Key.OK, Key.SOFT_LEFT -> convos.getOrNull(selected)?.let { convo = it; threadWa = false; goTo(Screen.CHAT, if (it.msgs.isEmpty()) 0 else chatHead); scroll = 0; if (it.unread > 0) Action.SmsRead(it.address) else Action.Redraw } ?: Action.None
         Key.SOFT_RIGHT -> { leave(); Action.Redraw }
         Key.END -> { goHome(); Action.Redraw }
         Key.CALL -> convos.getOrNull(selected)?.let { Action.Call(it.address) } ?: Action.CallKey
@@ -1336,11 +1341,13 @@ class LauncherModel(
     /** The open chat as a list: "Reply" first, then every kept message newest first; choosing one reads it in full. */
     private fun chat(key: Key, digit: Int): Action {
         val c = convo ?: run { goHome(); return Action.Redraw }
-        val rows = c.msgs.size + 1
+        val head = chatHead
+        val rows = c.msgs.size + head
         return move(key, rows) ?: when (key) {
             Key.OK, Key.SOFT_LEFT ->
                 if (selected == 0) startWrite(c.address, Screen.CHAT, label = c.name, wa = threadWa)
-                else { val idx = c.msgs.size - selected; goTo(Screen.THREAD, idx.coerceIn(0, c.msgs.size - 1)); scroll = 0; Action.Redraw }
+                else if (selected < head) { openForm(contactForm(null, ContactRules.cleanNumber(c.address))); Action.Redraw }
+                else { val idx = c.msgs.size - 1 - (selected - head); goTo(Screen.THREAD, idx.coerceIn(0, c.msgs.size - 1)); scroll = 0; Action.Redraw }
             Key.SOFT_RIGHT -> {
                 leave()
                 // the lists re-order as chats are read: land on this chat's row, wherever it is now
@@ -1371,7 +1378,7 @@ class LauncherModel(
             }
             Key.OK -> msg?.let { openPicture(c, it) } ?: startWrite(c.address, Screen.THREAD, label = c.name, wa = threadWa)
             Key.SOFT_LEFT -> startWrite(c.address, Screen.THREAD, label = c.name, wa = threadWa)
-            Key.SOFT_RIGHT -> { val row = (c.msgs.size - selected).coerceIn(0, c.msgs.size); leave(); if (screen == Screen.CHAT) selected = row; Action.Redraw }
+            Key.SOFT_RIGHT -> { val row = (c.msgs.size - 1 - selected + chatHead).coerceIn(0, c.msgs.size + chatHead - 1); leave(); if (screen == Screen.CHAT) selected = row; Action.Redraw }
             Key.CALL -> Action.Call(c.address)
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
@@ -1380,7 +1387,7 @@ class LauncherModel(
 
     private fun startWrite(to: String, back: Screen, label: String = "", wa: Boolean = false): Action {
         writeTo = to; writeText = ""; cursor = 0; writeBack = back; writeMode = 0; lastDigit = -1; commit()
-        writeWa = wa; writeLabel = label; writeSearch = false; writeRadio = false; writeWifi = null; writeHead = null; writeDone = null; writeExact = false
+        writeWa = wa; writeLabel = label; writeSearch = false; writeRadio = false; writeWifi = null; writeHead = null; writeDone = null; writeExact = false; writeNumeric = false
         writeField = if (to.isEmpty()) 0 else 1
         goTo(Screen.WRITE)
         return Action.Redraw
@@ -1579,8 +1586,46 @@ class LauncherModel(
         else { contact = it; goTo(Screen.CONTACT); Action.Redraw }
     } ?: Action.None
 
+    /** A number with no contact: something that can be saved (not a name, a short code or a withheld number). */
+    private fun unsaved(number: String?): Boolean {
+        val n = number.orEmpty().filter { it.isDigit() }
+        return n.length >= 7 && number.orEmpty().all { it.isDigit() || it in "+ -()" } && contacts.none { c -> c.numbers.any { ContactRules.key(it) == ContactRules.key(n) } }
+    }
+
+    /** Rows above the messages in a chat: Reply, and "Save number" for a text from someone not in Contacts. */
+    private val chatHead: Int get() = if (!threadWa && unsaved(convo?.address)) 2 else 1
+
+    /** `#` goes to the first contact of the next letter, `*` to that of the one before (the number keys choose entries, as in every list). */
+    private fun jumpLetter(dir: Int): Action {
+        if (contacts.isEmpty()) return Action.None
+        val firsts = contacts.indices.filter { it == 0 || contacts[it].name.first().lowercaseChar() != contacts[it - 1].name.first().lowercaseChar() }
+        selected = if (dir > 0) firsts.firstOrNull { it > selected } ?: 0 else firsts.lastOrNull { it < selected } ?: firsts.last()
+        return Action.Redraw
+    }
+
+    /** The form for a new contact ([c] null) or a change to one; [number] fills in a number being saved. Save is the left soft key. */
+    private fun contactForm(c: Contact?, number: String = ""): Form {
+        var name = c?.name.orEmpty(); var one = c?.numbers?.getOrNull(0) ?: number; var two = c?.numbers?.getOrNull(1).orEmpty()
+        val rest = c?.numbers?.drop(2).orEmpty()
+        val rows: () -> List<FormRow> = {
+            listOf(FormRow("Name", { name.ifEmpty { "-" } }, { name = it.trim() }, { name }),
+                FormRow("Number", { one.ifEmpty { "-" } }, { one = ContactRules.cleanNumber(it) }, { one }, exact = true, numeric = true),
+                FormRow("Other number", { two.ifEmpty { "-" } }, { two = ContactRules.cleanNumber(it) }, { two }, exact = true, numeric = true))
+        }
+        return Form(if (c == null) "New contact" else "Edit contact", "Save", rows) {
+            val numbers = (listOf(one, two) + rest).filter { it.isNotEmpty() }.distinct()
+            when {
+                name.isEmpty() -> { notice = "Add a name"; Action.Redraw }
+                numbers.isEmpty() -> { notice = "Add a number"; Action.Redraw }
+                else -> { leave(); if (screen == Screen.CONTACT) leave(); notice = "Saved"; Action.ContactSave(c?.id ?: 0, name, numbers) }
+            }
+        }
+    }
+
     private fun contactList(key: Key, digit: Int): Action = move(key, contacts.size) ?: when (key) {
-        Key.SOFT_LEFT -> if (dialler && !picking) { goTo(Screen.DIAL); Action.Redraw } else contactOpen()
+        Key.SOFT_LEFT -> when { picking -> contactOpen(); dialler -> { goTo(Screen.DIAL); Action.Redraw }; else -> { openForm(contactForm(null)); Action.Redraw } }
+        Key.POUND -> jumpLetter(1)
+        Key.STAR -> jumpLetter(-1)
         Key.OK -> contactOpen()
         Key.SOFT_RIGHT -> {
             picking = false
@@ -1594,12 +1639,14 @@ class LauncherModel(
 
     private fun contactDetail(key: Key, digit: Int): Action {
         val c = contact ?: run { goHome(); return Action.Redraw }
-        val count = c.numbers.size + 1
+        val count = c.numbers.size + 1 + (if (c.fixed) 0 else 2)
         return move(key, count) ?: when (key) {
             Key.OK, Key.SOFT_LEFT, Key.CALL ->
                 if (key == Key.CALL && c.numbers.isNotEmpty()) Action.Call(c.numbers[selected.coerceAtMost(c.numbers.size - 1)])
                 else if (selected < c.numbers.size) Action.Call(c.numbers[selected])
-                else startWrite(c.numbers.firstOrNull() ?: "", Screen.CONTACT)
+                else if (selected == c.numbers.size) startWrite(c.numbers.firstOrNull() ?: "", Screen.CONTACT)
+                else if (selected == c.numbers.size + 1) { openForm(contactForm(c)); Action.Redraw }
+                else ask("Delete contact?", c.name, "No, keep it", "Yes, delete it") { leaveTo(Screen.CONTACTS, 0); notice = "Deleted"; Action.ContactDelete(c.id) }
             Key.SOFT_RIGHT -> { leave(); if (screen == Screen.CONTACTS) selected = contacts.indexOf(c).coerceAtLeast(0); Action.Redraw }
             Key.END -> { goHome(); Action.Redraw }
             else -> Action.None
@@ -3432,7 +3479,7 @@ class LauncherModel(
         return move(key, rs.size) ?: when (key) {
             Key.OK -> when {
                 r == null -> Action.None
-                r.onText != null -> startText(r.label, r.initial(), Screen.FORM, r.exact) { t -> r.onText.invoke(t); Action.Redraw }
+                r.onText != null -> startText(r.label, r.initial(), Screen.FORM, r.exact, r.numeric) { t -> r.onText.invoke(t); Action.Redraw }
                 r.run != null -> r.run.invoke()
                 r.onStep != null && r.okStep -> step(1, false)
                 else -> Action.None
@@ -3478,9 +3525,9 @@ class LauncherModel(
     }
 
     /** Types some text on the write screen, filled with [initial], and runs [done] with it when the owner presses Done. */
-    fun startText(head: String, initial: String, back: Screen, exact: Boolean = false, done: (String) -> Action): Action {
+    fun startText(head: String, initial: String, back: Screen, exact: Boolean = false, numeric: Boolean = false, done: (String) -> Action): Action {
         startWrite("-", back)
-        writeHead = head; writeDone = done; writeExact = exact
+        writeHead = head; writeDone = done; writeExact = exact; writeNumeric = numeric
         writeText = initial; cursor = initial.length
         return Action.Redraw
     }
@@ -3488,6 +3535,7 @@ class LauncherModel(
         private set
     private var writeDone: ((String) -> Action)? = null
     private var writeExact = false
+    private var writeNumeric = false
     private val exactTyping: Boolean get() = writeWifi != null || writeExact
 
     // ---- Mail

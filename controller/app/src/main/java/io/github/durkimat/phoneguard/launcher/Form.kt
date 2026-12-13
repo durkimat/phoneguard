@@ -10,6 +10,8 @@ class FormRow(
     val onText: ((String) -> Unit)? = null,
     val initial: () -> String = { "" },
     val exact: Boolean = false,
+    /** Digits only (a phone number). */
+    val numeric: Boolean = false,
     val onStep: ((dir: Int, big: Boolean) -> Unit)? = null,
     val okStep: Boolean = false,
     val run: (() -> Action)? = null,

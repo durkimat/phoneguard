@@ -1259,6 +1259,8 @@ class LauncherActivity : Activity() {
                 ui.post { model.calEvents = ev; model.calWritable = cals; refresh() }
             }.start()
             is Action.CalSave -> Thread { try { calendar.save(a.event) } catch (e: Exception) { ui.post { model.notify("Not saved") } }; calReload() }.start()
+            is Action.ContactSave -> Thread { if (a.id == 0L) io.github.durkimat.phoneguard.ContactStore.add(this, a.name, a.numbers) else io.github.durkimat.phoneguard.ContactStore.update(this, a.id, a.name, a.numbers); ui.post { invalidate(D.CONTACTS or D.INFO); refresh() } }.start()
+            is Action.ContactDelete -> Thread { io.github.durkimat.phoneguard.ContactStore.delete(this, a.id); ui.post { invalidate(D.CONTACTS or D.INFO); refresh() } }.start()
             is Action.CalDelete -> Thread { try { calendar.delete(a.id) } catch (_: Exception) { }; calReload() }.start()
             Action.ForgetWords -> { io.github.durkimat.phoneguard.whatsapp.LearnedStore.forget(this); model.notify("Forgotten"); refresh() }
             Action.CallKey -> { model.startDial(""); refresh() } // the green key anywhere in our screens: our dial pad, never the stock dialler
