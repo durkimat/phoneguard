@@ -1,11 +1,11 @@
 ### More basics (owner, 2026-12-13): BUILT for 0.14.0, not released
 A text that does not go is marked and can be sent again; forward; drafts; speed dial (contact page) and voicemail on a held number key; own number in About phone; a photo can be sent with a text; a reply in a group goes to everyone (picture and group messages are MMS built by core/MmsPdu.kt).
 Not tried on a real network: sending a picture message or group message (the emulator has no SIM), and voicemail. Likely needs mobile data on.
-Open: adaptive brightness does nothing on the J36 (owner, 2026-12-13). The vendor overlay enables it and nothing in the image overrides that, so it needs a read from the phone (dumpsys display, sensorservice, cmd overlay list).
+Resolved: adaptive brightness works on the J36 (read over wireless debugging, 2026-12-13, app 0.14.0). The light sensor read about 700-900 lux by a lamp and 0 covered, and brightness followed. Likely cause of the first report (not confirmed): the sensor only sends a reading when the level changes, so turning adaptive on in a steadily dark room leaves the screen as it was until the light changes.
 
 ### Basic gaps (owner, 2026-12-13): BUILT for 0.13.0 + companion 0.26.0, not released, not tried on the J36
 Contacts add/edit/delete, save a number from calls and texts, jump by letter (# and *); parent contacts from the companion (fixed, emergency, vCard import); emergency list on the lock screen; picture and group messages shown (a reply in a group is a text to whoever wrote last); delete a text, a chat, call log entries and photos; brightness in Settings > Look (adaptive on/off, or five levels).
-To check on the J36: adaptive brightness follows the light (the stock firmware declares an STK3321 light sensor; not seen working under our image); picture messages actually download (likely needs mobile data on); calling from the emergency list; the permission for call log deletion arrives with the app update.
+To check on the J36: picture messages actually download (likely needs mobile data on); calling from the emergency list; the permission for call log deletion arrives with the app update.
 Until the next image (WRITE_SMS app-op in pg-provision.sh), a deleted text is only hidden in Phone Guard; it stays in the phone's own store.
 Left as they are: one call at a time (deliberate); no hold-1 for voicemail.
 
