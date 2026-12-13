@@ -518,6 +518,7 @@ export class Family extends DurableObject {
           const next = sub === "follow" ? FW.ask(had, body.minutes, now, "f" + randomCode(10).toLowerCase()) : sub === "follow/extend" ? FW.extend(had, body.minutes, now) : FW.stop(had, now);
           this.setFollow(did, next); return done({ follow: FW.forParent(next, now) });
         }
+        if (sub === "contacts") { H.setContacts(h.ch, body.contacts); return done(); }
         if (sub === "unlock") { H.setUnlock(h.ch, body); return done(); }
         if (sub === "unlock/code") { const r = await UL.make(h.ch, String(body.mode), Number(body.minutes), now); return json({ ok: true, ...r }); }
         if (sub === "wake") { H.setWake(h.ch, body); return done(); }

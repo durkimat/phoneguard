@@ -13,6 +13,7 @@ import { makePkce, authorizeUrl, redirectUri } from "/spotify.js";
 import { seal } from "/seal.js";
 import { PROVIDERS, UNSUPPORTED, providerFor } from "/providers.js";
 import { followControls, textAwake, offerWake } from "/follow-controls.js";
+import { parseVcards, addedOnPhone, numberKey } from "/contacts-model.js";
 import { appRows, appGroups, storePackages, toggleList, overnightSettings, overnightHandles, overnightWith, pendingOf } from "/apps-model.js";
 import { rulesLine, appsLine, servicesLine, softwareLine, phoneLine, todoArea, phoneStatus } from "/phone-model.js";
 import { CYCLES, JOBS, syncSettings, syncMinutes, withSync, jobTime } from "/sync-model.js";
@@ -564,9 +565,37 @@ export async function phoneScreen(ctx, did, area = "") {
     un.on ? [field("Mode", codeMode), field("For", codeLen),
       h("div", { class: "row" }, h("button", { class: "pri", on: { click: async () => { try { const r = await act("/unlock/code", { mode: codeMode.value, minutes: Number(codeLen.value) }, stUn, "Made."); codeOut.replaceChildren(h("p", {}, h("strong", { style: "font-size:2rem;letter-spacing:.2em" }, "*#" + r.code), h("small", { class: "mut" }, " until " + new Date(r.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " (ten minutes at most; once)"))); } catch { /* shown */ } } } }, "Make a code")), codeOut] : null,
     un.used?.length ? h("p", { class: "mut" }, "Used on the phone: " + un.used.slice(-3).map((u) => `${ago(u[0])} (${u[1]}, ${u[2]} min)`).join("; ") + (un.fails ? `. ${un.fails} wrong tries.` : "")) : un.fails ? h("p", { class: "mut" }, `${un.fails} wrong tries on the phone.`) : null, stUn.el);
+  // the contacts the parent keeps for this phone: edited here, saved all at once
+  const stCt = status(), ctRows = h("div", {}), ctDraft = (v.contacts ?? []).map((c) => ({ ...c, numbers: [...c.numbers] }));
+  const ctRow = (c) => {
+    const nm = h("input", { value: c.name ?? "", placeholder: "Name", autocomplete: "off", "aria-label": "Name", on: { input: (e) => (c.name = e.target.value) } });
+    const n1 = h("input", { type: "tel", value: c.numbers[0] ?? "", placeholder: "Number", autocomplete: "off", "aria-label": "Number", on: { input: (e) => (c.numbers[0] = e.target.value) } });
+    return h("div", { class: "card" }, h("div", { class: "row" }, nm, n1),
+      h("label", { class: "chk" }, check(c.fixed !== false, (x) => (c.fixed = x)), h("span", {}, "The child cannot change or delete it")),
+      h("label", { class: "chk" }, check(!!c.emergency, (x) => (c.emergency = x)), h("span", {}, "Emergency contact (can be rung from the lock screen)")),
+      h("button", { on: { click: () => { ctDraft.splice(ctDraft.indexOf(c), 1); ctDraw(); } } }, "Remove"));
+  };
+  const ctDraw = () => ctRows.replaceChildren(...(ctDraft.length ? ctDraft.map(ctRow) : [h("p", { class: "mut" }, "None yet.")]));
+  ctDraw();
+  const ctFile = h("input", { type: "file", accept: ".vcf,text/vcard", "aria-label": "Import a contacts file", on: { change: async (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    const found = parseVcards(await file.text()), have = new Set(ctDraft.flatMap((c) => c.numbers.map(numberKey)));
+    const fresh = found.filter((c) => !c.numbers.some((n) => have.has(numberKey(n))));
+    ctDraft.push(...fresh.map((c) => ({ ...c, fixed: false, emergency: false }))); ctDraw(); stCt("ok", `${fresh.length} added from the file. Remove any you do not want, then Save.`); e.target.value = "";
+  } } });
+  const onPhone = addedOnPhone(v.contacts, v.phone_contacts);
+  const contactsSec = sec("Contacts", h("p", { class: "mut" }, "Contacts you keep here appear on the phone at its next check-in. The child can also add their own on the phone."),
+    ctRows,
+    h("div", { class: "row" }, h("button", { on: { click: () => { ctDraft.push({ name: "", numbers: [""], fixed: true, emergency: false }); ctDraw(); } } }, "Add a contact"),
+      h("button", { class: "pri", on: { click: () => act("/contacts", { contacts: ctDraft }, stCt, "Saved. The phone gets them at its next check-in.").then(redraw, () => {}) } }, "Save")),
+    field("Import from a contacts file (.vcf)", ctFile, "Export it from your phone or your mail account. Imported ones can be changed on the phone unless you tick otherwise."),
+    stCt.el,
+    v.phone_contacts == null ? h("p", { class: "mut" }, "The phone's own contacts show here once it has the newest app and has checked in.")
+      : h("div", {}, h("h3", {}, "Added on the phone"), onPhone.length ? h("ul", {}, ...onPhone.map(([name, n]) => h("li", {}, `${name}: ${n}`))) : h("p", { class: "mut" }, "None.")));
   const servicePages = {
     whatsapp: { title: "WhatsApp", on: !!st0.wa?.linked, state: st0.wa?.linked ? "Linked to WhatsApp" : "Not linked yet", body: () => [whatsapp] },
     unlock: { title: "Unlock code", on: !!v.unlock?.on, state: v.unlock?.on ? "On" : "Off", body: () => [unlockSec] },
+    contacts: { title: "Contacts", on: (v.contacts?.length ?? 0) > 0, state: v.contacts?.length ? `${v.contacts.length} from you` : "None from you yet", body: () => [contactsSec] },
     wake: { title: "Wake by text", on: !!v.wake?.on, state: v.wake?.on ? `On for +${v.wake.number}` : "Off", body: () => [wakeSec] },
     email: { title: "Email", on: !!v.email, state: v.email ? `Account ${v.email.address}` : "No email account yet", body: () => [emailSec] },
     calendars: { title: "Calendars", on: calendars > 0, state: calendars ? `${calendars} shown on the phone` : "None yet", body: () => [calSec] },

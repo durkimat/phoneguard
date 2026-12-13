@@ -3,6 +3,7 @@
 import { normalizeNumber } from "./cosmic.js";
 import { newKey as newWakeKey } from "./wake.js";
 import * as UL from "./unlock.js";
+import { MAX_CONTACTS, cleanNumber as cleanContactNumber } from "../page/contacts-model.js";
 import { messageFor as messageForWake } from "./wake.js";
 import { CYCLES, JOBS, SYNC_KEYS } from "../page/sync-model.js";
 import * as S from "./schedule.js";
@@ -382,6 +383,22 @@ export async function wakeCodeForParent(ch, nowMs) {
   return { number: w.number, text: await messageForWake(w.key, ctr) };
 }
 
+// ---- contacts the parent keeps ---------------------------------------------------------------------------------------
+
+export function setContacts(ch, list, newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 8)) {
+  if (!Array.isArray(list) || list.length > MAX_CONTACTS) fail(`at most ${MAX_CONTACTS} contacts`);
+  const old = new Set((ch.contacts ?? []).map((c) => c.id)), used = new Set();
+  const out = list.map((c) => {
+    const name = String(c?.name ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 40);
+    const numbers = [...new Set((Array.isArray(c?.numbers) ? c.numbers : []).map(cleanContactNumber).filter(Boolean))].slice(0, 3);
+    if (!name) fail("every contact needs a name");
+    if (!numbers.length || numbers.some((n) => n.length < 3 || n.length > 20)) fail(`${name} needs a phone number`);
+    let id = String(c.id ?? ""); if (!old.has(id) || used.has(id)) id = newId(); used.add(id);
+    return { id, name, numbers, fixed: c.fixed !== false, emergency: Boolean(c.emergency) };
+  });
+  if (out.length) ch.contacts = out; else delete ch.contacts;
+}
+
 // ---- boost ------------------------------------------------------------------------------------------------------
 
 export function activeBoost(rt, nowMs) { const b = rt.boost; if (b && b.until > nowMs) return b; rt.boost = null; return null; }
@@ -484,6 +501,7 @@ export function view(ch, rt, options, latest, nowMs) {
     lock: { sent: ch.lock ?? null, phone: rt.state?.lock ?? null },
     store: { name: STORE_APPS["com.aurora.store"].name, version: STORE_APPS["com.aurora.store"].version, installed: rt.apps.some((a) => a.pkg === "com.aurora.store"), waiting: (ch.commands ?? []).some((c) => c.kind === "install" && c.pkg === "com.aurora.store"), auto: options?.app_store_auto !== false },
     spotify: spotifyView(ch, rt, options),
+    contacts: ch.contacts ?? [], phone_contacts: Array.isArray(rt.state?.contacts) ? rt.state.contacts.slice(0, 300) : null,
     unlock: { on: Boolean(ch.unlock?.on), modes: ch.unlock?.modes ?? [], used: rt.state?.unlock?.used ?? [], fails: rt.state?.unlock?.fails ?? 0, phone_can: rt.state?.unlock?.can === true },
     wake: { on: Boolean(ch.wake?.on), number: ch.wake?.number ?? "", from: ch.wake?.from ?? "", last: ch.wake?.last ?? null, phone_can: rt.state?.wake === true },
     email: ch.email ?? null, email_password_set: Boolean(ch.secrets?.["email.password"]), calendars: (ch.calendars ?? []).map((c) => ({ ...c, url_set: Boolean(ch.secrets?.["calendar." + c.id]) })),
