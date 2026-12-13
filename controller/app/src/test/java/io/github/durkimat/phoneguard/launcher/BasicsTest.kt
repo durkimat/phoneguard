@@ -56,4 +56,20 @@ class BasicsTest {
         val m = phone(); m.onKey(Key.DIGIT, 1); assertEquals(Action.Voicemail, m.heldDigit(1)); assertEquals(Screen.HOME, m.screen)
         m.onKey(Key.DIGIT, 5); assertEquals(Action.Redraw, m.heldDigit(5)); assertEquals("5", m.dialNumber)
     }
+
+    @Test fun aPhotoGoesWithATextAndAGroupReplyGoesToEveryone() {
+        val m = thread(Msg("hello", 1, false)); m.photosAllowed = true
+        m.onKey(Key.OK); m.onKey(Key.DOWN); assertEquals(WriteButton.PHOTO, m.writeButtons.last())
+        while (m.writeButton != WriteButton.PHOTO) m.onKey(Key.RIGHT)
+        assertEquals(Action.PickPhoto, m.onKey(Key.OK)); m.photoChosen("content://p/1")
+        val a = m.onKey(Key.OK) as Action.SendMms
+        assertEquals(listOf("0222") to "content://p/1", a.to to a.photo)
+
+        val g = phone(); g.convos = listOf(Convo("0222", "Dad, Mum", listOf(Msg("tea", 1, false)), 0, "group:0111,0222", members = listOf("0111", "0222")))
+        g.openInbox(); g.onKey(Key.OK); assertEquals("Reply to all", g.rows[0])
+        g.onKey(Key.UP); g.onKey(Key.OK); assertEquals(Screen.WRITE, g.screen)
+        g.onKey(Key.DIGIT, 4, 0)
+        val r = g.onKey(Key.OK) as Action.SendMms
+        assertEquals(listOf("0111", "0222") to "group:0111,0222", r.to to r.group)
+    }
 }

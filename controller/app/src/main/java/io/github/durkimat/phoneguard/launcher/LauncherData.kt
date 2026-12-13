@@ -358,16 +358,20 @@ object LauncherData {
     private fun prefs(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
     /** Texts we sent ourselves, each with whether it went. We are not the default messaging app, so Android may not list them for us. */
-    private class Sent(val to: String, val body: String, val at: Long, val failed: Boolean)
+    private class Sent(val to: String, val body: String, val at: Long, val failed: Boolean, val group: String = "", val members: List<String> = emptyList(), val photo: String = "")
 
     private fun localSent(c: Context): List<Sent> = try {
         val arr = org.json.JSONArray(prefs(c).getString("sent", "[]"))
-        (0 until arr.length()).map { val o = arr.getJSONObject(it); Sent(o.getString("a"), o.getString("b"), o.getLong("d"), o.optBoolean("f")) }
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            val m = o.optJSONArray("m")
+            Sent(o.getString("a"), o.getString("b"), o.getLong("d"), o.optBoolean("f"), o.optString("g"), if (m == null) emptyList() else (0 until m.length()).map { i -> m.getString(i) }, o.optString("p"))
+        }
     } catch (_: Exception) { emptyList() }
 
     private fun saveSent(c: Context, list: List<Sent>) {
         val arr = org.json.JSONArray()
-        list.takeLast(200).forEach { arr.put(org.json.JSONObject().put("a", it.to).put("b", it.body).put("d", it.at).put("f", it.failed)) }
+        list.takeLast(200).forEach { arr.put(org.json.JSONObject().put("a", it.to).put("b", it.body).put("d", it.at).put("f", it.failed).put("g", it.group).put("m", org.json.JSONArray(it.members)).put("p", it.photo)) }
         prefs(c).edit().putString("sent", arr.toString()).apply()
     }
 
@@ -401,11 +405,12 @@ object LauncherData {
             }
         } catch (_: Exception) { }
         val sent = localSent(c)
-        fun same(r: Raw, s: Sent) = r.msg.mine && key(r.address) == key(s.to) && r.msg.body == s.body && Math.abs(r.msg.date - s.at) < 120_000
+        fun same(r: Raw, s: Sent) = r.msg.mine && r.group == s.group && (s.group.isNotEmpty() || key(r.address) == key(s.to)) && r.msg.body == s.body && Math.abs(r.msg.date - s.at) < 120_000
         // one that did not go is told by us, whatever the phone's own store says about it
         for (f in sent.filter { it.failed }) raws.removeAll { same(it, f) }
         val have = raws.filter { it.msg.mine }
-        for (x in sent) if (x.failed || have.none { same(it, x) }) raws.add(Raw(x.to, Msg(x.body, x.at, true, failed = x.failed), false))
+        for (x in sent) if (x.failed || have.none { same(it, x) }) raws.add(Raw(x.to, Msg(x.body, x.at, true, mid = if (x.photo.isEmpty()) "" else "sent${x.at}",
+            kind = if (x.photo.isEmpty()) "text" else "image", mediaPath = x.photo, failed = x.failed), false, x.group, x.members))
         val names = HashMap<String, String>()
         for (ct in contacts) for (n in ct.numbers) names.putIfAbsent(key(n), ct.name)
         fun named(number: String) = names[key(number)] ?: number
@@ -423,7 +428,7 @@ object LauncherData {
             val to = sorted.lastOrNull { !it.msg.mine }?.address ?: sorted.last().address
             val group = sorted.last().group
             val name = if (group.isEmpty()) names[k] ?: to else sorted.last().others.joinToString(", ") { named(it) }
-            Convo(to, name, sorted.map { it.msg }, list.count { it.unread }, group, replyName = if (group.isEmpty()) "" else named(to))
+            Convo(to, name, sorted.map { it.msg }, list.count { it.unread }, group, members = if (group.isEmpty()) emptyList() else sorted.last().others)
         }.sortedByDescending { it.msgs.last().date }
     }
 
@@ -471,11 +476,7 @@ object LauncherData {
             val parts = sms.divideMessage(body)
             val at = Clock.now()
             saveSent(c, localSent(c) + Sent(to, body, at, false))
-            val results = ArrayList(parts.indices.map { i ->
-                val intent = android.content.Intent(c, SmsSentReceiver::class.java).setData(android.net.Uri.parse("pg-sms:$at/$i"))
-                    .putExtra("at", at).putExtra("last", i == parts.size - 1)
-                android.app.PendingIntent.getBroadcast(c, 0, intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-            })
+            val results = ArrayList(parts.indices.map { i -> sentIntent(c, at, i, i == parts.size - 1) })
             try { sms.sendMultipartTextMessage(to, null, parts, results, null) } catch (e: Exception) { saveSent(c, localSent(c).filter { it.at != at }); throw e }
             SENDING
         } catch (e: Exception) {
@@ -484,13 +485,34 @@ object LauncherData {
         }
     }
 
+    private fun sentIntent(c: Context, at: Long, part: Int, last: Boolean): android.app.PendingIntent {
+        val intent = android.content.Intent(c, SmsSentReceiver::class.java).setData(android.net.Uri.parse("pg-sms:$at/$part")).putExtra("at", at).putExtra("last", last)
+        return android.app.PendingIntent.getBroadcast(c, 0, intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    /** A picture message, or words to several people. [photo] is empty for none. Slow (the picture is made smaller): not on the main thread. */
+    fun sendMms(c: Context, to: List<String>, group: String, words: String, photo: String): String = try {
+        if (c.getSystemService(TelephonyManager::class.java).simState != TelephonyManager.SIM_STATE_READY) "No SIM: not sent" else {
+            val at = Clock.now()
+            val picture = if (photo.isEmpty()) null else MmsSend.picture(c, photo, at)
+            // written as it will read back from the phone's store, so it is not shown twice
+            val body = if (picture == null) words else if (words.isEmpty()) "[photo]" else "[photo] $words"
+            saveSent(c, localSent(c) + Sent(to.first(), body, at, false, group, if (group.isEmpty()) emptyList() else to, picture?.path.orEmpty()))
+            try { MmsSend.send(c, to, words, picture, at, sentIntent(c, at, 0, true)) } catch (e: Exception) { saveSent(c, localSent(c).filter { it.at != at }); throw e }
+            SENDING
+        }
+    } catch (e: Exception) {
+        io.github.durkimat.phoneguard.Log.log(c, "mms: send failed ${e.javaClass.simpleName}")
+        "Not sent"
+    }
+
     /** What the network said about one part of the text sent at [at]. */
     fun sentResult(c: Context, at: Long, ok: Boolean, last: Boolean) {
         val list = localSent(c)
         val it = list.firstOrNull { it.at == at } ?: return
         if (!ok) {
             if (it.failed) return   // told once, however many parts there were
-            saveSent(c, list.map { s -> if (s.at == at) Sent(s.to, s.body, s.at, true) else s })
+            saveSent(c, list.map { s -> if (s.at == at) Sent(s.to, s.body, s.at, true, s.group, s.members, s.photo) else s })
             io.github.durkimat.phoneguard.Log.log(c, "sms: not sent")
             onSendResult?.invoke(false)
         } else if (last && !it.failed) onSendResult?.invoke(true)

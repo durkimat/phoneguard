@@ -29,6 +29,10 @@ import java.util.concurrent.Executors
 class GalleryActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_PICK = "pick_wallpaper"
+        private const val EXTRA_SEND = "pick_to_send"
+        /** The photo chosen to go with a text, for the launcher to take when it comes back. */
+        var picked: String? = null
+        fun pickPhoto(c: android.content.Context): android.content.Intent = android.content.Intent(c, GalleryActivity::class.java).putExtra(EXTRA_PICK, true).putExtra(EXTRA_SEND, true)
         private const val EXTRA_PATH = "path"; private const val EXTRA_KIND = "kind"; private const val EXTRA_WHO = "who"
         private const val DELETE = 7
         private const val EXTRA_CAPTION = "caption"; private const val EXTRA_SECONDS = "seconds"; private const val EXTRA_ANIMATED = "animated"
@@ -228,7 +232,10 @@ class GalleryActivity : AppCompatActivity() {
             GAction.None -> {}
             GAction.Redraw, GAction.ShowItem -> refresh()
             is GAction.Play -> play(a.item)
-            is GAction.Pick -> { startActivity(io.github.durkimat.phoneguard.calm.WallCropActivity.intent(this, a.item.uri)); finish() }
+            is GAction.Pick -> {
+                if (intent.getBooleanExtra(EXTRA_SEND, false)) picked = a.item.uri else startActivity(io.github.durkimat.phoneguard.calm.WallCropActivity.intent(this, a.item.uri))
+                finish()
+            }
             GAction.Exit -> finish()
             GAction.Home -> goHome()
             is GAction.Delete -> delete(a.item)

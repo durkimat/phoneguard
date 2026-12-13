@@ -51,11 +51,11 @@ typealias Msg = io.github.durkimat.wacore.WaMsg
 /** How many steps of screen brightness Settings offers. */
 const val BRIGHTNESS_STEPS = 5
 
-data class Convo(val address: String, val name: String, val msgs: List<Msg>, val unread: Int, val group: String = "", val replyName: String = "") {
+data class Convo(val address: String, val name: String, val msgs: List<Msg>, val unread: Int, val group: String = "", val replyName: String = "", val members: List<String> = emptyList()) {
     /** What tells this conversation from the others: a group shares its members' numbers with their own conversations. */
     val id: String get() = group.ifEmpty { address }
-    /** Who a reply goes to, by name. A reply in a group is a text to one person. */
-    val writeTo: String get() = replyName.ifEmpty { name }
+    /** Who a reply goes to, by name: in a group, everyone. */
+    val writeTo: String get() = name
 }
 
 /** A colour scheme: LCD background and ink. Plain ints so the model stays free of Android classes. */
@@ -171,7 +171,7 @@ data class AboutInfo(val version: String, val canCheck: Boolean, val lastCheck: 
         "Last check-in: " + (if (checking) "checking now..." else lastCheck.ifEmpty { "not yet" }) + (if (update.isEmpty()) "" else "\n\n$update")
 }
 /** A button under the write screen's text box; [label] is what the left soft key says while it has the focus. */
-enum class WriteButton(val label: String) { MIC("Speak"), EMOJI("Emoji"), STICKER("Stickers") }
+enum class WriteButton(val label: String) { MIC("Speak"), EMOJI("Emoji"), STICKER("Stickers"), PHOTO("Photo") }
 /** How many text lines of a message page its picture takes. */
 const val PICTURE_LINES = 8
 const val CAMERA_PKG = "pg:camera"
@@ -217,8 +217,12 @@ sealed class Action {
     object CallKey : Action()
     /** Ring the voicemail box (key 1 held on the home screen). */
     object Voicemail : Action()
+    /** Choose a photo to send with the text being written. */
+    object PickPhoto : Action()
+    /** A picture message, or one to several people ([group] is that conversation, empty for one person). */
+    data class SendMms(val to: List<String>, val group: String, val body: String, val photo: String) : Action()
     /** Send again a text that did not go. */
-    data class Resend(val to: String, val msg: Msg) : Action()
+    data class Resend(val to: String, val msg: Msg, val members: List<String>, val group: String, val photo: String) : Action()
     /** The user chose a theme: the activity saves it and redraws. */
     data class SaveTheme(val id: String) : Action()
     data class SaveFont(val id: String) : Action()
@@ -931,7 +935,7 @@ class LauncherModel(
         Screen.INBOX -> convos.map { (if (it.msgs.lastOrNull()?.failed == true) "! " else if (it.unread > 0) "* " else "") + it.name }
         Screen.WHATSAPP -> waLead() + (if (!waLinked) listOf("Link account") else waConvos.map { (if (it.unread > 0) "* " else "") + it.name }) + "WhatsApp options"
         // the messages of the open chat, newest first, behind a "Reply" entry; each is a one-line preview
-        Screen.CHAT -> listOf(if (convo?.replyName.isNullOrEmpty()) "Reply" else "Reply to ${convo?.replyName}") + (if (chatHead > 1) listOf("Save number") else emptyList()) + (convo?.msgs ?: emptyList()).asReversed().map {
+        Screen.CHAT -> listOf(if (convo?.group.isNullOrEmpty()) "Reply" else "Reply to all") + (if (chatHead > 1) listOf("Save number") else emptyList()) + (convo?.msgs ?: emptyList()).asReversed().map {
             val who = if (!it.mine && it.sender.isNotBlank()) NameStyle.short(it.sender, waNameStyle) + ": " else ""
             (if (it.failed) "! Not sent: " else if (it.mine) "> " else "< ") + who + (if (it.deleted) "(deleted)" else it.body.lineSequence().firstOrNull().orEmpty())
         } + (if (chatTail > 0) listOf("Delete chat") else emptyList())
@@ -965,8 +969,10 @@ class LauncherModel(
         drafts = if (text.isEmpty()) drafts - key else drafts + (key to text)
         onDraft(key, text)
     }
+    /** A text the phone would not even take is put back as a draft, so the words are not lost. */
+    fun putBack(to: String, words: String) = setDraft(to, words)
     private fun keepDraft(done: Action) {
-        if (done is Action.Send || done is Action.SendWa) { setDraft(draftKey(), ""); setDraft("new", ""); return }
+        if (done is Action.Send || done is Action.SendWa || done is Action.SendMms) { setDraft(draftKey(), ""); setDraft("new", ""); return }
         if (screen != Screen.WRITE || !writingMessage || writeField != 1) return
         setDraft(draftKey(), writeText)
         if (writeTo.isNotEmpty()) setDraft("new", "")
@@ -1382,7 +1388,7 @@ class LauncherModel(
         val rows = c.msgs.size + head + chatTail
         return move(key, rows) ?: when (key) {
             Key.OK, Key.SOFT_LEFT ->
-                if (selected == 0) startWrite(c.address, Screen.CHAT, label = c.writeTo, wa = threadWa)
+                if (selected == 0) reply(c, Screen.CHAT)
                 else if (chatTail > 0 && selected == rows - 1) ask("Delete chat?", "All messages with ${c.name} go from this phone.", "No, keep it", "Yes, delete it") {
                     convos = convos.filter { it.id != c.id }; leaveTo(Screen.INBOX, 0); notice = "Deleted"; Action.DeleteMessages(c.id, c.msgs, true)
                 }
@@ -1416,12 +1422,12 @@ class LauncherModel(
                 selected > 0 -> { selected--; scroll = 0; Action.Redraw }
                 else -> Action.None
             }
-            Key.OK -> msg?.let { openPicture(c, it) } ?: startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
-            Key.SOFT_LEFT -> if (threadWa || msg == null) startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = threadWa)
+            Key.OK -> msg?.let { openPicture(c, it) } ?: reply(c, Screen.THREAD)
+            Key.SOFT_LEFT -> if (threadWa || msg == null) reply(c, Screen.THREAD)
                 else openOptions { listOf<Pair<String, () -> Action>>(
                     *(if (msg.failed) arrayOf<Pair<String, () -> Action>>("Send again" to { leave(); resend(c, msg) }) else emptyArray()),
-                    "Reply" to { startWrite(c.address, Screen.THREAD, label = c.writeTo, wa = false) },
-                    "Forward" to { forward(msg.body) },
+                    "Reply" to { reply(c, Screen.THREAD) },
+                    "Forward" to { forward(msg) },
                     "Delete" to { ask("Delete message?", msg.body.take(60), "No, keep it", "Yes, delete it") { leave(); deleteMessage(c, msg) } },
                 ) }
             Key.SOFT_RIGHT -> { val row = (c.msgs.size - 1 - selected + chatHead).coerceIn(0, c.msgs.size + chatHead - 1); leave(); if (screen == Screen.CHAT) selected = row; Action.Redraw }
@@ -1435,6 +1441,7 @@ class LauncherModel(
         writeTo = to; writeText = ""; cursor = 0; writeBack = back; writeMode = 0; lastDigit = -1; commit()
         writeWa = wa; writeLabel = label; writeSearch = false; writeRadio = false; writeWifi = null; writeHead = null; writeDone = null; writeExact = false; writeNumeric = false; writePerson = false
         writeField = if (to.isEmpty()) 0 else 1
+        writePhoto = ""; writeGroup = emptyList()
         writeText = drafts[draftKey()].orEmpty(); cursor = writeText.length
         goTo(Screen.WRITE)
         return Action.Redraw
@@ -1449,9 +1456,19 @@ class LauncherModel(
     val writeButtons: List<WriteButton> get() {
         val message = writeHead == null && !writeSearch && writeWifi == null && !writeExact // emoji belong in messages, not in names, searches or passwords
         return (if (voiceShown) listOf(WriteButton.MIC) else emptyList()) + (if (message) listOf(WriteButton.EMOJI) else emptyList()) +
-            (if (message && writeWa && stickersAvailable) listOf(WriteButton.STICKER) else emptyList())
+            (if (message && writeWa && stickersAvailable) listOf(WriteButton.STICKER) else emptyList()) +
+            (if (message && !writeWa && photosAllowed) listOf(WriteButton.PHOTO) else emptyList())
     }
     private var writeButtonIndex = 0
+    /** Whether this mode lets photos be looked at, and so sent. */
+    var photosAllowed = false
+    /** The photo going with the text being written (empty for none), and everyone a group reply goes to. */
+    var writePhoto = ""
+        private set
+    private var writeGroup: List<String> = emptyList()
+    fun photoChosen(source: String) { if (screen == Screen.WRITE && !writeWa) { writePhoto = source; writeField = 1 } }
+    /** Who the text is to, as the write screen names it. */
+    val writeHeading: String get() = writeLabel.ifBlank { writeTo } + (if (writePhoto.isEmpty()) "" else " + photo")
     /** The button with the focus, while the row has it. */
     val writeButton: WriteButton? get() = if (writeField == 2) writeButtons.let { it.getOrNull(writeButtonIndex.coerceIn(0, (it.size - 1).coerceAtLeast(0))) } else null
     /** Whether the app carries the sticker library. */
@@ -1469,6 +1486,8 @@ class LauncherModel(
             // the focus goes back to the text as the picker opens: leaving it without choosing must not strand it on the button, with no Send
             WriteButton.EMOJI -> { writeField = 1; commit(); box = io.github.durkimat.phoneguard.picker.EmojiBox(emojiSource()); Action.Redraw }
             WriteButton.STICKER -> { writeField = 1; Action.PickSticker }
+            // chosen again with one attached, it comes off
+            WriteButton.PHOTO -> { writeField = 1; if (writePhoto.isEmpty()) Action.PickPhoto else { writePhoto = ""; notice = "Photo removed"; Action.Redraw } }
             WriteButton.MIC -> if (key == Key.OK) { notice = "Hold OK and speak"; Action.Redraw } else Action.None
             null -> Action.None
         }
@@ -1513,12 +1532,15 @@ class LauncherModel(
         // * steps through the other words for the keys just pressed, like a Nokia; otherwise it types punctuation
         Key.STAR -> { if (t9 && seq.isNotEmpty()) nextWord() else { commit(); typeKey(10, now) }; Action.Redraw }
         Key.POUND -> { commit(); writeMode = (writeMode + 1) % modes.size; lastDigit = -1; Action.Redraw }
-        Key.UP -> { commit(); writeField = 0; Action.Redraw }
+        Key.UP -> { commit(); if (writeGroup.isEmpty()) writeField = 0; Action.Redraw }
         Key.DOWN -> if (writeButtons.isNotEmpty()) { commit(); writeField = 2; writeButtonIndex = 0; Action.Redraw } else Action.None
         Key.LEFT -> { commit(); cursor = Graphemes.previous(writeText, cursor); lastDigit = -1; Action.Redraw }
         Key.RIGHT -> { commit(); cursor = Graphemes.after(writeText, cursor); lastDigit = -1; Action.Redraw }
-        Key.OK, Key.SOFT_LEFT -> { commit(); writeDone?.let { f -> writeDone = null; writeHead = null; leave(); return f(writeText.trim()) }; if (writeWifi != null) { val n = writeWifi!!; leaveTo(Screen.WIFI, 0); writeWifi = null; Action.WifiJoin(n.ssid, writeText, n.caps, n.id) } else if (writeSearch && writeRadio) { if (writeText.isBlank()) Action.None else { val q = writeText.trim(); writeRadio = false; writeSearch = false; radioRes = emptyList(); radioStatus = "Searching..."; radioResTitle = "Stations"; leave(); goTo(Screen.RADIORES); Action.RadioSearch(q) } } else if (writeSearch) { if (writeText.isBlank()) Action.None else { val q = writeText.trim(); leave(); goTo(Screen.SEARCHRES); spResults = emptyList(); spStatus = "Searching..."; Action.SpSearch(q) } } else if (writeText.isBlank() || writeTo.isBlank()) Action.None else {
-            val a = if (writeWa) Action.SendWa(writeTo, writeText.trim()) else Action.Send(writeTo, writeText.trim())
+        Key.OK, Key.SOFT_LEFT -> { commit(); writeDone?.let { f -> writeDone = null; writeHead = null; leave(); return f(writeText.trim()) }; if (writeWifi != null) { val n = writeWifi!!; leaveTo(Screen.WIFI, 0); writeWifi = null; Action.WifiJoin(n.ssid, writeText, n.caps, n.id) } else if (writeSearch && writeRadio) { if (writeText.isBlank()) Action.None else { val q = writeText.trim(); writeRadio = false; writeSearch = false; radioRes = emptyList(); radioStatus = "Searching..."; radioResTitle = "Stations"; leave(); goTo(Screen.RADIORES); Action.RadioSearch(q) } } else if (writeSearch) { if (writeText.isBlank()) Action.None else { val q = writeText.trim(); leave(); goTo(Screen.SEARCHRES); spResults = emptyList(); spStatus = "Searching..."; Action.SpSearch(q) } } else if ((writeText.isBlank() && writePhoto.isEmpty()) || writeTo.isBlank()) Action.None else {
+            val a = if (writeWa) Action.SendWa(writeTo, writeText.trim())
+                else if (writeGroup.isNotEmpty()) Action.SendMms(writeGroup, writeTo, writeText.trim(), writePhoto)
+                else if (writePhoto.isNotEmpty()) Action.SendMms(listOf(writeTo), "", writeText.trim(), writePhoto)
+                else Action.Send(writeTo, writeText.trim())
             leaveTo(Screen.MESSAGES, 0); notice = "Message sent"
             a
         } }
@@ -1528,7 +1550,7 @@ class LauncherModel(
             writeText.isEmpty() -> leaveWrite()
             else -> Action.None
         }
-        Key.CALL -> if (writeTo.isNotBlank() && writeHead == null) Action.Call(writeTo) else Action.None
+        Key.CALL -> if (writeTo.isNotBlank() && writeHead == null && writeGroup.isEmpty()) Action.Call(writeTo) else Action.None
         Key.END -> { goHome(); Action.Redraw }
         else -> Action.None
     }
@@ -1644,16 +1666,26 @@ class LauncherModel(
     private val chatTail: Int get() = if (!threadWa && convo?.msgs?.isNotEmpty() == true) 1 else 0
 
     /** A new message with the text already in it: choose who it goes to. */
-    private fun forward(body: String): Action {
+    private fun forward(msg: Msg): Action {
         startWrite("", Screen.THREAD)
-        writeText = body; cursor = body.length
+        val photo = msg.kind == "image" && msg.mediaPath.isNotEmpty() && mediaExists(msg.mediaPath)
+        writeText = if (photo) Rich.caption(msg).trim() else msg.body; cursor = writeText.length
+        if (photo) writePhoto = msg.mediaPath
+        return Action.Redraw
+    }
+
+    private fun reply(c: Convo, back: Screen): Action {
+        val group = !threadWa && c.group.isNotEmpty()
+        startWrite(if (group) c.group else c.address, back, label = c.writeTo, wa = threadWa)
+        if (group) writeGroup = c.members
         return Action.Redraw
     }
 
     private fun resend(c: Convo, msg: Msg): Action {
         val left = c.copy(msgs = c.msgs.map { if (it === msg) it.copy(failed = false) else it })
         convos = convos.map { if (it.id == c.id) left else it }; convo = left
-        return Action.Resend(c.address, msg)
+        val picture = msg.kind == "image" && msg.mediaPath.isNotEmpty()
+        return Action.Resend(c.address, msg, if (c.group.isNotEmpty()) c.members else listOf(c.address), c.group, if (picture) msg.mediaPath else "")
     }
 
     private fun deleteMessage(c: Convo, msg: Msg): Action {

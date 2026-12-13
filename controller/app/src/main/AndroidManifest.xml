@@ -261,6 +261,7 @@
             <intent-filter android:priority="999"><action android:name="android.provider.Telephony.SMS_RECEIVED" /></intent-filter>
         </receiver>
         <receiver android:name=".launcher.SmsSentReceiver" android:exported="false" />
+        <provider android:name=".launcher.MmsOutProvider" android:authorities="${applicationId}.mmsout" android:exported="false" android:grantUriPermissions="true" />
         <receiver android:name=".NudgeReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="io.github.durkimat.phoneguard.SYNC" />

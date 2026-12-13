@@ -202,6 +202,7 @@ class LauncherActivity : Activity() {
         showAnnouncementNow()
         model.stickersAvailable = !assets.list("stickers").isNullOrEmpty()
         model.voiceOn = voiceAllowed()
+        model.photosAllowed = LauncherData.cameraAllowed(this)
         loadClock()
         // texts and calls too: a read made just after the phone started can come back short, and nothing else would ask again until a new one arrived
         dirty.getAndUpdate { it or D.INFO or D.APPS or D.CONVOS or D.CALLS } // the mode, packages and connections may have changed while another app was in front
@@ -1257,11 +1258,18 @@ class LauncherActivity : Activity() {
             is Action.Call -> { model.startDial(a.number); refresh() }
             is Action.Send -> {
                 val r = LauncherData.sendSms(this, a.to, a.body)
+                if (r != LauncherData.SENDING) model.putBack(a.to, a.body)
                 if (r == LauncherData.SENDING) io.github.durkimat.phoneguard.whatsapp.LearnedStore.learn(this, a.body, ::knownWord)
                 model.notify(r); invalidate(D.CONVOS or D.INFO); refresh()
             }
             is Action.MailSync -> mailSync(a.force)
-            is Action.Resend -> { LauncherData.deleteMessages(this, a.to, listOf(a.msg), false); model.notify(LauncherData.sendSms(this, a.to, a.msg.body)); invalidate(D.CONVOS or D.INFO); refresh() }
+            is Action.Resend -> {
+                LauncherData.deleteMessages(this, a.group.ifEmpty { a.to }, listOf(a.msg), false)
+                val words = if (a.photo.isEmpty()) a.msg.body else io.github.durkimat.media.Rich.caption(a.msg).trim()
+                if (a.group.isEmpty() && a.photo.isEmpty()) sent(LauncherData.sendSms(this, a.to, words)) else sendMms(a.members, a.group, words, a.photo)
+            }
+            is Action.SendMms -> sendMms(a.to, a.group, a.body, a.photo)
+            Action.PickPhoto -> { io.github.durkimat.phoneguard.gallery.GalleryActivity.picked = null; start(io.github.durkimat.phoneguard.gallery.GalleryActivity.pickPhoto(this)) }
             Action.Voicemail -> try { getSystemService(android.telecom.TelecomManager::class.java).placeCall(Uri.fromParts("voicemail", "", null), null) } catch (e: Exception) { Log.log(this, "voicemail: ${e.javaClass.simpleName}"); model.notify("No voicemail"); refresh() }
             is Action.MailFetch -> Thread { val t = io.github.durkimat.phoneguard.mail.Mail.body(this, a.sent, a.uid); ui.post { model.setMailBody(a.uid, t); mailPush(); refresh() } }.start()
             is Action.MailSend -> Thread {
@@ -1579,8 +1587,19 @@ class LauncherActivity : Activity() {
         start(io.github.durkimat.phoneguard.picker.PickerActivity.intent(this, kind))
     }
 
+    private fun sent(what: String) { model.notify(what); invalidate(D.CONVOS or D.INFO); refresh() }
+
+    private fun sendMms(to: List<String>, group: String, words: String, photo: String) {
+        model.notify(LauncherData.SENDING); refresh()
+        Thread {
+            val r = LauncherData.sendMms(this, to, group, words, photo)
+            ui.post { if (r != LauncherData.SENDING) model.putBack(group.ifEmpty { to.first() }, words); sent(r) }
+        }.start()
+    }
+
     /** What a picker chose goes to the write screen it was opened from (if we are still on it: a mode change goes Home and drops it). */
     private fun takePicked() {
+        io.github.durkimat.phoneguard.gallery.GalleryActivity.picked?.let { io.github.durkimat.phoneguard.gallery.GalleryActivity.picked = null; model.photoChosen(it); refresh() }
         val (kind, item) = io.github.durkimat.phoneguard.picker.PickerResult.take() ?: return
         if (kind != io.github.durkimat.phoneguard.picker.PickKind.STICKER) return
         val chat = model.stickerChosen() ?: return

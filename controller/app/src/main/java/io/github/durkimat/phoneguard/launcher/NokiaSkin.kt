@@ -1211,14 +1211,14 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
             m.emojiBox?.let { writeWithEmoji(c, m, it, u); return }
             // the To field takes the title bar's place, inverted while it has focus
             if (m.writeField == 0) {
-                val field = if (m.writeSearch) "Search_" else if (m.writeWifi != null) "Password_" else "To: " + m.writeLabel.ifBlank { m.writeTo } + "_"
+                val field = if (m.writeSearch) "Search_" else if (m.writeWifi != null) "Password_" else "To: " + m.writeHeading + "_"
                 if (chrome.fieldTitle(field)) { /* the chrome shows it in its title bar */ }
                 else {
                     c.drawRect(0f, 47 * u, width.toFloat(), 99 * u, fill)
                     text(c, field, 16f, 85f, 30f, u, bold = true, color = lcd)
                 }
             } else {
-                text(c, m.writeHead ?: if (m.writeSearch) "Search" else if (m.writeWifi != null) "Password: " + m.writeWifi!!.ssid else "To: " + m.writeLabel.ifBlank { m.writeTo }, 16f, 85f, 30f, u, bold = true)
+                text(c, m.writeHead ?: if (m.writeSearch) "Search" else if (m.writeWifi != null) "Password: " + m.writeWifi!!.ssid else "To: " + m.writeHeading, 16f, 85f, 30f, u, bold = true)
                 stroke.strokeWidth = 2 * u; c.drawLine(0f, 99 * u, width.toFloat(), 99 * u, stroke)
             }
             val body = m.writeText
@@ -1293,6 +1293,10 @@ open class PaintedSkin(private val chrome: Chrome, override val id: String) : La
                     c.drawCircle(cx * u, 550 * u, 11 * u, stroke)
                     c.drawCircle((cx - 4) * u, 547 * u, 1.8f * u, fill); c.drawCircle((cx + 4) * u, 547 * u, 1.8f * u, fill)
                     c.drawArc(android.graphics.RectF((cx - 6) * u, 545 * u, (cx + 6) * u, 557 * u), 20f, 140f, false, stroke)
+                } else if (b == WriteButton.PHOTO) { // a little camera
+                    c.drawRect((cx - 11) * u, 543 * u, (cx + 11) * u, 559 * u, stroke)
+                    c.drawRect((cx - 6) * u, 539 * u, (cx + 2) * u, 543 * u, fill)
+                    c.drawCircle(cx * u, 551 * u, 4.5f * u, stroke)
                 } else {
                     val p = android.graphics.Path().apply {
                         moveTo((cx - 10) * u, 540 * u); lineTo((cx + 10) * u, 540 * u); lineTo((cx + 10) * u, 552 * u); lineTo((cx + 2) * u, 560 * u); lineTo((cx - 10) * u, 560 * u); close()
