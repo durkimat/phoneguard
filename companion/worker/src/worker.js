@@ -1,13 +1,14 @@
 // Front door: routes phone calls (signed, no login) and parent calls (bearer token) to the family's Durable Object.
 import { safeEqual } from "./crypto.js";
 import { COMPANION_VERSION, SCHEMA, PROTOCOL } from "./version.js";
-import { INDEX, APP, TIMETABLE, SPOTIFY, SEAL, CRYPTO, QR, ENROL, GUIDE, UI, PASSKEY, PHONE as PHONE_JS, LOOKOPT, TRACK, TRACKVIEW, LOCTEXT, LOCCARD, FAMILY, FAMILYMODEL, NEEDS, APPSMODEL, PHONEMODEL, SYNCMODEL, CONTACTSMODEL, RULESMODEL, FACE, BADGE, MAPTILES, FOLLOWTEXT, FOLLOWCONTROLS, LEAFLET, LEAFLETCSS, PROVIDERS } from "./page-assets.js";
+import { INDEX, APP, TIMETABLE, SPOTIFY, SEAL, CRYPTO, QR, ENROL, GUIDE, UI, PASSKEY, PHONE as PHONE_JS, LOOKOPT, TRACK, TRACKVIEW, LOCTEXT, LOCCARD, FAMILY, FAMILYMODEL, NEEDS, APPSMODEL, PHONEMODEL, SYNCMODEL, CONTACTSMODEL, RULESMODEL, BACKUPMODEL, FACE, BADGE, MAPTILES, FOLLOWTEXT, FOLLOWCONTROLS, LEAFLET, LEAFLETCSS, PROVIDERS } from "./page-assets.js";
 export { Family } from "./family.js";
 import { handleVoice } from "./voice.js";
 import { handleGeo, handleTile } from "./geo.js";
+import { MAX_BYTES as BACKUP_MAX } from "./hub/backup.js";
 
-const PHONE = [/^\/api\/info$/, /^\/api\/version$/, /^\/api\/pair$/, /^\/api\/pair\/[A-Z0-9]+$/, /^\/api\/sync$/, /^\/api\/check$/, /^\/api\/follow$/];
-const PARENT = [/^\/api\/enrol\/new$/, /^\/api\/pairings(\/[A-Z0-9]+\/confirm)?$/, /^\/api\/devices(\/[a-z0-9]+(\/[a-z0-9-]+(\/[a-z-]+(\/[a-z-]+)?)?)?)?$/, /^\/api\/options$/, /^\/api\/sms$/, /^\/api\/check-updates$/,
+const PHONE = [/^\/api\/info$/, /^\/api\/version$/, /^\/api\/pair$/, /^\/api\/pair\/[A-Z0-9]+$/, /^\/api\/sync$/, /^\/api\/check$/, /^\/api\/follow$/, /^\/api\/phone\/restore$/];
+const PARENT = [/^\/api\/enrol\/new$/, /^\/api\/pairings(\/[A-Z0-9]+\/confirm)?$/, /^\/api\/devices(\/[a-z0-9]+(\/[a-z0-9-]+(\/[a-z-]+(\/[a-z-]+)?)?)?)?$/, /^\/api\/options$/, /^\/api\/sms$/, /^\/api\/check-updates$/, /^\/api\/backup(\/(key|delete))?$/,
   /^\/api\/passkey\/(register(\/options)?|invite|remove)$/, /^\/api\/passkeys$/, /^\/api\/session\/(signout|signout-all)$/, /^\/api\/tokens(\/remove)?$/];
 // Passkey sign-in and the one-time add-a-device link need no login: they are how a browser gets one.
 const OPEN = [/^\/api\/passkey\/login(\/options)?$/, /^\/api\/passkey\/invite\/(options|register)$/];
@@ -26,6 +27,11 @@ export default {
       return Response.json(mine, { headers: { "cache-control": "no-store" } });
     }
     if (url.pathname === "/api/voice/transcribe") return req.method === "POST" ? handleVoice(req, env, env.FAMILY.get(env.FAMILY.idFromName("family"))) : Response.json({ error: "not found" }, { status: 404 });   // binary body, so it skips the text-only forwarding below
+    if (url.pathname === "/api/phone/backup") {   // signed by the phone; the body is binary, so it skips the text-only forwarding below
+      if (req.method !== "POST") return Response.json({ error: "not found" }, { status: 404 });
+      if (Number(req.headers.get("content-length")) > BACKUP_MAX) return Response.json({ error: "too_long" }, { status: 413 });
+      return env.FAMILY.get(env.FAMILY.idFromName("family")).fetch(new Request("https://family/phone/backup", { method: "POST", headers: req.headers, body: await req.arrayBuffer() }));
+    }
     if (url.pathname.startsWith("/api/geo/tile/")) return req.method === "GET" ? handleTile(req, env.FAMILY.get(env.FAMILY.idFromName("family"))) : Response.json({ error: "not found" }, { status: 404 });
     if (url.pathname === "/api/geo/search" || url.pathname === "/api/geo/route") return req.method === "POST" ? handleGeo(req, env.FAMILY.get(env.FAMILY.idFromName("family")), url.pathname.slice(9)) : Response.json({ error: "not found" }, { status: 404 });
     const isPhone = PHONE.some((r) => r.test(url.pathname)) || OPEN.some((r) => r.test(url.pathname)), isParent = PARENT.some((r) => r.test(url.pathname));
@@ -57,7 +63,7 @@ async function haRoute(req, url, env, bearer) {
 
 const SECURITY = { "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://accounts.spotify.com https://api.postcodes.io https://geocoding-api.open-meteo.com; frame-ancestors 'none'", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "cache-control": "no-store" };
 const JS = "text/javascript; charset=utf-8";
-const FILES = { "/": [INDEX, "text/html; charset=utf-8"], "/app.js": [APP, JS], "/spotify/callback": [INDEX, "text/html; charset=utf-8"], "/timetable.js": [TIMETABLE, JS], "/spotify.js": [SPOTIFY, JS], "/seal.js": [SEAL, JS], "/crypto.js": [CRYPTO, JS], "/qr.js": [QR, JS], "/guide": [GUIDE, "text/html; charset=utf-8"], "/enrol.js": [ENROL, JS], "/ui.js": [UI, JS], "/passkey.js": [PASSKEY, JS], "/phone.js": [PHONE_JS, JS], "/look-options.js": [LOOKOPT, JS], "/track.js": [TRACK, JS], "/providers.js": [PROVIDERS, JS], "/track-view.js": [TRACKVIEW, JS], "/location-text.js": [LOCTEXT, JS], "/family.js": [FAMILY, JS], "/family-model.js": [FAMILYMODEL, JS], "/needs-model.js": [NEEDS, JS], "/apps-model.js": [APPSMODEL, JS], "/phone-model.js": [PHONEMODEL, JS], "/rules-model.js": [RULESMODEL, JS], "/sync-model.js": [SYNCMODEL, JS], "/contacts-model.js": [CONTACTSMODEL, JS], "/face.js": [FACE, JS], "/badge.js": [BADGE, JS], "/map-tiles.js": [MAPTILES, JS], "/follow-text.js": [FOLLOWTEXT, JS], "/follow-controls.js": [FOLLOWCONTROLS, JS], "/location-card.js": [LOCCARD, JS], "/map.js": [LEAFLET, JS], "/map.css": [LEAFLETCSS, "text/css; charset=utf-8"] };
+const FILES = { "/": [INDEX, "text/html; charset=utf-8"], "/app.js": [APP, JS], "/spotify/callback": [INDEX, "text/html; charset=utf-8"], "/timetable.js": [TIMETABLE, JS], "/spotify.js": [SPOTIFY, JS], "/seal.js": [SEAL, JS], "/crypto.js": [CRYPTO, JS], "/qr.js": [QR, JS], "/guide": [GUIDE, "text/html; charset=utf-8"], "/enrol.js": [ENROL, JS], "/ui.js": [UI, JS], "/passkey.js": [PASSKEY, JS], "/phone.js": [PHONE_JS, JS], "/look-options.js": [LOOKOPT, JS], "/track.js": [TRACK, JS], "/providers.js": [PROVIDERS, JS], "/track-view.js": [TRACKVIEW, JS], "/location-text.js": [LOCTEXT, JS], "/family.js": [FAMILY, JS], "/family-model.js": [FAMILYMODEL, JS], "/needs-model.js": [NEEDS, JS], "/apps-model.js": [APPSMODEL, JS], "/phone-model.js": [PHONEMODEL, JS], "/rules-model.js": [RULESMODEL, JS], "/sync-model.js": [SYNCMODEL, JS], "/contacts-model.js": [CONTACTSMODEL, JS], "/backup-model.js": [BACKUPMODEL, JS], "/face.js": [FACE, JS], "/badge.js": [BADGE, JS], "/map-tiles.js": [MAPTILES, JS], "/follow-text.js": [FOLLOWTEXT, JS], "/follow-controls.js": [FOLLOWCONTROLS, JS], "/location-card.js": [LOCCARD, JS], "/map.js": [LEAFLET, JS], "/map.css": [LEAFLETCSS, "text/css; charset=utf-8"] };
 function staticPage(path) {
   const f = FILES[path];
   return f ? new Response(f[0], { headers: { "content-type": f[1], ...SECURITY } }) : new Response("Not found", { status: 404, headers: SECURITY });

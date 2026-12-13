@@ -58,7 +58,9 @@ object WorkerLink {
     /** Disconnect: forget the Worker, device id and keys' use; everything else on the phone stays as it is. */
     fun disconnect(c: Context) { removeProvisioned(c); forget(c); EncKey.delete(); Log.log(c, "companion: disconnected") }
 
-    fun forget(c: Context) { sp(c).edit().clear().apply(); cancelPoll(c); io.github.durkimat.phoneguard.Tracker.clear(c) }
+    fun deviceId(c: Context): String = sp(c).getString("did", "").orEmpty()
+
+    fun forget(c: Context) { io.github.durkimat.phoneguard.backup.Backup.forget(c); sp(c).edit().clear().apply(); cancelPoll(c); io.github.durkimat.phoneguard.Tracker.clear(c) }
 
     // ---- pairing -----------------------------------------------------------------------------
 
@@ -119,7 +121,9 @@ object WorkerLink {
         s.edit().putLong("lastTry", System.currentTimeMillis()).apply()
         val ctr = nextCtr(c) // persisted first: a counter is never reused, even if the reply is lost
         val n = Wire.nonce()
-        val p = payloadWithExtras(c, s.getString("cfgh", "").orEmpty()).toString()
+        // after an app update the settings are asked for again: the old app may have acknowledged ones it did not understand
+        val seen = if (s.getString("cfghApp", "") == io.github.durkimat.phoneguard.BuildConfig.VERSION_NAME) s.getString("cfgh", "").orEmpty() else ""
+        val p = payloadWithExtras(c, seen).toString()
         val env = JSONObject().put("v", V).put("did", did).put("ctr", ctr).put("n", n).put("p", p)
             .put("s", Keys.sign(CompanionCrypto.phoneMessage(V, did, ctr, n, p).toByteArray(Charsets.UTF_8)))
         val result = try {
@@ -129,7 +133,7 @@ object WorkerLink {
             if (rp.has("rev")) s.edit().putLong("rev", rp.optLong("rev")).apply() else s.edit().remove("rev").apply() // an older companion has no quick check
             val waResults = io.github.durkimat.phoneguard.whatsapp.WaPending.parseResults(rp.optJSONArray("waResults"))
             // the config first (it already carries the changes the Worker applied), THEN the answers: until then a change stays on top of whatever list arrives
-            applyConfig(c, rp, t).also { s.edit().putString("lastResult", it).apply(); Link.commitReports(c); io.github.durkimat.phoneguard.whatsapp.WaAdmin.onResults(c, waResults) }
+            applyConfig(c, rp, t).also { s.edit().putString("lastResult", it).apply(); Link.commitReports(c); io.github.durkimat.phoneguard.whatsapp.WaAdmin.onResults(c, waResults); backupStep(c) }
         } catch (e: Exception) {
             val f = s.getInt("failures", 0) + 1
             s.edit().putInt("failures", f).putString("lastResult", "FAILED ${e.javaClass.simpleName}: ${e.message}").apply()
@@ -295,6 +299,34 @@ object WorkerLink {
         } finally { h.disconnect() }
     }
 
+    /** Backups run off the check-in's thread; when one is made or restored, a second check-in tells the parent's page. */
+    private fun backupStep(c: Context) = async { if (io.github.durkimat.phoneguard.backup.Backup.step(c.applicationContext)) sync(c.applicationContext, "backup") }
+
+    /** An encrypted backup going up. The signature covers the bytes and the two headers with them. */
+    fun backupPost(c: Context, head: String, info: String, body: ByteArray): Pair<Int, String> {
+        val extra = java.security.MessageDigest.getInstance("SHA-256").digest("$head\n$info".toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        return signedPost(c, "/api/phone/backup", "backup:$extra", body, "application/octet-stream", mapOf("X-Backup-Head" to head, "X-Backup-Info" to info), 60_000)
+    }
+
+    class Fetched(val code: Int, val head: String, val did: String, val bytes: ByteArray)
+
+    /** The backup the parent asked this phone to restore. */
+    fun backupGet(c: Context, id: String): Fetched {
+        val s = sp(c)
+        val did = deviceId(c); val ctr = nextCtr(c); val n = Wire.nonce()
+        val sig = Keys.sign(CompanionCrypto.phoneMessage(V, did, ctr, n, "restore:$id").toByteArray(Charsets.UTF_8))
+        val body = JSONObject().put("v", V).put("did", did).put("ctr", ctr).put("n", n).put("s", sig).put("id", id).toString()
+        val h = URL("https://${host(c)}/api/phone/restore").openConnection() as HttpURLConnection
+        try {
+            h.connectTimeout = 15_000; h.readTimeout = 60_000; h.instanceFollowRedirects = false
+            h.requestMethod = "POST"; h.doOutput = true; h.setRequestProperty("Content-Type", "application/json")
+            h.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = h.responseCode
+            if (code == 409) s.edit().putLong("ctr", ctr + 1000).apply()
+            return Fetched(code, h.getHeaderField("x-backup-head").orEmpty(), h.getHeaderField("x-backup-did").orEmpty(), if (code == 200) h.inputStream.use { it.readBytes() } else ByteArray(0))
+        } finally { h.disconnect() }
+    }
+
     /** Signature, device id and echoed nonce must all check out against the pinned server key; returns the signed payload. */
     private fun verifyReply(c: Context, reply: JSONObject, nonce: String): Pair<JSONObject, Long>? {
         val s = sp(c)
@@ -312,7 +344,7 @@ object WorkerLink {
         val v = rp.optInt("configVersion", 0)
         mailRetry = false
         val what = Link.applyShared(c, rp, serverT, { withOpenedSecrets(c, it) },
-            { sp(c).edit().putString("cfgh", if (mailRetry || io.github.durkimat.phoneguard.ScreenLock.retry) "" else it).putInt("cfgVersion", v).apply() }, // an empty hash makes the server send the config again next time
+            { sp(c).edit().putString("cfgh", if (mailRetry || io.github.durkimat.phoneguard.ScreenLock.retry) "" else it).putInt("cfgVersion", v).putString("cfghApp", io.github.durkimat.phoneguard.BuildConfig.VERSION_NAME).apply() }, // an empty hash makes the server send the config again next time
             { removeProvisioned(c); forget(c); EncKey.delete() })
         io.github.durkimat.phoneguard.Store.config(c)?.let { io.github.durkimat.phoneguard.ContactStore.sync(c, it.contacts) }
         return "$what (v$v)"
@@ -333,6 +365,7 @@ object WorkerLink {
             if (plain != null) { out.put("spotifyRefresh", plain); Log.log(c, "companion: opened sealed spotify.refresh") }
             else Log.log(c, "companion: could not open sealed spotify.refresh")
         }
+        io.github.durkimat.phoneguard.backup.Backup.configure(c, out); out.remove("restore"); out.remove("backup")
         provisionMail(c, out, secrets, did, key)
         provisionCalendars(c, out, secrets, did, key)
         try { io.github.durkimat.phoneguard.ScreenLock.applyFromConfig(c, out.optJSONObject("lock"), secrets, did, key) } catch (e: Exception) { Log.log(c, "screen lock: crashed: ${e.javaClass.simpleName}") }
@@ -428,6 +461,7 @@ object WorkerLink {
         try { st.put("store", io.github.durkimat.phoneguard.StoreApp.state(c)) } catch (_: Exception) { }
         st.put("storeInstall", io.github.durkimat.phoneguard.StoreInstall.SUPPORTED)
         st.put("wake", io.github.durkimat.phoneguard.WakeText.ready(c))
+        try { io.github.durkimat.phoneguard.backup.Backup.report(c)?.let { st.put("backup", it) } } catch (_: Exception) { }
         // the contacts on the phone (names and first numbers), so the parent's page can show what the child added
         try {
             val list = org.json.JSONArray()

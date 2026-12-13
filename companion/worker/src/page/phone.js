@@ -11,6 +11,7 @@ import { checkPattern } from "/timetable.js";
 import { LOOK } from "/look-options.js";
 import { makePkce, authorizeUrl, redirectUri } from "/spotify.js";
 import { seal } from "/seal.js";
+import { makeBackupKey, openBackupKey, holds } from "/backup-model.js";
 import { PROVIDERS, UNSUPPORTED, providerFor } from "/providers.js";
 import { followControls, textAwake, offerWake } from "/follow-controls.js";
 import { parseVcards, addedOnPhone, numberKey } from "/contacts-model.js";
@@ -532,10 +533,56 @@ export async function phoneScreen(ctx, did, area = "") {
     areaRow("Name and picture", `${v.name}, ${v.badge?.pic ? "with a picture" : "shown by initials"}`, "phone/name"),
     areaRow("Appearance", `Theme: ${lookName} · accent: ${v.look?.accent ? "chosen" : "phone's own"}`, "phone/look"),
     areaRow("Screen lock", lk?.set ? "PIN set" : lk ? "No PIN" : "Not reported yet", "phone/lock"),
+    areaRow("Backup", !v.backup ? "Off" : v.backup_phone?.last ? `Last backup ${ago(v.backup_phone.last)}` : "On, nothing backed up yet", "phone/backup"),
     areaRow("Phone settings", `Alarm volume ${v.alarm_volume ?? "chosen by the phone"} · time ${v.time_local ? "can be set on the phone" : "from the network"}`, "phone/settings"),
     areaRow("Manage", "Copy settings from another phone, release or forget", "phone/manage"),
     areaRow("Advanced", v.idle_dry_run ? "Power saver only reports" : "Power saver acts as normal", "phone/advanced"))];
+  // ---- Backup: contacts, texts, calls and the phone's choices, encrypted on the phone. This page restores them; it cannot show them.
+  const backupPage = () => {
+    const box = h("div", {}, h("p", { class: "mut" }, "Loading...")), stB = status();
+    const fill = async () => {
+      const { key, list } = await api("/backup");
+      const newCode = (replace) => {
+        const holder = h("div", {});
+        const make = async () => {
+          const { code, record } = await makeBackupKey();
+          holder.replaceChildren(h("div", { class: "card" },
+            h("p", {}, h("strong", {}, "Your recovery code")), h("p", {}, h("code", { style: "font-size:1.3em;user-select:all" }, code)),
+            h("p", {}, "Write it down and keep it safe. It is shown only now, and without it the backups cannot be restored."),
+            h("div", { class: "row" }, h("button", { class: "pri", on: { click: async () => { await api("/backup/key", "POST", { ...record, replace }); await act("/child", { patch: { backup: true } }, stB, "Backup is on."); redraw(); } } }, "I have written it down"))));
+        };
+        holder.append(h("div", { class: "row" }, h("button", { class: replace ? "" : "pri", on: { click: () => { if (!replace || confirm("Make a new recovery code? All existing backups are deleted.")) make().catch((e) => stB("bad", e.message)); } } }, replace ? "Lost the code? Make a new one" : "Set up backup")));
+        return holder;
+      };
+      if (!key) return box.replaceChildren(h("p", {}, "Once a day, on Wi-Fi, the phone saves its contacts, texts, call log and choices to your companion. They are encrypted on the phone first. You can restore them, but not read them."), newCode(false));
+      const phone = v.backup_phone ?? {}, code = h("input", { type: "text", autocomplete: "off", autocapitalize: "characters", placeholder: "XXXX-XXXX-XXXX-XXXX-XXXX" });
+      const restore = async (b) => {
+        if (!confirm(`Restore the backup from ${new Date(b.t).toLocaleString("en-GB")} to ${v.name}? What is on the phone stays; missing things are added back.`)) return;
+        try {
+          stB("mut", "Checking the code...");
+          const priv = await openBackupKey(key, code.value), { encKey } = await api(`/devices/${did}/enckey`);
+          await act("/restore", { id: b.id, sealed: await seal({ recipientSpki: encKey, did, name: "backup.key", plaintext: priv }) }, stB, "Asked. The phone restores at its next check-in.");
+          redraw();
+        } catch (e) { stB("bad", e.message); }
+      };
+      box.replaceChildren(
+        h("label", { class: "fld chk" }, check(v.backup, (c) => patchChild({ backup: c }, stB, "Saved.")), h("span", {}, "Back up this phone every day", h("small", {}, "On Wi-Fi only."))),
+        v.backup ? h("div", { class: "row" }, h("button", { on: { click: () => act("/backup/now", {}, stB, "Asked. The phone backs up at its next check-in.").catch(() => {}) } }, "Back up now")) : null,
+        phone.error ? h("p", { class: "bad" }, `The phone's last try failed: ${phone.error}`) : null,
+        v.restoring ? h("p", { class: "ok" }, "Restore asked: waiting for the phone. ", h("button", { on: { click: () => act("/restore", { id: null }, stB, "Cancelled.").then(redraw, () => {}) } }, "Cancel")) : null,
+        !v.restoring && v.restored ? h("p", { class: v.restored.ok ? "ok" : "bad" }, v.restored.ok ? `Restored ${ago(v.restored.at)}: added ${holds(v.restored)}.` : `The restore did not work: ${v.restored.error ?? "unknown reason"}`) : null,
+        h("h2", {}, "Backups"),
+        list.length ? h("div", {}, h("label", { class: "fld" }, h("span", {}, "Recovery code", h("small", {}, "Needed to restore.")), code),
+          h("div", { class: "card" }, list.map((b) => h("div", { class: "fld" }, h("span", {}, `${new Date(b.t).toLocaleString("en-GB")} · ${b.name}`, h("small", {}, holds(b.info))),
+            h("div", { class: "row" }, h("button", { on: { click: () => restore(b) } }, "Restore to this phone"), h("button", { on: { click: () => { if (confirm("Delete this backup?")) api("/backup/delete", "POST", { id: b.id }).then(fill, (e) => stB("bad", e.message)); } } }, "Delete"))))))
+          : h("p", { class: "mut" }, "No backups yet."),
+        newCode(true));
+    };
+    fill().catch((e) => box.replaceChildren(h("p", { class: "bad" }, e.message)));
+    return [pageHead("Backup", "phone"), box, stB.el];
+  };
   const phoneContent = () => {
+    if (sub === "backup") return backupPage();
     const parts = { name: [pageHead("Name and picture", "phone"), nameSec, pictureSec], look: [pageHead("Appearance", "phone"), ...look], lock: [pageHead("Screen lock", "phone"), lockSec],
       settings: [pageHead("Phone settings", "phone"), ...phoneSet], manage: [pageHead("Manage this phone", "phone"), ...manageSec], advanced: [pageHead("Advanced", "phone"), ...advanced] };
     return Object.hasOwn(parts, sub) ? parts[sub] : phoneRows();

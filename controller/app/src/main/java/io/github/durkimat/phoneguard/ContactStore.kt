@@ -60,6 +60,12 @@ object ContactStore {
         c.contentResolver.delete(ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId), null, null) > 0
     } catch (e: Exception) { Log.log(c, "contacts delete: ${e.javaClass.simpleName}"); false }
 
+    /** Contact ids that came from the parent. */
+    fun parentIds(c: Context): Set<Long> = try {
+        c.contentResolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts.CONTACT_ID), RawContacts.SOURCE_ID + " LIKE ? AND " + RawContacts.DELETED + "=0", arrayOf("$PREFIX%"), null)
+            ?.use { cur -> buildSet { while (cur.moveToNext()) add(cur.getLong(0)) } }.orEmpty()
+    } catch (_: Exception) { emptySet() }
+
     /** Contact ids that the parent marked fixed, and those marked for emergencies. */
     fun marks(c: Context): Pair<Set<Long>, Set<Long>> {
         val fixed = HashSet<Long>(); val sos = HashSet<Long>()

@@ -196,6 +196,48 @@ await api("POST", "/api/options", { parent: true, body: { history_days: 0 } }); 
 await api("POST", "/api/options", { parent: true, body: { history_days: 7 } });
 assert.equal((await api("GET", `${D}/track`)).status, 401); ok("the history needs the parent key");
 
+console.log("Backup");
+{ const { makeBackupKey, openBackupKey } = await import("../src/page/backup-model.js");
+  const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+  const upload = async (bytes, { info = { contacts: 2, texts: 3, secret: "x" }, tamper = false, c = ++ctr } = {}) => {
+    const n = crypto.randomBytes(12).toString("hex"), head = JSON.stringify({ epk: "QUJD", salt: "QUJD", iv: "QUJD" }), inf = JSON.stringify(info);
+    const s = sign(`1|${conf.did}|${c}|${n}|backup:${sha(`${head}\n${inf}`)}:${sha(bytes)}`);
+    const sent = tamper ? Buffer.from([...bytes].map((x) => x ^ 1)) : bytes;
+    const r = await fetch(BASE + "/api/phone/backup", { method: "POST", headers: { "content-type": "application/octet-stream", "x-backup-head": head, "x-backup-info": inf, "x-pg-v": "1", "x-pg-did": conf.did, "x-pg-ctr": String(c), "x-pg-n": n, "x-pg-s": s }, body: sent });
+    return { status: r.status, body: await r.json().catch(() => ({})) };
+  };
+  const fetchBack = async (id) => {
+    const c = ++ctr, n = crypto.randomBytes(12).toString("hex");
+    const r = await fetch(BASE + "/api/phone/restore", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, did: conf.did, ctr: c, n, s: sign(`1|${conf.did}|${c}|${n}|restore:${id}`), id }) });
+    return { status: r.status, head: r.headers.get("x-backup-head"), did: r.headers.get("x-backup-did"), bytes: Buffer.from(await r.arrayBuffer()) };
+  };
+  const big = crypto.randomBytes(1_300_000);   // three stored pieces
+  assert.equal((await upload(big)).status, 403); ok("nothing is taken before backup is set up");
+  assert.equal((await api("GET", "/api/backup")).status, 401); ok("the backup list needs the parent key");
+  const { code, record } = await makeBackupKey();
+  assert.equal((await api("POST", "/api/backup/key", { parent: true, body: record })).status, 200);
+  assert.equal((await api("POST", "/api/backup/key", { parent: true, body: record })).status, 409); ok("a second code is refused unless asked to replace the first");
+  assert.equal((await post("child", { patch: { backup: true } })).status, 200);
+  const withKey = JSON.parse((await sync({ state: { battery: 50 }, cfgh: "x" })).body.p).config; assert.equal(withKey.backup.key, record.pub); ok("the phone is given the public key only");
+  assert.equal((await upload(big, { tamper: true })).status, 403); ok("changed bytes fail the signature");
+  const up = await upload(big); assert.equal(up.status, 200); ok("a backup is stored");
+  const listed = (await api("GET", "/api/backup", { parent: true })).body;
+  assert.equal(listed.list.length, 1); assert.deepEqual(listed.list[0].info, { contacts: 2, texts: 3 }); assert.equal(listed.list[0].size, big.length); ok("the parent sees when it was made and the counts");
+  assert.ok(await openBackupKey(listed.key, code)); ok("the recovery code unlocks the stored key");
+  assert.equal((await fetchBack(up.body.id)).status, 403); ok("a phone cannot fetch a backup nobody asked it to restore");
+  const sealedKey = await seal({ recipientSpki: encPubB64, did: conf.did, name: "backup.key", plaintext: await openBackupKey(listed.key, code) });
+  assert.equal((await post("restore", { id: "bnothing", sealed: sealedKey })).status, 400);
+  assert.equal((await post("restore", { id: up.body.id, sealed: sealedKey })).status, 200);
+  const asked = JSON.parse((await sync({ state: { battery: 50 }, cfgh: "x" })).body.p).config.restore; assert.equal(asked.id, up.body.id); assert.ok(asked.n); ok("the restore reaches the phone with the key sealed to it");
+  const back = await fetchBack(up.body.id); assert.equal(back.status, 200); assert.ok(back.bytes.equals(big)); assert.equal(back.did, conf.did); assert.equal(JSON.parse(back.head).epk, "QUJD"); ok("the phone gets the same bytes back");
+  await sync({ state: { battery: 50, backup: { last: Date.now(), restore: { n: asked.n, ok: true, contacts: 2 } } }, cfgh: "x" });
+  const after = JSON.parse((await sync({ state: { battery: 50 }, cfgh: "x" })).body.p).config; assert.equal(after.restore, undefined);
+  assert.equal((await api("GET", `${D}/view`, { parent: true })).body.restored.contacts, 2); ok("once done it is not asked again and the page hears what was added");
+  assert.equal((await post("backup/now", {})).status, 200); assert.ok(JSON.parse((await sync({ state: { battery: 50 }, cfgh: "x" })).body.p).config.backup.now > 0); ok("back up now reaches the phone");
+  assert.equal((await api("POST", "/api/backup/delete", { parent: true, body: { id: up.body.id } })).status, 200); assert.equal((await api("GET", "/api/backup", { parent: true })).body.list.length, 0); ok("a backup can be deleted");
+  await post("child", { patch: { backup: false } }); assert.equal((await upload(Buffer.from("abc"))).status, 403); ok("turned off, nothing more is taken");
+}
+
 console.log("Email and calendars");
 { const open2 = (sealed, name) => openSealed({ encPrivatePkcs8: encPrivB64, did: conf.did, name, sealed });
   const gm = { address: "parent@example.com", imap: { host: "imap.gmail.com", port: 993, security: "ssl" }, smtp: { host: "smtp.gmail.com", port: 465, security: "ssl" } };

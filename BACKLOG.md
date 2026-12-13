@@ -1,3 +1,13 @@
+### Backup of the small things (owner, 2026-12-13): BUILT, not released, not tried on the J36
+Contacts, texts, call log, alarms, speed dial, look and choices, learned words, radio favourites and phone-only calendar events, daily on Wi-Fi to the companion, encrypted on the phone to a key only the parent's recovery code unlocks. Parents restore (Phone > Backup), they cannot read. See docs/backup.md.
+Not in it: picture messages, photos, videos, music, ringtone files, WhatsApp. Owner to think about those.
+
+### Next after backup (owner, 2026-12-13): local music playback and managing files
+Neither is built (music design: "Local music playback", 2026-11-19; no file manager, only the photo gallery).
+
+### Parked: communication supervision (owner, 2026-12-13)
+Parents reading or overseeing messages and calls. Not built; the owner is not sure about it. Backups deliberately do not allow reading.
+
 ### More basics (owner, 2026-12-13): BUILT for 0.14.0, not released
 A text that does not go is marked and can be sent again; forward; drafts; speed dial (contact page) and voicemail on a held number key; own number in About phone; a photo can be sent with a text; a reply in a group goes to everyone (picture and group messages are MMS built by core/MmsPdu.kt).
 Not tried on a real network: sending a picture message or group message (the emulator has no SIM), and voicemail. Likely needs mobile data on.

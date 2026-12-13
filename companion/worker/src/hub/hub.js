@@ -25,7 +25,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 const isInt = (x) => Number.isInteger(x);
 const fail = (m) => { throw new Error(m); };
 
-export const UPDATABLE = ["name", "person", "override", "tz", "base", "notify", "modes", "week", "holiday", "protect_extra", "unprotect", "restrictions", "whatsapp", "wa_setup", "auto_update", "pinned", "location", "notes_hide", "keep_running", "idle_dry_run", "radio_stations", "look", "email", "calendars", "alarm_volume", "time_local"];
+export const UPDATABLE = ["backup", "name", "person", "override", "tz", "base", "notify", "modes", "week", "holiday", "protect_extra", "unprotect", "restrictions", "whatsapp", "wa_setup", "auto_update", "pinned", "location", "notes_hide", "keep_running", "idle_dry_run", "radio_stations", "look", "email", "calendars", "alarm_volume", "time_local"];
 
 /** Overnight app updates (default on, Wi-Fi only, 03:00). Stored only once the companion changes something; the phone's defaults are the same. */
 export function cleanAutoUpdate(v) {
@@ -91,6 +91,7 @@ export function updateChild(ch, patch, nowMs, options = null) {
   }
   try {
     if ("alarm_volume" in ch && ch.alarm_volume != null && !(Number.isInteger(ch.alarm_volume) && ch.alarm_volume >= 1 && ch.alarm_volume <= 7)) fail("alarm volume must be a whole number from 1 to 7");
+    if ("backup" in ch && ch.backup != null && typeof ch.backup !== "boolean") fail("backup must be true or false");
     if ("time_local" in ch && ch.time_local != null && typeof ch.time_local !== "boolean") fail("time_local must be true or false");
     validateChild(ch, nowMs, options);
   }
@@ -383,6 +384,14 @@ export async function wakeCodeForParent(ch, nowMs) {
   return { number: w.number, text: await messageForWake(w.key, ctr) };
 }
 
+// ---- restoring a backup ----------------------------------------------------------------------------------------------
+/** Asks the phone to restore one backup. [key] is the backup key, sealed by the parent's browser to this phone ("backup.key"). Null withdraws it. */
+export function setRestore(ch, restore, n) {
+  if (restore == null) { delete ch.restore; return; }
+  if (restore.key?.alg !== "ECDH-P256+HKDF-SHA256+AES-256-GCM" || typeof restore.key.epk !== "string" || typeof restore.key.ct !== "string") fail("not a sealed key");
+  ch.restore = { id: restore.id, key: restore.key, n };
+}
+
 // ---- contacts the parent keeps ---------------------------------------------------------------------------------------
 
 export function setContacts(ch, list, newId = () => crypto.randomUUID().replace(/-/g, "").slice(0, 8)) {
@@ -501,6 +510,7 @@ export function view(ch, rt, options, latest, nowMs) {
     lock: { sent: ch.lock ?? null, phone: rt.state?.lock ?? null },
     store: { name: STORE_APPS["com.aurora.store"].name, version: STORE_APPS["com.aurora.store"].version, installed: rt.apps.some((a) => a.pkg === "com.aurora.store"), waiting: (ch.commands ?? []).some((c) => c.kind === "install" && c.pkg === "com.aurora.store"), auto: options?.app_store_auto !== false },
     spotify: spotifyView(ch, rt, options),
+    backup: Boolean(ch.backup), backup_phone: rt.state?.backup ?? null, restoring: ch.restore ? { id: ch.restore.id } : null, restored: rt.restored ?? null,
     contacts: ch.contacts ?? [], phone_contacts: Array.isArray(rt.state?.contacts) ? rt.state.contacts.slice(0, 300) : null,
     unlock: { on: Boolean(ch.unlock?.on), modes: ch.unlock?.modes ?? [], used: rt.state?.unlock?.used ?? [], fails: rt.state?.unlock?.fails ?? 0, phone_can: rt.state?.unlock?.can === true },
     wake: { on: Boolean(ch.wake?.on), number: ch.wake?.number ?? "", from: ch.wake?.from ?? "", last: ch.wake?.last ?? null, phone_can: rt.state?.wake === true },

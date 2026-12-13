@@ -11,6 +11,7 @@ import * as UL from "./hub/unlock.js";
 import * as CS from "./hub/cosmic.js";
 import * as PW from "./hub/power.js";
 import * as LT from "./hub/location-tries.js";
+import * as BK from "./hub/backup.js";
 import { cleanSystemUpdate, reportedSystem } from "./hub/system-update.js";
 import { softwareView } from "./hub/software.js";
 import { phoneStatus } from "./page/phone-model.js";
@@ -263,10 +264,46 @@ export class Family extends DurableObject {
     return r.ok ? { sent: true, why: "" } : { sent: false, offer: !force, minutes, why: r.detail };
   }
 
+  // ---- backups ---------------------------------------------------------------------------------------------------------------------
+
+  backupKey() { const r = this.sql.exec("SELECT v FROM meta WHERE k='backupkey'").toArray()[0]; return r ? JSON.parse(r.v) : null; }
+  dropBackups(ids) { for (const id of ids) { this.sql.exec("DELETE FROM backups WHERE id=?", id); this.sql.exec("DELETE FROM backup_data WHERE id=?", id); } }
+
+  /** A phone's upload. The signature covers the bytes and the two headers that go with them. */
+  async storeBackup(req) {
+    const q = req.headers, head = q.get("x-backup-head") ?? "", info = q.get("x-backup-info") ?? "";
+    if (head.length > 600 || info.length > 300) return json({ error: "rejected" }, 400);
+    const bytes = new Uint8Array(await req.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > BK.MAX_BYTES) return json({ error: "too_long" }, 413);
+    const hash = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))), extra = hex(await sha256(`${head}\n${info}`));
+    const a = await this.signedBy({ v: Number(q.get("x-pg-v")), did: q.get("x-pg-did") ?? "", ctr: Number(q.get("x-pg-ctr")), n: q.get("x-pg-n") ?? "", s: q.get("x-pg-s") ?? "" }, `backup:${extra}:${hash}`);
+    if (a.res) return a.res;
+    const d = a.d, now = Date.now(), h = this.load(d.did);
+    if (!h?.ch.backup || !this.backupKey()) return json({ error: "backup_off" }, 403);
+    let cleanHead, cleanInfo; try { cleanHead = BK.cleanHead(JSON.parse(head)); cleanInfo = BK.cleanInfo(JSON.parse(info)); } catch { return json({ error: "not a backup" }, 400); }
+    if (!this.bump("backup", d.did, BK.PER_DAY, now)) return json({ error: "used_up" }, 429);
+    const id = "b" + randomCode(12).toLowerCase();
+    this.sql.exec("INSERT INTO backups VALUES (?,?,?,?,?,?,?)", id, d.did, h.ch.name ?? d.model, now, bytes.length, JSON.stringify(cleanHead), JSON.stringify(cleanInfo));
+    for (let i = 0, seq = 0; i < bytes.length; i += BK.CHUNK, seq++) this.sql.exec("INSERT INTO backup_data VALUES (?,?,?)", id, seq, bytes.slice(i, i + BK.CHUNK));
+    this.dropBackups(BK.toDrop(this.sql.exec("SELECT id, t FROM backups WHERE did=?", d.did).toArray(), now));
+    return json({ ok: true, id });
+  }
+
+  /** A phone fetching a backup: only the one its parent has just asked it to restore. */
+  async sendBackup(body) {
+    const a = await this.signedBy(body, `restore:${body.id}`); if (a.res) return a.res;
+    if (this.load(a.d.did)?.ch.restore?.id !== body.id) return json({ error: "not asked for" }, 403);
+    const row = this.sql.exec("SELECT did, head FROM backups WHERE id=?", body.id).toArray()[0];
+    if (!row) return json({ error: "no such backup" }, 404);
+    const parts = this.sql.exec("SELECT data FROM backup_data WHERE id=? ORDER BY seq", body.id).toArray().map((r) => new Uint8Array(r.data));
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
+    return new Response(out, { headers: { "content-type": "application/octet-stream", "x-backup-head": row.head, "x-backup-did": row.did } });
+  }
+
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/ha/")) return this.haApi(req, url);
-    const parentChange = req.method === "POST" && (url.pathname === "/options" || url.pathname.startsWith("/devices/"));
+    const parentChange = req.method === "POST" && (url.pathname === "/options" || url.pathname === "/backup/key" || url.pathname.startsWith("/devices/"));
     const res = await this.handle(req);
     if (parentChange && res.ok) {
       this.bumpRev();   // any of them: simpler than listing which ones reach the phone, and never misses one
@@ -283,7 +320,9 @@ export class Family extends DurableObject {
     const url = new URL(req.url), path = url.pathname, m = req.method;
     if (path === "/version") { const r = this.sql.exec("SELECT v FROM meta WHERE k='schema'").toArray()[0]; return json({ data_schema: r ? Number(r.v) : 0, code_version: COMPANION_VERSION, needs_newer_code: Boolean(this.db.tooNew) }); }   // answers even when the code is too old for the data
     if (this.db.tooNew) return json({ error: `This family's data is newer (schema ${this.db.stored}) than this Worker's code (schema ${SCHEMA}). Update the companion with the setup tool; nothing was changed.` }, 503);
+    if (path === "/phone/backup" && m === "POST") return this.storeBackup(req);   // the body is the backup itself, not JSON
     const body = m === "POST" ? await req.json().catch(() => ({})) : {};
+    if (path === "/phone/restore" && m === "POST") return this.sendBackup(body);
     if (path === "/info") return json({ v: V, serverKey: (await this.keys()).pub });
     const pk = await passkeyRoute({ sql: this.sql, path, method: m, body, origin: req.headers.get("x-pg-origin") ?? "", bearer: req.headers.get("x-pg-bearer") ?? "", now: Date.now() });
     if (pk) return pk;
@@ -389,6 +428,7 @@ export class Family extends DurableObject {
       const h = this.load(did) ?? { ch: S.defaultChild(d.model || "Phone"), rt: H.newRuntime() };
       const backAfter = h.rt.last_seen ? now - h.rt.last_seen : 0;   // read before the report moves "last seen" on
       H.mergeSync(h.ch, h.rt, full ? payload : { state: payload }, now);
+      if (h.ch.restore && h.rt.state?.backup?.restore?.n === h.ch.restore.n) { h.rt.restored = { ...h.rt.state.backup.restore, at: now }; delete h.ch.restore; }   // done (or failed): not asked again
       if (full) this.storeFixes(did, payload.loc, now);
       let following = this.follow(did);
       if (following && full) { following = FW.receive(following, { ...payload, battery: payload.state.battery }, now); this.setFollow(did, following); FW.overlay(h.rt, following); }
@@ -426,6 +466,18 @@ export class Family extends DurableObject {
       if (!(what === "tile" ? this.bump("tile", did, TILE_CAP, now) : this.bump("geo", did, GEO_CAP, now))) return json({ error: "used_up" }, 429);
       return json({ ok: true });
     }
+
+    // parent: backups. The page sees only when each was made and how many of each thing it holds.
+    if (path === "/backup" && m === "GET") return json({ key: this.backupKey(), list: this.sql.exec("SELECT id, did, name, t, size, info FROM backups ORDER BY t DESC").toArray().map((r) => ({ ...r, info: JSON.parse(r.info) })) });
+    if (path === "/backup/key" && m === "POST") {
+      let key; try { key = BK.cleanKey(body); } catch (e) { return json({ error: e.message }, 400); }
+      if (this.backupKey() && body.replace !== true) return json({ error: "There is already a recovery code. Making a new one deletes the backups made with the old one." }, 409);
+      this.sql.exec("DELETE FROM backups"); this.sql.exec("DELETE FROM backup_data");
+      this.sql.exec("INSERT OR REPLACE INTO meta VALUES ('backupkey', ?)", JSON.stringify(key));
+      this.setOptions({ ...this.options(), backup_pub: key.pub });
+      return json({ ok: true });
+    }
+    if (path === "/backup/delete" && m === "POST") { this.dropBackups([String(body.id)]); return json({ ok: true }); }
 
     // parent: the text service account (Cosmic SMS). The password is kept, never returned.
     if (path === "/sms" && m === "GET") return json(this.smsView());
@@ -519,6 +571,11 @@ export class Family extends DurableObject {
           this.setFollow(did, next); return done({ follow: FW.forParent(next, now) });
         }
         if (sub === "contacts") { H.setContacts(h.ch, body.contacts); return done(); }
+        if (sub === "restore") {
+          if (body.id != null && !this.sql.exec("SELECT id FROM backups WHERE id=?", String(body.id)).toArray()[0]) throw new Error("that backup is no longer there");
+          H.setRestore(h.ch, body.id == null ? null : { id: String(body.id), key: body.sealed }, randomCode(8)); return done();
+        }
+        if (sub === "backup/now") { if (!h.ch.backup) throw new Error("turn backup on for this phone first"); h.ch.backup_now = now; return done(); }
         if (sub === "unlock") { H.setUnlock(h.ch, body); return done(); }
         if (sub === "unlock/code") { const r = await UL.make(h.ch, String(body.mode), Number(body.minutes), now); return json({ ok: true, ...r }); }
         if (sub === "wake") { H.setWake(h.ch, body); return done(); }

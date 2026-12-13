@@ -16,6 +16,9 @@ object LearnedStore {
         LearnedWords(m).also { words = it }
     }
 
+    /** The file was replaced (a restore): read it again. */
+    @Synchronized fun reload() { words = null }
+
     /** Reads a message the owner has just sent. */
     fun learn(c: Context, text: String, isKnown: (String) -> Boolean = { true }) {
         val w = get(c)

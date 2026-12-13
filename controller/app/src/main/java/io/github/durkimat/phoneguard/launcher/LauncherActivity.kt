@@ -198,6 +198,8 @@ class LauncherActivity : Activity() {
         // were hidden (the screen we were on may not be allowed now), and the left key pressed in another app (it means "our menu").
         if (wasStopped) { if (modeNow() != modeWhenLeft || leftKeyPending) model.goHome(); wasStopped = false }
         applyLook() // a wallpaper may have been chosen while another screen was in front
+        loadSpeedDials()
+        io.github.durkimat.phoneguard.backup.Backup.onRestored = { ui.post { if (!isDestroyed) { applyLook(); loadSpeedDials(); loadClock(); invalidate(D.CONTACTS or D.CONVOS or D.CALLS or D.INFO); refresh() } } }
         takePicked()
         showAnnouncementNow()
         model.stickersAvailable = !assets.list("stickers").isNullOrEmpty()
@@ -260,6 +262,11 @@ class LauncherActivity : Activity() {
                 ui.post { model.predictor = predictor; refresh() }
             } catch (e: Exception) { Log.log(this, "launcher: word list failed: ${e.javaClass.simpleName}") }
         }.start()
+    }
+
+    private fun loadSpeedDials() {
+        val kept = createDeviceProtectedStorageContext().getSharedPreferences("kept", MODE_PRIVATE)
+        model.speedDials = (2..9).mapNotNull { d -> kept.getString("speed_$d", null)?.let { d to it } }.toMap()
     }
 
     /** Works out the look to show (the phone's own choices, a parent's laid over them) and, if that needs another skin, swaps it in. */
@@ -699,7 +706,7 @@ class LauncherActivity : Activity() {
         val kept = createDeviceProtectedStorageContext().getSharedPreferences("kept", MODE_PRIVATE)
         model.drafts = kept.all.filterKeys { it.startsWith("draft_") }.map { it.key.removePrefix("draft_") to it.value.toString() }.toMap()
         model.onDraft = { key, text -> kept.edit().apply { if (text.isEmpty()) remove("draft_$key") else putString("draft_$key", text) }.apply() }
-        model.speedDials = (2..9).mapNotNull { d -> kept.getString("speed_$d", null)?.let { d to it } }.toMap()
+        loadSpeedDials()
         model.onSpeedDial = { d, number -> kept.edit().apply { if (number.isEmpty()) remove("speed_$d") else putString("speed_$d", number) }.apply() }
         LauncherData.onSendResult = { ok -> ui.post { model.notify(if (ok) "Message sent" else "Message not sent"); invalidate(D.CONVOS or D.INFO); refresh() } }
         model.onPreview = { io.github.durkimat.phoneguard.alarm.ToneStore.preview(it) }

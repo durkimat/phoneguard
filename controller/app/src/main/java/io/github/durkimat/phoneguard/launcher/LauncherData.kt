@@ -377,6 +377,13 @@ object LauncherData {
 
     private const val SMS_ROWS = 400
 
+    /** The texts Phone Guard sent itself, for a backup. */
+    fun sentTexts(c: Context): List<org.json.JSONObject> = localSent(c).map { io.github.durkimat.phoneguard.core.BackupData.text(it.to, it.body, it.at, true, it.failed, it.group, it.members) }
+
+    /** Whether the child has deleted this text ([conversation] is the number, or the group). */
+    fun isDeleted(c: Context, conversation: String, body: String, at: Long): Boolean =
+        gone(c, if (conversation.startsWith("group:")) conversation else key(conversation), Msg(body, at, false))
+
     /** All conversations, newest first. Reads the phone's texts plus the ones we sent. */
     fun convos(c: Context, contacts: List<Contact>): List<Convo> {
         // [group] is empty for a conversation with one person; [address] is then theirs, and in a group whoever wrote
@@ -411,6 +418,13 @@ object LauncherData {
         val have = raws.filter { it.msg.mine }
         for (x in sent) if (x.failed || have.none { same(it, x) }) raws.add(Raw(x.to, Msg(x.body, x.at, true, mid = if (x.photo.isEmpty()) "" else "sent${x.at}",
             kind = if (x.photo.isEmpty()) "text" else "image", mediaPath = x.photo, failed = x.failed), false, x.group, x.members))
+        // put back by a restore (backup/Backup.kt); what the phone's own store already holds is not shown twice
+        val there = raws.map { io.github.durkimat.phoneguard.core.BackupData.text(it.address, it.msg.body, it.msg.date, it.msg.mine, group = it.group) }
+        for (t in io.github.durkimat.phoneguard.core.BackupData.newTexts(io.github.durkimat.phoneguard.backup.Backup.restoredTexts(c), there)) {
+            val who = t.optJSONArray("who")
+            raws.add(Raw(t.optString("a"), Msg(t.optString("b"), t.optLong("d"), t.optBoolean("m"), failed = t.optBoolean("f")), false, t.optString("g"),
+                if (who == null) emptyList() else (0 until who.length()).map { who.getString(it) }))
+        }
         val names = HashMap<String, String>()
         for (ct in contacts) for (n in ct.numbers) names.putIfAbsent(key(n), ct.name)
         fun named(number: String) = names[key(number)] ?: number
