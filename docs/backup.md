@@ -8,21 +8,21 @@ Not included: picture messages, photos, videos, music, ringtone files and WhatsA
 
 ## Using it
 
-On the parent page: the phone, Phone, Backup, **Set up backup**. Write down the recovery code; it is shown once. One code covers all
-the family's phones. The phone backs up once a day on Wi-Fi, or at "Back up now".
+On the parent page: the phone, Phone, Backup, tick **Back up this phone every day**. There is no code to keep. The phone backs up once a
+day on Wi-Fi, or at "Back up now".
 
-To restore, enter the code and choose a backup, which may come from another phone (a replaced or wiped one). Missing contacts, texts,
-calls, events and alarms are added back; the look and choices go back to how they were.
+To restore, choose a backup, which may come from another phone (a replaced or wiped one). Missing contacts, texts, calls, events and
+alarms are added back; the look and choices go back to how they were.
 
 ## Who can read it
 
-The phone encrypts each backup to the family's public key. The private key is stored locked with the recovery code, which never leaves
-the parent's browser, so the companion cannot open a backup and the parent page has no way to show one. Restoring hands the key to one
-phone, sealed so that only it can use it. Someone who has both the code and control of the companion could decrypt a backup.
+The phone encrypts each backup to a key pair that the family's companion makes and keeps. The parent page has no way to show a backup,
+and the private key only leaves the companion sealed to the phone that is restoring. Because the companion holds both the backups and the
+key, someone who controls the Cloudflare account (or the parent's sign-in, by restoring to a phone) can get at what is in them.
+The owner chose this over a recovery code to write down.
 
 ## Limits
 
-- Lose the code and the backups cannot be restored; make a new code (old backups are deleted).
 - Kept per phone: the newest five, and one a week for five weeks. Something deleted on the phone stays in older backups until they age out.
 - Forgetting a phone does not delete its backups; delete them on the Backup page.
 - A backup is at most 4 MB after compression; beyond that the oldest texts are left out.

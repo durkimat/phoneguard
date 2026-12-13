@@ -1,5 +1,6 @@
-// Phone backups. The phone encrypts them to the family's backup key before they leave it; the private half is locked with a recovery code
-// that only the parent holds (page/backup-model.js), so this Worker keeps ciphertext it cannot open. There is no route that shows contents.
+// Phone backups. The phone encrypts them to the family's backup key before they leave it. The key pair is made and kept by the family's
+// companion, so there is nothing for the parent to write down; no route shows what is in a backup, and the private half only ever leaves
+// sealed to the one phone that is restoring.
 export const MAX_BYTES = 4 * 1024 * 1024;   // one backup, compressed and encrypted (texts, contacts and settings are far smaller)
 export const CHUNK = 512 * 1024;            // a stored row stays well under the 2 MB limit
 export const PER_DAY = 12;
@@ -8,11 +9,6 @@ const DAY = 86400_000, KEEP_NEWEST = 5, KEEP_WEEKS = 5;
 const fail = (m) => { throw new Error(m); };
 const b64ok = (s, max) => typeof s === "string" && s.length > 0 && s.length <= max && /^[A-Za-z0-9+/]+={0,2}$/.test(s);
 
-/** The parent's key record: the public half in clear, the private half locked with the recovery code. */
-export function cleanKey(k) {
-  if (!k || !b64ok(k.pub, 200) || !b64ok(k.salt, 40) || !b64ok(k.iv, 40) || !b64ok(k.wrapped, 400)) fail("not a backup key");
-  return { pub: k.pub, salt: k.salt, iv: k.iv, wrapped: k.wrapped };
-}
 /** What goes with the ciphertext so that it can be opened again: the one-off public key, salt and nonce. */
 export function cleanHead(h) {
   if (!h || !b64ok(h.epk, 200) || !b64ok(h.salt, 40) || !b64ok(h.iv, 40)) fail("not a backup");

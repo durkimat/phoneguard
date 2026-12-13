@@ -12,6 +12,7 @@ import * as CS from "./hub/cosmic.js";
 import * as PW from "./hub/power.js";
 import * as LT from "./hub/location-tries.js";
 import * as BK from "./hub/backup.js";
+import { seal } from "./seal.js";
 import { cleanSystemUpdate, reportedSystem } from "./hub/system-update.js";
 import { softwareView } from "./hub/software.js";
 import { phoneStatus } from "./page/phone-model.js";
@@ -267,6 +268,16 @@ export class Family extends DurableObject {
   // ---- backups ---------------------------------------------------------------------------------------------------------------------
 
   backupKey() { const r = this.sql.exec("SELECT v FROM meta WHERE k='backupkey'").toArray()[0]; return r ? JSON.parse(r.v) : null; }
+  /** The family's backup key pair, made the first time backup is turned on. Both halves stay here, behind the parent's sign-in. */
+  async ensureBackupKey() {
+    let key = this.backupKey();
+    if (!key) {
+      const kp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+      const made = { pub: b64(await crypto.subtle.exportKey("spki", kp.publicKey)), priv: b64(await crypto.subtle.exportKey("pkcs8", kp.privateKey)) };
+      if (!(key = this.backupKey())) { key = made; this.sql.exec("INSERT OR REPLACE INTO meta VALUES ('backupkey', ?)", JSON.stringify(key)); }
+    }
+    if (this.options().backup_pub !== key.pub) this.setOptions({ ...this.options(), backup_pub: key.pub });
+  }
   dropBackups(ids) { for (const id of ids) { this.sql.exec("DELETE FROM backups WHERE id=?", id); this.sql.exec("DELETE FROM backup_data WHERE id=?", id); } }
 
   /** A phone's upload. The signature covers the bytes and the two headers that go with them. */
@@ -303,7 +314,7 @@ export class Family extends DurableObject {
   async fetch(req) {
     const url = new URL(req.url);
     if (url.pathname.startsWith("/ha/")) return this.haApi(req, url);
-    const parentChange = req.method === "POST" && (url.pathname === "/options" || url.pathname === "/backup/key" || url.pathname.startsWith("/devices/"));
+    const parentChange = req.method === "POST" && (url.pathname === "/options" || url.pathname.startsWith("/devices/"));
     const res = await this.handle(req);
     if (parentChange && res.ok) {
       this.bumpRev();   // any of them: simpler than listing which ones reach the phone, and never misses one
@@ -468,15 +479,7 @@ export class Family extends DurableObject {
     }
 
     // parent: backups. The page sees only when each was made and how many of each thing it holds.
-    if (path === "/backup" && m === "GET") return json({ key: this.backupKey(), list: this.sql.exec("SELECT id, did, name, t, size, info FROM backups ORDER BY t DESC").toArray().map((r) => ({ ...r, info: JSON.parse(r.info) })) });
-    if (path === "/backup/key" && m === "POST") {
-      let key; try { key = BK.cleanKey(body); } catch (e) { return json({ error: e.message }, 400); }
-      if (this.backupKey() && body.replace !== true) return json({ error: "There is already a recovery code. Making a new one deletes the backups made with the old one." }, 409);
-      this.sql.exec("DELETE FROM backups"); this.sql.exec("DELETE FROM backup_data");
-      this.sql.exec("INSERT OR REPLACE INTO meta VALUES ('backupkey', ?)", JSON.stringify(key));
-      this.setOptions({ ...this.options(), backup_pub: key.pub });
-      return json({ ok: true });
-    }
+    if (path === "/backup" && m === "GET") return json({ list: this.sql.exec("SELECT id, did, name, t, size, info FROM backups ORDER BY t DESC").toArray().map((r) => ({ ...r, info: JSON.parse(r.info) })) });
     if (path === "/backup/delete" && m === "POST") { this.dropBackups([String(body.id)]); return json({ ok: true }); }
 
     // parent: the text service account (Cosmic SMS). The password is kept, never returned.
@@ -547,6 +550,7 @@ export class Family extends DurableObject {
       const did = dm[1], sub = dm[2] ?? "";
       const dev = this.sql.exec("SELECT enc_pub FROM devices WHERE did=?", did).toArray()[0];
       if (!dev) return json({ error: "unknown device" }, 404);
+      if (m === "POST" && sub === "child" && body.patch?.backup === true) await this.ensureBackupKey();   // before the settings are read: the phone's config carries the public half
       const now = Date.now(), h = this.load(did), opts = this.options();
       if (sub === "enckey" && m === "GET") return json({ encKey: dev.enc_pub });
       if (sub === "config" && m === "GET") { const r = this.refreshConfig(did, h, now); return json({ version: r.version, config: r.cfg }); }
@@ -572,8 +576,10 @@ export class Family extends DurableObject {
         }
         if (sub === "contacts") { H.setContacts(h.ch, body.contacts); return done(); }
         if (sub === "restore") {
-          if (body.id != null && !this.sql.exec("SELECT id FROM backups WHERE id=?", String(body.id)).toArray()[0]) throw new Error("that backup is no longer there");
-          H.setRestore(h.ch, body.id == null ? null : { id: String(body.id), key: body.sealed }, randomCode(8)); return done();
+          if (body.id == null) { H.setRestore(h.ch, null); return done(); }
+          if (!this.sql.exec("SELECT id FROM backups WHERE id=?", String(body.id)).toArray()[0]) throw new Error("that backup is no longer there");
+          // the key goes to this one phone, sealed so that only it can use it
+          H.setRestore(h.ch, { id: String(body.id), key: await seal({ recipientSpki: dev.enc_pub, did, name: "backup.key", plaintext: this.backupKey().priv }) }, randomCode(8)); return done();
         }
         if (sub === "backup/now") { if (!h.ch.backup) throw new Error("turn backup on for this phone first"); h.ch.backup_now = now; return done(); }
         if (sub === "unlock") { H.setUnlock(h.ch, body); return done(); }

@@ -8,7 +8,7 @@ import { handleGeo, handleTile } from "./geo.js";
 import { MAX_BYTES as BACKUP_MAX } from "./hub/backup.js";
 
 const PHONE = [/^\/api\/info$/, /^\/api\/version$/, /^\/api\/pair$/, /^\/api\/pair\/[A-Z0-9]+$/, /^\/api\/sync$/, /^\/api\/check$/, /^\/api\/follow$/, /^\/api\/phone\/restore$/];
-const PARENT = [/^\/api\/enrol\/new$/, /^\/api\/pairings(\/[A-Z0-9]+\/confirm)?$/, /^\/api\/devices(\/[a-z0-9]+(\/[a-z0-9-]+(\/[a-z-]+(\/[a-z-]+)?)?)?)?$/, /^\/api\/options$/, /^\/api\/sms$/, /^\/api\/check-updates$/, /^\/api\/backup(\/(key|delete))?$/,
+const PARENT = [/^\/api\/enrol\/new$/, /^\/api\/pairings(\/[A-Z0-9]+\/confirm)?$/, /^\/api\/devices(\/[a-z0-9]+(\/[a-z0-9-]+(\/[a-z-]+(\/[a-z-]+)?)?)?)?$/, /^\/api\/options$/, /^\/api\/sms$/, /^\/api\/check-updates$/, /^\/api\/backup(\/delete)?$/,
   /^\/api\/passkey\/(register(\/options)?|invite|remove)$/, /^\/api\/passkeys$/, /^\/api\/session\/(signout|signout-all)$/, /^\/api\/tokens(\/remove)?$/];
 // Passkey sign-in and the one-time add-a-device link need no login: they are how a browser gets one.
 const OPEN = [/^\/api\/passkey\/login(\/options)?$/, /^\/api\/passkey\/invite\/(options|register)$/];

@@ -10,11 +10,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BackupTest {
-    // a throwaway pair made by the parent page's own code (companion/worker/src/page/backup-model.js)
+    // a throwaway pair made with WebCrypto, in the same form the companion makes them (family.js ensureBackupKey)
     private val pub = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJZwgzM2x8kIcjVDSFY6JK25Ke6sgSu13PeRLLEERC7ih6byA7lVvkgg56XMvhg6Otu/Oq1ZebVt4L67N6mPK0A=="
     private val priv = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQge47WBzr+/I9I6ZLGJq6c+En4dBNJcgig1fGaVlwtHGehRANCAAQlnCDMzbHyQhyNUNIVjokrbkp7qyBK7Xc95EssQRELuKHpvIDuVW+SCDnpcy+GDo62786rVl5tW3gvrs3qY8rQ"
 
-    @Test fun encryptsToTheParentsKeyAndBack() {
+    @Test fun encryptsToTheFamilyKeyAndBack() {
         val plain = """{"v":1,"texts":[{"a":"07700900123","b":"héllo 👋","d":1}]}""".toByteArray()
         val (head, bytes) = BackupCrypto.encrypt(pub, "phone1", plain)
         assertFalse(String(bytes).contains("07700900123"))

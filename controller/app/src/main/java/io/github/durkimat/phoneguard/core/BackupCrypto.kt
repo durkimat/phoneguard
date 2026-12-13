@@ -20,7 +20,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * A backup is compressed and encrypted on the phone to the family's backup key: a one-off EC P-256 pair, ECDH, HKDF-SHA256, AES-256-GCM.
- * Only the parent's recovery code unlocks the private half (companion/worker/src/page/backup-model.js). [did] is the phone that made it.
+ * The companion keeps the private half and hands it, sealed, only to a phone that is restoring. [did] is the phone that made it.
  */
 object BackupCrypto {
     private val enc = Base64.getEncoder(); private val dec = Base64.getDecoder()

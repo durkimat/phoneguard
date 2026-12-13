@@ -1,5 +1,5 @@
 ### Backup of the small things (owner, 2026-12-13): BUILT, not released, not tried on the J36
-Contacts, texts, call log, alarms, speed dial, look and choices, learned words, radio favourites and phone-only calendar events, daily on Wi-Fi to the companion, encrypted on the phone to a key only the parent's recovery code unlocks. Parents restore (Phone > Backup), they cannot read. See docs/backup.md.
+Contacts, texts, call log, alarms, speed dial, look and choices, learned words, radio favourites and phone-only calendar events, daily on Wi-Fi to the companion, encrypted on the phone to a key the companion keeps (no recovery code: owner's choice). Parents restore (Phone > Backup); the page does not show contents. See docs/backup.md.
 Not in it: picture messages, photos, videos, music, ringtone files, WhatsApp. Owner to think about those.
 
 ### Next after backup (owner, 2026-12-13): local music playback and managing files
