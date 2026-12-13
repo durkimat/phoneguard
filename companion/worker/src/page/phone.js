@@ -24,6 +24,7 @@ const RESTRICTIONS = [
   ["no_factory_reset", "Block factory reset", "From Settings. A reset from recovery mode cannot be blocked.", true], ["no_safe_boot", "Block safe mode", "", true],
   ["no_config_date_time", "Lock date and time", "Keeps the clock on network time so schedules cannot be dodged.", true], ["no_add_user", "Block adding users", "", true],
   ["no_add_managed_profile", "Block work profiles", "", true], ["no_config_vpn", "Block VPN changes", "", false], ["disallow_config_private_dns", "Block private DNS changes", "", false],
+  ["no_debugging_features", "Block debugging", "Stops a computer being used to change the phone, over USB or Wi-Fi. Leave unticked while the phone is being worked on. After unticking, debugging has to be switched on again on the phone.", false],
   ["no_usb_file_transfer", "Block USB file transfer", "", false], ["no_modify_accounts", "Block adding or removing accounts", "", false], ["no_config_credentials", "Block certificate changes", "", false],
   ["no_config_mobile_networks", "Block mobile network settings", "", false], ["no_user_switch", "Block switching users", "", false],
   ["no_control_apps", "Block uninstall, force stop and clear data", "For every app, which also stops you doing it on the phone.", false],

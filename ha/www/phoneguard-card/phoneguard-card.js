@@ -913,6 +913,7 @@ class PhoneGuardCard extends HTMLElement {
       ["no_add_managed_profile", "Block work profiles", "", true],
       ["no_config_vpn", "Block VPN changes", "", false],
       ["disallow_config_private_dns", "Block private DNS changes", "", false],
+      ["no_debugging_features", "Block debugging", "Stops a computer being used to change the phone, over USB or Wi-Fi. Leave unticked while the phone is being worked on. After unticking, debugging has to be switched on again on the phone.", false],
       ["no_usb_file_transfer", "Block USB file transfer", "", false],
       ["no_modify_accounts", "Block adding or removing accounts", "", false],
       ["no_config_credentials", "Block certificate changes", "", false],
