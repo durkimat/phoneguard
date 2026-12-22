@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Phone Guard virtual phone</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef0f3;--card:#fff;--key:#e3e6eb;--fg:#1b1f26;--mute:#667}
+@media(prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1e2127;--key:#30343d;--fg:#e8eaee;--mute:#99a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:16px;justify-content:center;padding:12px}
+.card{background:var(--card);border-radius:14px;padding:12px;width:min(100%,360px)}
+#screen{width:100%;aspect-ratio:3/4;background:#000;border-radius:6px;display:block;cursor:pointer;touch-action:manipulation}
+#state{color:var(--mute);min-height:1.4em;margin:6px 0;text-align:center}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+button{font:inherit;color:var(--fg);background:var(--key);border:0;border-radius:9px;padding:11px 4px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+button:active,button.held{filter:brightness(.8)}
+h2{font-size:15px;margin:14px 0 6px}h2:first-child{margin-top:0}
+input{font:inherit;width:100%;padding:8px;border-radius:8px;border:1px solid var(--key);background:var(--bg);color:var(--fg);margin-bottom:6px}
+.row{display:flex;gap:6px}.row button{flex:1}
+p{color:var(--mute);margin:8px 0 0}
+</style>
+</head>
+<body>
+<div class="card">
+  <img id="screen" alt="The virtual phone's screen">
+  <div id="state">Connecting...</div>
+  <div class="keys">
+    <button data-k="softleft">Left soft</button><button data-k="up">&#9650;</button><button data-k="softright">Right soft</button>
+    <button data-k="left">&#9664;</button><button data-k="ok">OK</button><button data-k="right">&#9654;</button>
+    <button data-k="call">Call</button><button data-k="down">&#9660;</button><button data-k="end">End</button>
+  </div>
+  <div class="keys">
+    <button data-k="1">1</button><button data-k="2">2 abc</button><button data-k="3">3 def</button>
+    <button data-k="4">4 ghi</button><button data-k="5">5 jkl</button><button data-k="6">6 mno</button>
+    <button data-k="7">7 pqrs</button><button data-k="8">8 tuv</button><button data-k="9">9 wxyz</button>
+    <button data-k="star">*</button><button data-k="0">0</button><button data-k="hash">#</button>
+  </div>
+  <div class="keys">
+    <button data-k="f2">Side button</button><button data-k="voldown">Volume &minus;</button><button data-k="volup">Volume +</button>
+  </div>
+  <p>Hold a key for a long press. Click the screen to touch it. Keyboard: arrows, Enter, digits, [ and ] for the soft keys, Backspace to delete.</p>
+</div>
+<div class="card">
+  <h2>Pretend someone gets in touch</h2>
+  <input id="number" value="07700900999" inputmode="tel" aria-label="Their number">
+  <input id="sms" value="Are you nearly home?" aria-label="Their message">
+  <div class="row"><button id="send">Send text</button><button id="ring">Ring</button><button id="hangup">Hang up</button></div>
+  <h2>Type into the phone</h2>
+  <input id="text" placeholder="Text to type" aria-label="Text to type">
+  <div class="row"><button id="type">Type it</button></div>
+  <h2>The phone</h2>
+  <div class="row"><button id="power">Screen on/off</button><button id="open">Open Phone Guard</button><button id="restart">Restart</button></div>
+  <p>A stand-in, not the real phone: no WhatsApp, Bluetooth, FM radio or real GPS, and none of the system changes in our own image.</p>
+</div>
+<script>
+const $ = id => document.getElementById(id), screenImg = $("screen"), state = $("state");
+let note = "", noteUntil = 0, chain = Promise.resolve(), tag = "", shown = "";
+function say(text) { note = text; noteUntil = Date.now() + 4000; state.textContent = text; }
+function send(body) {   // one at a time, so keys arrive in the order they were pressed
+  chain = chain.then(async () => {
+    try {
+      const r = await fetch("/do", {method: "POST", headers: {"X-Webphone": "1"}, body: JSON.stringify(body)});
+      if (!r.ok) say(await r.text());
+    } catch (e) { say("Cannot reach the server."); }
+  });
+}
+async function refresh() {
+  let wait = 250;
+  try {
+    const r = await fetch("/screen", {headers: tag ? {"If-None-Match": tag} : {}, cache: "no-store"});
+    if (r.status === 200) {
+      tag = r.headers.get("ETag");
+      const url = URL.createObjectURL(await r.blob());
+      screenImg.src = url; if (shown) URL.revokeObjectURL(shown); shown = url;
+    }
+    if (r.status === 503) { tag = ""; wait = 2000; state.textContent = (await r.text()) === "restarting" ? "Restarting..." : "The virtual phone is off. Press Restart."; }
+    else if (r.status === 403) { state.textContent = "Access refused: open the full address again."; return; }
+    else if (Date.now() > noteUntil) state.textContent = "";
+  } catch (e) { state.textContent = "Cannot reach the server."; wait = 2000; }
+  setTimeout(refresh, document.hidden ? 2000 : wait);
+}
+document.querySelectorAll("button[data-k]").forEach(b => {
+  let timer = 0, done = false;
+  b.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    done = false; b.classList.add("held");
+    timer = setTimeout(() => { done = true; send({do: "key", key: b.dataset.k, long: true}); b.classList.remove("held"); }, 600);
+  });
+  const stop = fire => { clearTimeout(timer); b.classList.remove("held"); if (fire && !done) send({do: "key", key: b.dataset.k}); done = true; };
+  done = true;
+  b.addEventListener("pointerup", () => { if (!done) stop(true); });
+  b.addEventListener("pointerleave", () => stop(false));
+  b.addEventListener("pointercancel", () => stop(false));
+  b.addEventListener("click", e => { if (e.detail === 0) send({do: "key", key: b.dataset.k}); });   // pressed from the keyboard
+  b.addEventListener("contextmenu", e => e.preventDefault());
+});
+const keyboard = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", "[": "softleft", "]": "softright", Escape: "softright", Backspace: "del", "*": "star", "#": "hash"};
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = /^[0-9]$/.test(e.key) ? e.key : keyboard[e.key];
+  if (k) { e.preventDefault(); if (!e.repeat) send({do: "key", key: k}); }
+});
+screenImg.addEventListener("click", e => {
+  const r = screenImg.getBoundingClientRect();
+  send({do: "tap", x: Math.round((e.clientX - r.left) * screenImg.naturalWidth / r.width), y: Math.round((e.clientY - r.top) * screenImg.naturalHeight / r.height)});
+});
+$("send").onclick = () => send({do: "sms", number: $("number").value, text: $("sms").value});
+$("ring").onclick = () => send({do: "ring", number: $("number").value});
+$("hangup").onclick = () => send({do: "hangup", number: $("number").value});
+$("type").onclick = () => send({do: "type", text: $("text").value});
+$("power").onclick = () => send({do: "key", key: "power"});
+$("open").onclick = () => send({do: "open"});
+$("restart").onclick = () => { if (confirm("Restart the virtual phone? It takes about a minute.")) send({do: "restart"}); };
+refresh();
+</script>
+</body>
+</html>

@@ -17,6 +17,21 @@ rig/emulator.sh stop
 **Without KVM (fallback):**
 `rig/emulator.sh start` now copes with a machine that has no `/dev/kvm` and no root: `rig/emulator-libs.sh` unpacks the libraries the emulator is missing (libpulse, libXi and their dependencies) into `~/.cache/pg-emulator-libs`, and the emulator runs in software (`-accel off`). Results on a 16-core Ryzen: boots in about 2.5 minutes, screenshots (`adb exec-out screencap -p`) and key events work, and our apps run, but it is slow: `adb` calls take 2 to 4 seconds, Android shows "System UI isn't responding" under load (tap Wait), and an app takes about a minute to start the first time. Good for looking at a screen and driving it with keys; poor for timing. With `/dev/kvm` the same setup would be fast, so exposing KVM to the session is the real fix. An activity that is not exported (the gallery, the camera) cannot be started by `adb shell am start` as the shell user: run `adb root` first, or go through the menu with key events. The emulator's own navigation bar covers the bottom 72 px of the 480x640 screen, so our soft-key row is hidden there; it is not on the phone.
 
+## In a web browser
+`rig/webphone.sh` starts the virtual phone if needed and a small page server (port 8600), and prints the address, which
+carries a private token. The page shows the screen, has the keypad (hold a key for a long press; click the screen to
+touch it), and can send a text, ring the phone, type text and restart. `rig/webphone.sh stop` stops the server. It only
+talks to `emulator-5554`, never to a real phone. Nothing starts it again after the container restarts.
+
+From another computer, without opening a new port, tunnel over SSH and open the printed address there:
+`ssh -p <ssh port> -L 8600:localhost:8600 <user>@<host>`. To reach it from a smartphone, publish port 8600 from the
+container on the home network instead (the token is then the only protection, and it is sent unencrypted).
+
+## Calls, texts and the SIM (fixed 2026-12-22)
+A container whose only IPv6 address is `::1` left the virtual phone with no SIM: the emulator could not resolve `::1`
+for its modem. `emulator.sh` now preloads `emulator-ipv6-loopback.c` there, and always boots cold (an old saved
+snapshot brought back a stale clock and modem). Incoming calls and texts then work (`adb emu gsm call`, `adb emu sms send`).
+
 ## Made-up WhatsApp chats (debug builds)
 The bridge cannot run here, but the screens can be tried: `adb shell am start -n io.github.durkimat.phoneguard/.launcher.LauncherActivity -f 0x20000000 --es pg_wa_demo 1` links a made-up account and loads a family chat with a photo, a sticker, a video entry, a photo "not yet fetched" and a deletable message. For the video and an animated sticker, first put `demo-video.mp4` (for example from `adb shell screenrecord`) and `demo-anim.webp` into the app's `files/wa/media` (`adb root`, then give them the app's owner). `--es pg_wa_revoke D7` deletes message D7 for everyone. Fetching always ends in "Not connected" here.
 
@@ -26,7 +41,7 @@ The bridge cannot run here, but the screens can be tried: `adb shell am start -n
 ## What works (tried 2026-11-09)
 - Boot in 25 s, device owner provisioning, the whole app, restrictions, mode switching, grey screen, the ten-minute warning, newly installed apps hidden. `rig/run_controller.sh`: 37 passed, 8 failed.
 - No lock screen to get past, and no owner needed for screen-off tests.
-- A virtual SIM, so mobile data and the data symbol can be tried there (not yet done).
+- A virtual SIM: signal and data symbols, incoming calls and texts.
 
 ## What does not
 - **The WhatsApp bridge.** The Android emulator cannot run arm64 images on an x86 PC, and its arm64 translation layer cannot run the bridge (illegal instruction in the Go runtime). A native x86_64 build also fails: the bridge's SQLite library (`modernc.org/sqlite`) uses old system calls such as `lstat` that Android's x86_64 sandbox blocks (SIGSYS). The app therefore skips the bridge on x86 (log: "whatsapp: not available on x86_64"). Options if it is needed: build the bridge for x86_64 with a C-based SQLite behind build tags (arm64 and the phone unchanged), or test WhatsApp on the real phone only.

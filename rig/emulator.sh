@@ -21,13 +21,19 @@ create)
   printf '%s\n' hw.lcd.width=480 hw.lcd.height=640 hw.lcd.density=240 hw.keyboard=yes hw.dPad=yes hw.ramSize=2048 hw.gpu.mode=swiftshader_indirect showDeviceFrame=no >> "$cfg"
   echo "created $AVD" ;;
 start)
-  opts=(-avd $AVD -no-boot-anim -no-audio -no-snapshot-save -netdelay none -netspeed full)
+  opts=(-avd $AVD -no-boot-anim -no-audio -no-snapshot -netdelay none -netspeed full)
   # a container or sandbox without root: unpack the few libraries the emulator needs (see emulator-libs.sh) and, with no /dev/kvm, run in
   # software (about 2.5 minutes to boot, and slow: wait for the system to settle after each step). With KVM none of this is needed.
   if ! "$EMU" -version >/dev/null 2>&1; then eval "$("$(dirname "$0")/emulator-libs.sh")"; fi
   [ -e /dev/kvm ] || opts+=(-accel off -cores 8 -gpu swiftshader_indirect)
   [ "${2:-}" = "window" ] || opts+=(-no-window)
-  nohup "$EMU" "${opts[@]}" > /tmp/pg-emulator.log 2>&1 &
+  # a container with no IPv6 address but ::1: the modem needs a small preload to connect (see emulator-ipv6-loopback.c)
+  preload=""
+  if [ -e /proc/net/if_inet6 ] && ! grep -qv ' lo$' /proc/net/if_inet6; then
+    so="$HOME/.cache/pg-emulator-libs/ipv6-loopback.so"; mkdir -p "$(dirname "$so")"
+    gcc -shared -fPIC -O2 -o "$so" "$(dirname "$0")/emulator-ipv6-loopback.c" -ldl && preload="$so"
+  fi
+  LD_PRELOAD="$preload" nohup "$EMU" "${opts[@]}" > /tmp/pg-emulator.log 2>&1 &
   "$ADB" wait-for-device
   until [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 2; done
   echo "booted: $("$ADB" shell getprop ro.build.version.release | tr -d '\r') $("$ADB" devices | grep emulator | head -1)" ;;
