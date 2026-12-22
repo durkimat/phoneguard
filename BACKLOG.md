@@ -1724,3 +1724,6 @@ Source: https://1bitapp.com (text of the site and manual; its screens were not l
 ## New public image (owner, 2026-12-05: come back to this; old image releases withdrawn)
 - **Boot logo and animation:** replace the current ones as the default with a new design; look at letting a user supply their own.
 - Image for others to install: ask permission for USB debugging (and consider it off until switched on), ship the current app, have the installer make room safely, test a fresh install, then publish.
+
+## Techniques held in reserve
+- **A layer between apps and Android** (owner, 2026-12-22): not planned; a technique to try if we hit problems or need to add something new. See docs/interception-layer.md.
