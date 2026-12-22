@@ -137,7 +137,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         given = parse_qs(url.query).get("t", [""])[0]
         if url.path == "/" and given and secrets.compare_digest(given.encode(), TOKEN.encode()):
-            cookie = f"webphone={TOKEN}; HttpOnly; SameSite=Strict; Max-Age=31536000; Path=/"
+            cookie = f"webphone={TOKEN}; HttpOnly; SameSite=Lax; Max-Age=31536000; Path=/"
             return self.reply(303, extra=[("Set-Cookie", cookie), ("Location", "/")])
         if not self.allowed():
             return self.reply(403, b"Open the address that rig/webphone.sh printed (it ends in ?t=...).")
