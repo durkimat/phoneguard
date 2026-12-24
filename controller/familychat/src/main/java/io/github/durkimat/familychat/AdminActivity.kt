@@ -63,7 +63,8 @@ class AdminActivity : Activity() {
         val exempt = ConnectionService.batteryExempt(c)
         settings.addView(Ui.row(c, "Stay connected", if (exempt) "Allowed" else "Tap to allow", chevron = !exempt) { if (!exempt) { leaving = true; startActivityForResult(ConnectionService.batteryExemptionIntent(c), 1) } }); settings.addView(Ui.divider(c))
         settings.addView(Ui.row(c, "Change PIN", chevron = true) { show(Page.PIN) }); settings.addView(Ui.divider(c))
-        settings.addView(Ui.row(c, "About and risks", chevron = true) { show(Page.ABOUT) })
+        settings.addView(Ui.row(c, "About and risks", chevron = true) { show(Page.ABOUT) }); settings.addView(Ui.divider(c))
+        settings.addView(Ui.row(c, "Check for updates", AboutText.version(c), chevron = true) { checkForUpdate() })
         body.addView(settings, Ui.params(c = c, top = 16))
         val un = Ui.card(c).apply { addView(Ui.row(c, "Unlink this device", danger = true) { confirmUnlink() }) }
         body.addView(un, Ui.params(c = c, top = 16))
@@ -71,6 +72,53 @@ class AdminActivity : Activity() {
     }
 
     override fun onActivityResult(r: Int, res: Int, d: Intent?) { leaving = false; if (page == Page.MENU) show(Page.MENU) }
+
+    private var updating = false
+
+    private fun checkForUpdate() {
+        if (updating) return
+        updating = true
+        say("Checking...")
+        Thread {
+            val found = runCatching { Updater.latest() }
+            runOnUiThread {
+                updating = false
+                if (isFinishing) return@runOnUiThread
+                val r = found.getOrNull()
+                when {
+                    found.isFailure -> tell("Could not check", found.exceptionOrNull()?.message ?: "Check the internet connection.")
+                    r == null || Releases.code(r.version) <= Releases.code(AboutText.version(this)) -> tell("Up to date", "This is the newest version.")
+                    else -> AlertDialog.Builder(this).setTitle("Version ${r.version} is available")
+                        .setMessage("About 40 MB. Android will ask you to confirm. Chats and settings are kept.")
+                        .setPositiveButton("Update") { _, _ -> update(r) }.setNegativeButton("Not now", null).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun update(r: Releases.Release) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            leaving = true
+            AlertDialog.Builder(this).setTitle("Allow updates")
+                .setMessage("Turn on \"Allow from this source\" for Family Chat, come back, then check for updates again.")
+                .setPositiveButton("Open setting") { _, _ -> startActivityForResult(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")), 1) }
+                .setNegativeButton("Cancel") { _, _ -> leaving = false }.show()
+            return
+        }
+        updating = true
+        leaving = true // Android's confirm screen covers this one; it must not close meanwhile
+        say("Downloading...")
+        Thread {
+            val done = runCatching { Updater.install(applicationContext, r) }
+            runOnUiThread { updating = false; if (done.isFailure && !isFinishing) { leaving = false; tell("Update failed", done.exceptionOrNull()?.message ?: "Try again.") } }
+        }.start()
+    }
+
+    private fun say(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+    private fun tell(title: String, text: String) { AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("OK", null).show() }
+
+    // Android's confirm screen was closed: the admin screens go back to closing when they are left
+    override fun onResume() { super.onResume(); if (!updating) leaving = false }
 
     private fun confirmUnlink() {
         AlertDialog.Builder(this).setTitle("Unlink this device?")

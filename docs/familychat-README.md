@@ -16,3 +16,6 @@ Family Chat lets a child use a few WhatsApp groups that a parent has chosen, on 
 
 ## Reporting problems
 Open an issue on the repository (github.com/durkimat/phoneguard) or tell the owner. Say what you did, what you expected, what happened, the time, and the version shown in Admin > About. Do not paste phone numbers, PINs or message text.
+
+## Updating
+From 1.0.0-rc8: Admin, **Check for updates**. Publish releases as `familychat-v<version>` with `familychat-<version>.apk` and `.apk.sha256`; the app looks for exactly those names.
