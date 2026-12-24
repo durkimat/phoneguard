@@ -75,9 +75,10 @@ type Listener interface {
 	OnPairCode(code string)
 	// OnMessage delivers one message (see Message).
 	OnMessage(m *Message)
-	// OnCall: someone is calling on WhatsApp (chat as above). rejected says the bridge has already declined it.
-	// Voice itself is not carried by this library: calls are only noticed, and declined or left to ring out.
-	OnCall(chat string, chatName string, ts int64, rejected bool)
+	// OnCall: someone is calling on WhatsApp (chat as above). Voice is not carried by this library, so calls are only
+	// noticed and left to ring. Never decline one: a decline from a linked device ends the call for the whole account,
+	// so the parent's own phone stops ringing too.
+	OnCall(chat string, chatName string, ts int64)
 	// OnRead: this account read the chat on another device (the main phone, say), up to ts (unix seconds). The app should
 	// clear its unread marks for that chat's messages up to then. chat is as in Message.
 	OnRead(chat string, ts int64)
@@ -109,7 +110,6 @@ type Bridge struct {
 	adminAny    bool            // any member of the admin group may send commands (Family Chat); false: only the linked account's other devices (Phone Guard)
 	adminSeen   map[string]bool // ids of commands already applied, so an equal-second or replayed message is neither lost nor applied twice
 	allowAll    bool
-	rejectCalls bool
 	gnames      map[string]string // group id -> name, cached
 	perMin      int
 	perDay      int
@@ -370,13 +370,6 @@ func (b *Bridge) Groups() (string, error) {
 	}
 	b.mu.Unlock()
 	return strings.Join(out, "\n"), nil
-}
-
-// SetRejectCalls makes the bridge decline every incoming WhatsApp call (for modes that block incoming calls).
-func (b *Bridge) SetRejectCalls(on bool) {
-	b.mu.Lock()
-	b.rejectCalls = on
-	b.mu.Unlock()
 }
 
 // SetAllowAll allows every one-to-one chat and every group.
@@ -661,13 +654,6 @@ func textOf(msg *waE2E.Message) string {
 }
 
 func (b *Bridge) onCall(v *events.CallOffer) {
-	b.mu.Lock()
-	reject := b.rejectCalls
-	b.mu.Unlock()
-	rejected := false
-	if reject && b.cli != nil {
-		rejected = b.cli.RejectCall(context.Background(), v.CallCreator, v.CallID) == nil
-	}
 	chat := ""
 	name := ""
 	if !v.GroupJID.IsEmpty() {
@@ -685,7 +671,7 @@ func (b *Bridge) onCall(v *events.CallOffer) {
 			return
 		}
 	}
-	b.l.OnCall(chat, name, v.Timestamp.Unix(), rejected)
+	b.l.OnCall(chat, name, v.Timestamp.Unix())
 }
 
 // onMessage handles a live message.

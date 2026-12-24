@@ -5,7 +5,7 @@ interface WaListener {
     fun onStatus(state: String)
     fun onPairCode(code: String)
     fun onMessage(m: WaMessage)
-    fun onCall(chat: String, chatName: String, ts: Long, rejected: Boolean)
+    fun onCall(chat: String, chatName: String, ts: Long)
     fun onRead(chat: String, ts: Long)
     /** A command the parent typed in the admin group (only from another device of the account, live, newer than the last applied). */
     fun onCommand(text: String, ts: Long, id: String)
@@ -32,7 +32,6 @@ interface WaTransport {
     fun close()
     fun setAllowed(entries: String)
     fun setAllowAll(all: Boolean)
-    fun setRejectCalls(on: Boolean)
     fun setLimits(perMinute: Long, perDay: Long)
     fun send(chat: String, text: String)
     fun markRead(chat: String, ids: String, senders: String, lastId: String, lastSender: String, lastFromMe: Boolean, lastTs: Long)

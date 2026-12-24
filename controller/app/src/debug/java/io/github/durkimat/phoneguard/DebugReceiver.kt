@@ -118,7 +118,6 @@ class DebugReceiver : BroadcastReceiver() {
                 "connect" -> w.connect(c)
                 "disconnect" -> { w.disconnect(); "ok" }
                 "allow" -> { w.setAllowed(c, if (b == "all") "" else b, b == "all"); "allowed=$b" }
-                "rejectcalls" -> { w.rejectCalls(c, b == "on"); "rejectcalls=$b" }
                 "send" -> w.send(c, b.substringBefore('|'), b.substringAfter('|'))
                 "logout" -> w.logout(c)
                 else -> "status=${w.status} connected=${w.isConnected()} paired=${w.isPaired(c)} unread=${w.store(c).unreadTotal()} chats=${w.store(c).chats().map { it.number + ":" + (it.last?.body?.length ?: 0) }}"

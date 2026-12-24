@@ -77,7 +77,7 @@ object Fc {
                 }
                 override fun onEdit(chat: String, targetId: String, text: String, ts: Long) { st.applyEdit(chat, targetId, text); fire() }
                 override fun onRevoke(chat: String, targetId: String) { st.applyRevoke(chat, targetId)?.let { if (it.isNotEmpty()) File(it).delete() }; fire() }
-                override fun onCall(chat: String, chatName: String, ts: Long, rejected: Boolean) { }
+                override fun onCall(chat: String, chatName: String, ts: Long) { }
                 override fun onRead(chat: String, ts: Long) { }
                 override fun onCommand(text: String, ts: Long, id: String) { Thread { command(text, ts) }.start() }
                 override fun onLog(line: String) { if (line.startsWith("admin:")) { adminNote = "${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())} ${line.removePrefix("admin: ")}"; fire() } }
@@ -102,7 +102,6 @@ object Fc {
             b.setOwnName(s.parentName)
             b.setAdmin(s.adminGroupId, s.lastCommand)
             b.setAdminAnyMember(true) // everyone in the admin group may send commands (WhatsApp only lets members post); never this device
-            b.setRejectCalls(true)
             store().keepOnly(emptySet(), emptySet(), false, s.allowedGroups.map { it.id.lowercase() }.toSet())
         } catch (_: Throwable) { }
         fire()

@@ -111,9 +111,9 @@ object WhatsApp {
                     st.setReaction(chat, targetId, senderId, if (fromMe) "Me" else nameFor(app, senderId, sender), emoji, ts); fire()
                 }
                 override fun onCommand(text: String, ts: Long, id: String) { WaAdmin.onCommand(app, text, ts) }
-                override fun onCall(chat: String, chatName: String, ts: Long, rejected: Boolean) {
+                override fun onCall(chat: String, chatName: String, ts: Long) {
                     // a call cannot be answered here: it is noted in the chat so nobody wonders who rang
-                    st.add(chat, chatName, chatName, chat, "", if (rejected) "[call declined]" else "[missed call]", ts, false); fire()
+                    st.add(chat, chatName, chatName, chat, "", "[missed call]", ts, false); fire()
                 }
             })
             bridge = b
@@ -122,7 +122,6 @@ object WhatsApp {
             // who may be read and written to is remembered on the phone (HA will set it later)
             val p = prefs(app)
             b.setAllowed(p.getString("wa_allowed", "") ?: ""); b.setAllowAll(p.getBoolean("wa_all", false))
-            b.setRejectCalls(p.getBoolean("wa_reject_calls", false))
             b
         } catch (e: Throwable) {
             Log.log(app, "whatsapp: could not open: ${e.javaClass.simpleName} ${e.message}")
@@ -231,7 +230,6 @@ object WhatsApp {
     }
 
     /** Decline incoming WhatsApp calls (the mode blocks incoming calls). */
-    fun rejectCalls(c: Context, on: Boolean) { prefs(c).edit().putBoolean("wa_reject_calls", on).apply(); open(c)?.setRejectCalls(on) }
 
     /** The chats as the Nokia screens show them: names from the phone's Contacts where the number matches. */
     fun convos(c: Context, contacts: List<Contact>): List<Convo> {
@@ -353,8 +351,8 @@ object WhatsApp {
     fun policy(c: Context): String = Engine.effective(Store.config(c), Store.boost(c), Clock.now()).wa
 
     /**
-     * Called whenever the controller re-evaluates: applies who may be read, the send limits, whether WhatsApp calls are
-     * declined (when the mode blocks incoming calls) and arms or cancels the background check.
+     * Called whenever the controller re-evaluates: applies who may be read, the send limits
+     * and arms or cancels the background check.
      */
     fun apply(c: Context, cfg: Config?, eff: Effective) {
         if (!linked(c)) { cancelAlarm(c); return }
@@ -368,7 +366,6 @@ object WhatsApp {
             open(c)?.setAdmin(w.adminGroup, WaPending.lastCommand(c))
             open(c)?.setLimits(w.perMinute.toLong(), w.perDay.toLong())
         }
-        rejectCalls(c, !eff.inbound)
         Thread { try { store(c).pruneChats() } catch (_: Exception) { } }.start()
         cancelAlarm(c) // the regular checks are started by SyncClock
         if (eff.wa == "off") { main.removeCallbacks(idleOff); quiet = true; bridge?.disconnect() }

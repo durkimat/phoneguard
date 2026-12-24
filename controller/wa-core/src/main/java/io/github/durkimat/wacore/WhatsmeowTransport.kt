@@ -16,7 +16,6 @@ class WhatsmeowTransport private constructor(private val b: Bridge) : WaTranspor
     override fun close() = b.close()
     override fun setAllowed(entries: String) = b.setAllowed(entries)
     override fun setAllowAll(all: Boolean) = b.setAllowAll(all)
-    override fun setRejectCalls(on: Boolean) = b.setRejectCalls(on)
     override fun setLimits(perMinute: Long, perDay: Long) = b.setLimits(perMinute, perDay)
     override fun send(chat: String, text: String) = b.send(chat, text)
     override fun markRead(chat: String, ids: String, senders: String, lastId: String, lastSender: String, lastFromMe: Boolean, lastTs: Long) =
@@ -67,7 +66,7 @@ class WhatsmeowTransport private constructor(private val b: Bridge) : WaTranspor
             override fun onReaction(chat: String, targetID: String, senderID: String, sender: String, emoji: String, ts: Long, fromMe: Boolean) = l.onReaction(chat, targetID, senderID, sender, emoji, ts, fromMe)
             override fun onEdit(chat: String, targetID: String, text: String, ts: Long) = l.onEdit(chat, targetID, text, ts)
             override fun onRevoke(chat: String, targetID: String) = l.onRevoke(chat, targetID)
-            override fun onCall(chat: String, chatName: String, ts: Long, rejected: Boolean) = l.onCall(chat, chatName, ts, rejected)
+            override fun onCall(chat: String, chatName: String, ts: Long) = l.onCall(chat, chatName, ts)
             override fun onRead(chat: String, ts: Long) = l.onRead(chat, ts)
             override fun onCommand(text: String, ts: Long, id: String) = l.onCommand(text, ts, id)
             override fun onLog(line: String) = l.onLog(line)

@@ -29,7 +29,7 @@ func (r *rec) OnMessage(m *Message) {
 	r.msgs = append(r.msgs, m.Chat+"|"+m.Text)
 }
 
-func (r *rec) OnCall(chat, chatName string, ts int64, rejected bool) {
+func (r *rec) OnCall(chat, chatName string, ts int64) {
 	r.msgs = append(r.msgs, "call:"+chat)
 }
 
@@ -259,7 +259,7 @@ type senderRec struct{ out *string }
 
 func (s *senderRec) OnStatus(string)                                       {}
 func (s *senderRec) OnPairCode(string)                                     {}
-func (s *senderRec) OnCall(chat, chatName string, ts int64, rejected bool) {}
+func (s *senderRec) OnCall(chat, chatName string, ts int64) {}
 func (s *senderRec) OnRead(chat string, ts int64)                          {}
 func (s *senderRec) OnLog(line string)                                     {}
 func (s *senderRec) OnReaction(chat, targetID, senderID, sender, emoji string, ts int64, fromMe bool) {}
@@ -328,7 +328,7 @@ type fullRec struct{ got []*Message }
 
 func (f *fullRec) OnStatus(string)                                       {}
 func (f *fullRec) OnPairCode(string)                                     {}
-func (f *fullRec) OnCall(chat, chatName string, ts int64, rejected bool) {}
+func (f *fullRec) OnCall(chat, chatName string, ts int64) {}
 func (f *fullRec) OnRead(chat string, ts int64)                          {}
 func (f *fullRec) OnLog(line string)                                     {}
 func (f *fullRec) OnReaction(chat, targetID, senderID, sender, emoji string, ts int64, fromMe bool) {}
